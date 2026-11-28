@@ -20,7 +20,7 @@ std::string repoFile(const std::string& relative) { return readFile(std::string(
 }  // namespace
 
 TEST(TtlVersion, LabelIsTheRelease) {
-  EXPECT_STREQ(ttl::kVersionNumber, "0.2.0");
+  EXPECT_STREQ(ttl::kVersionNumber, "0.3.0");
   EXPECT_EQ(std::string(ttl::kVersionLabel), std::string("TTL ") + ttl::kVersionNumber);
   EXPECT_TRUE(ttl::kFirmwareOtaEnabled);
   EXPECT_STREQ(ttl::kDefaultServerUrl, "https://teenytinylibrary.app");
@@ -30,8 +30,8 @@ TEST(TtlVersion, LabelIsTheRelease) {
 
 TEST(TtlVersion, ReleaseSourcesKeepTheVersion) {
   const std::string ini = repoFile("platformio.ini");
-  EXPECT_NE(ini.find("version = 0.2.0"), std::string::npos);
-  EXPECT_NE(ini.find("-DTTL_VERSION_NUMBER=\\\"0.2.0\\\""), std::string::npos);
+  EXPECT_NE(ini.find("version = 0.3.0"), std::string::npos);
+  EXPECT_NE(ini.find("-DTTL_VERSION_NUMBER=\\\"0.3.0\\\""), std::string::npos);
   EXPECT_NE(ini.find("-DTTL_DISABLE_FIRMWARE_OTA=1"), std::string::npos);
   EXPECT_EQ(ini.find("-DCROSSPOINT_VERSION=\\\"${crosspoint.version}\\\""), std::string::npos);
   EXPECT_NE(ini.find("-DCROSSPOINT_VERSION=\\\"TTL ${crosspoint.version}\\\""), std::string::npos);
@@ -230,6 +230,83 @@ TEST(TtlFirmwareManifest, RejectsUnusableFields) {
   EXPECT_FALSE(ttl::ttlSha256HexMatches(digest, 31, hex));
   EXPECT_EQ(ttl::ttlClipNote(std::string(80, 'a'), 20).size(), 20u);
   EXPECT_EQ(ttl::ttlClipNote(std::string(80, 'a'), 20).substr(17), "...");
+}
+
+TEST(TtlPair, FormatsTheDeviceIdAndRequest) {
+  EXPECT_EQ(ttl::ttlFormatDeviceId(0xAABBCCDDEEFFULL), "x4-aabbccddeeff");
+  EXPECT_EQ(ttl::ttlFormatDeviceId(0x1122334455667788ULL), "x4-334455667788");
+  EXPECT_EQ(ttl::ttlFormatDeviceId(0), "x4-000000000000");
+  EXPECT_EQ(ttl::ttlPairStartUrl("https://teenytinylibrary.app"), "https://teenytinylibrary.app/api/device/pair/start");
+  EXPECT_EQ(ttl::ttlPairPollUrl("https://teenytinylibrary.app"), "https://teenytinylibrary.app/api/device/pair/poll");
+  EXPECT_EQ(ttl::ttlMeUrl("https://teenytinylibrary.app"), "https://teenytinylibrary.app/api/sync/me");
+  EXPECT_EQ(ttl::ttlBuildPairStartJson("x4-aabbccddeeff"),
+            std::string("{\"device_id\":\"x4-aabbccddeeff\",\"model\":\"xteink-x4\",\"fw_version\":\"") +
+                ttl::kVersionNumber + "\"}");
+  EXPECT_EQ(ttl::ttlBuildPairPollJson("ab\"c"), "{\"poll_token\":\"ab\\\"c\"}");
+}
+
+TEST(TtlPair, ParsesStartAndPoll) {
+  const auto started = ttl::ttlParsePairStart(
+      200, "{\"code\":\"482193\",\"poll_token\":\"abcdefghijklmnopqrst\",\"expires_in\":600,\"interval\":5}");
+  EXPECT_TRUE(started.ok);
+  EXPECT_EQ(started.code, "482193");
+  EXPECT_EQ(started.pollToken, "abcdefghijklmnopqrst");
+  EXPECT_EQ(started.intervalSeconds, 5);
+  EXPECT_EQ(started.expiresInSeconds, 600);
+
+  const auto extra = ttl::ttlParsePairStart(
+      200, "{\"ok\":true,\"code\":\"AB12-CD\",\"poll_token\":\"abcd1234\",\"expires_in\":90,\"interval\":0}");
+  EXPECT_TRUE(extra.ok);
+  EXPECT_EQ(extra.code, "AB12-CD");
+  EXPECT_EQ(extra.intervalSeconds, 5);
+  EXPECT_EQ(extra.expiresInSeconds, 90);
+
+  const auto clamped = ttl::ttlParsePairStart(
+      200, "{\"code\":\"ABCDEFGH\",\"poll_token\":\"abcd1234\",\"expires_in\":9,\"interval\":90}");
+  EXPECT_TRUE(clamped.ok);
+  EXPECT_EQ(clamped.intervalSeconds, 60);
+  EXPECT_EQ(clamped.expiresInSeconds, 600);
+
+  const auto badBody = ttl::ttlParsePairStart(400, "{\"code\":\"482193\",\"poll_token\":\"abcdefghijklmnopqrst\"}");
+  EXPECT_FALSE(badBody.ok);
+  EXPECT_TRUE(badBody.code.empty());
+  EXPECT_EQ(badBody.message, "Could not pair");
+  EXPECT_EQ(ttl::ttlParsePairStart(429, "{}").message, "Too many attempts");
+  EXPECT_EQ(ttl::ttlParsePairStart(0, "").message, "Network error");
+  EXPECT_FALSE(ttl::ttlParsePairStart(200, "{\"code\":\"12\",\"poll_token\":\"abcd1234\"}").ok);
+  EXPECT_FALSE(ttl::ttlParsePairStart(200, "{\"code\":\"482193\",\"poll_token\":\"short\"}").ok);
+
+  const auto pending = ttl::ttlParsePairPoll(200, "{\"status\":\"pending\"}");
+  EXPECT_EQ(pending.kind, ttl::TtlPairPollKind::Pending);
+
+  const auto paired = ttl::ttlParsePairPoll(
+      200, "{\"status\":\"paired\",\"device_token\":\"abcdefghijklmnopqrst\",\"user_display\":\"Ada\\nLovelace\"}");
+  EXPECT_EQ(paired.kind, ttl::TtlPairPollKind::Paired);
+  EXPECT_EQ(paired.deviceToken, "abcdefghijklmnopqrst");
+  EXPECT_EQ(paired.userDisplay, "Ada Lovelace");
+
+  const auto nullName = ttl::ttlParsePairPoll(
+      200, "{\"status\":\"paired\",\"device_token\":\"abcdefghijklmnopqrst\",\"user_display\":null}");
+  EXPECT_EQ(nullName.kind, ttl::TtlPairPollKind::Paired);
+  EXPECT_TRUE(nullName.userDisplay.empty());
+
+  EXPECT_EQ(ttl::ttlParsePairPoll(200, "{\"status\":\"paired\",\"device_token\":\"short-token\"}").kind,
+            ttl::TtlPairPollKind::Failed);
+  EXPECT_EQ(ttl::ttlParsePairPoll(410, "{\"status\":\"expired\"}").kind, ttl::TtlPairPollKind::Expired);
+  EXPECT_EQ(ttl::ttlParsePairPoll(200, "{\"status\":\"expired\"}").kind, ttl::TtlPairPollKind::Expired);
+  EXPECT_EQ(ttl::ttlParsePairPoll(404, "{\"status\":\"unknown\"}").kind, ttl::TtlPairPollKind::Unknown);
+  EXPECT_EQ(ttl::ttlParsePairPoll(0, "").kind, ttl::TtlPairPollKind::Retry);
+  EXPECT_EQ(ttl::ttlParsePairPoll(429, "{}").kind, ttl::TtlPairPollKind::Retry);
+  EXPECT_EQ(ttl::ttlParsePairPoll(429, "{}").message, "Too many attempts");
+  EXPECT_EQ(ttl::ttlParsePairPoll(500, "").message, "Network error");
+
+  std::string display;
+  EXPECT_TRUE(ttl::ttlParseMeResponse(200, "{\"user_display\":\"ada@example.com\"}", display));
+  EXPECT_EQ(display, "ada@example.com");
+  EXPECT_TRUE(ttl::ttlParseMeResponse(200, "{\"ok\":true,\"user_display\":\"\"}", display));
+  EXPECT_TRUE(display.empty());
+  EXPECT_FALSE(ttl::ttlParseMeResponse(401, "{\"user_display\":\"ada@example.com\"}", display));
+  EXPECT_TRUE(display.empty());
 }
 
 TEST(TtlLog, SummaryAndLinesStaySingleLine) {

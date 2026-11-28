@@ -179,6 +179,20 @@ bool isReservedStem(const std::string& stem) {
   return false;
 }
 
+struct PairFields {
+  std::string code;
+  std::string pollToken;
+  std::string status;
+  std::string deviceToken;
+  std::string userDisplay;
+  std::string errorCode;
+  std::string message;
+  bool hasExpires = false;
+  bool hasInterval = false;
+  uint64_t expiresIn = 0;
+  uint64_t interval = 0;
+};
+
 struct Fields {
   std::string id;
   std::string title;
@@ -580,6 +594,79 @@ class Parser {
     if (i_ != in_.size()) return fail(error, "Bad update info");
     return true;
   }
+
+  bool parseStringOrNull(std::string& out, std::string& error) {
+    skipWs();
+    if (in_.compare(i_, 4, "null") == 0) {
+      const size_t end = i_ + 4;
+      const bool boundary = end == in_.size() || in_[end] == ',' || in_[end] == '}' || in_[end] == ' ' ||
+                            in_[end] == '\n' || in_[end] == '\r' || in_[end] == '\t';
+      if (boundary) {
+        i_ = end;
+        out.clear();
+        return true;
+      }
+    }
+    return parseString(out, error);
+  }
+
+  bool parsePair(PairFields& fields, std::string& error) {
+    i_ = 0;
+    if (in_.size() >= 3 && static_cast<unsigned char>(in_[0]) == 0xEF && static_cast<unsigned char>(in_[1]) == 0xBB &&
+        static_cast<unsigned char>(in_[2]) == 0xBF) {
+      i_ = 3;
+    }
+    if (!consume('{')) return fail(error, "Bad pair response");
+    ++depth_;
+    skipWs();
+    if (consume('}')) {
+      --depth_;
+      skipWs();
+      if (i_ != in_.size()) return fail(error, "Bad pair response");
+      return true;
+    }
+    while (true) {
+      std::string key;
+      if (!parseString(key, error)) return fail(error, "Bad pair response");
+      if (!consume(':')) return fail(error, "Bad pair response");
+      if (key == "code" || key == "poll_token" || key == "status" || key == "device_token" || key == "error" ||
+          key == "message") {
+        std::string value;
+        if (!parseString(value, error)) return fail(error, "Bad pair response");
+        if (key == "code")
+          fields.code = std::move(value);
+        else if (key == "poll_token")
+          fields.pollToken = std::move(value);
+        else if (key == "status")
+          fields.status = std::move(value);
+        else if (key == "device_token")
+          fields.deviceToken = std::move(value);
+        else if (key == "error")
+          fields.errorCode = std::move(value);
+        else
+          fields.message = std::move(value);
+      } else if (key == "user_display") {
+        std::string value;
+        if (!parseStringOrNull(value, error)) return fail(error, "Bad pair response");
+        fields.userDisplay = std::move(value);
+      } else if (key == "expires_in") {
+        if (!parseUint(fields.expiresIn, error)) return fail(error, "Bad pair response");
+        fields.hasExpires = true;
+      } else if (key == "interval") {
+        if (!parseUint(fields.interval, error)) return fail(error, "Bad pair response");
+        fields.hasInterval = true;
+      } else if (!skipValue(error)) {
+        return fail(error, "Bad pair response");
+      }
+      skipWs();
+      if (consume('}')) break;
+      if (!consume(',')) return fail(error, "Bad pair response");
+    }
+    --depth_;
+    skipWs();
+    if (i_ != in_.size()) return fail(error, "Bad pair response");
+    return true;
+  }
 };
 
 bool acceptableHttpUrl(const std::string& url, std::string& error) {
@@ -604,6 +691,53 @@ bool acceptableHttpUrl(const std::string& url, std::string& error) {
     return false;
   }
   return true;
+}
+
+constexpr size_t kMinDeviceToken = 20;
+constexpr size_t kMinPollToken = 8;
+constexpr size_t kMinPairCode = 4;
+constexpr size_t kMaxPairCode = 16;
+constexpr int kDefaultPairInterval = 5;
+constexpr int kMaxPairInterval = 60;
+constexpr int kDefaultPairExpires = 600;
+constexpr int kMinPairExpires = 30;
+constexpr int kMaxPairExpires = 3600;
+constexpr size_t kMaxPairJson = 4096;
+
+bool acceptableSecret(const std::string& token, size_t minLen) {
+  if (token.size() < minLen || token.size() > kMaxToken) return false;
+  return std::all_of(token.begin(), token.end(), [](const char c) { return isTokenChar(c); });
+}
+
+bool acceptableCode(const std::string& code) {
+  if (code.size() < kMinPairCode || code.size() > kMaxPairCode) return false;
+  for (const unsigned char c : code) {
+    const bool digit = c >= '0' && c <= '9';
+    const bool upper = c >= 'A' && c <= 'Z';
+    const bool lower = c >= 'a' && c <= 'z';
+    if (!digit && !upper && !lower && c != '-') return false;
+  }
+  return true;
+}
+
+int pairInterval(const PairFields& fields) {
+  if (!fields.hasInterval || fields.interval < 1) return kDefaultPairInterval;
+  if (fields.interval > static_cast<uint64_t>(kMaxPairInterval)) return kMaxPairInterval;
+  return static_cast<int>(fields.interval);
+}
+
+int pairExpires(const PairFields& fields) {
+  if (!fields.hasExpires || fields.expiresIn < static_cast<uint64_t>(kMinPairExpires) ||
+      fields.expiresIn > static_cast<uint64_t>(kMaxPairExpires)) {
+    return kDefaultPairExpires;
+  }
+  return static_cast<int>(fields.expiresIn);
+}
+
+std::string clipDisplay(std::string value) {
+  value = oneLine(trim(value));
+  clipUtf8(value, kMaxDisplay);
+  return value;
 }
 
 }  // namespace
@@ -697,12 +831,7 @@ TtlLoginResponse ttlParseLoginResponse(int httpStatus, const std::string& body) 
     result.errorCode = fields.errorCode;
     result.message = fields.message;
   }
-  bool tokenOk = !result.token.empty() && result.token.size() >= 20 && result.token.size() <= kMaxToken;
-  if (tokenOk) {
-    for (char c : result.token) {
-      if (!isTokenChar(c)) tokenOk = false;
-    }
-  }
+  const bool tokenOk = acceptableSecret(result.token, kMinDeviceToken);
   result.ok = httpStatus >= 200 && httpStatus < 300 && tokenOk;
   if (!result.ok) result.token.clear();
   return result;
@@ -928,6 +1057,141 @@ bool ttlSha256HexMatches(const uint8_t* digest, size_t digestLen, const std::str
     if (hi < 0 || lo < 0) return false;
     if (digest[i] != static_cast<uint8_t>((hi << 4) | lo)) return false;
   }
+  return true;
+}
+
+std::string ttlFormatDeviceId(uint64_t efuseMac) {
+  static constexpr char kHex[] = "0123456789abcdef";
+  char buf[16];
+  buf[0] = 'x';
+  buf[1] = '4';
+  buf[2] = '-';
+  uint64_t mac = efuseMac & 0xFFFFFFFFFFFFULL;
+  for (int i = 11; i >= 0; --i) {
+    buf[3 + i] = kHex[mac & 0xF];
+    mac >>= 4;
+  }
+  buf[15] = '\0';
+  return std::string(buf, 15);
+}
+
+std::string ttlPairStartUrl(const std::string& server) { return server + "/api/device/pair/start"; }
+
+std::string ttlPairPollUrl(const std::string& server) { return server + "/api/device/pair/poll"; }
+
+std::string ttlMeUrl(const std::string& server) { return server + "/api/sync/me"; }
+
+std::string ttlBuildPairStartJson(const std::string& deviceId) {
+  const std::string safeId = deviceId.size() > 32 ? deviceId.substr(0, 32) : deviceId;
+  return std::string("{\"device_id\":\"") + jsonEscape(safeId) + "\",\"model\":\"" + kDeviceModel +
+         "\",\"fw_version\":\"" + kVersionNumber + "\"}";
+}
+
+std::string ttlBuildPairPollJson(const std::string& pollToken) {
+  const std::string safe = pollToken.size() > kMaxToken ? pollToken.substr(0, kMaxToken) : pollToken;
+  return std::string("{\"poll_token\":\"") + jsonEscape(safe) + "\"}";
+}
+
+TtlPairStartResult ttlParsePairStart(int httpStatus, const std::string& body) {
+  TtlPairStartResult result;
+  if (httpStatus < 200 || httpStatus >= 300) {
+    if (httpStatus == 0)
+      result.message = "Network error";
+    else if (httpStatus == 429)
+      result.message = "Too many attempts";
+    else
+      result.message = "Could not pair";
+    return result;
+  }
+  if (body.size() > kMaxPairJson) {
+    result.message = "Could not pair";
+    return result;
+  }
+  PairFields fields;
+  std::string error;
+  Parser parser(body);
+  if (!parser.parsePair(fields, error) || !acceptableCode(fields.code) ||
+      !acceptableSecret(fields.pollToken, kMinPollToken)) {
+    result.message = "Could not pair";
+    return result;
+  }
+  result.ok = true;
+  result.code = std::move(fields.code);
+  result.pollToken = std::move(fields.pollToken);
+  result.intervalSeconds = pairInterval(fields);
+  result.expiresInSeconds = pairExpires(fields);
+  return result;
+}
+
+TtlPairPollResult ttlParsePairPoll(int httpStatus, const std::string& body) {
+  TtlPairPollResult result;
+  if (httpStatus == 410) {
+    result.kind = TtlPairPollKind::Expired;
+    return result;
+  }
+  if (httpStatus == 404) {
+    result.kind = TtlPairPollKind::Unknown;
+    return result;
+  }
+  if (httpStatus == 0 || httpStatus == 429 || httpStatus >= 500) {
+    result.kind = TtlPairPollKind::Retry;
+    result.message = httpStatus == 429 ? "Too many attempts" : "Network error";
+    return result;
+  }
+  if (httpStatus < 200 || httpStatus >= 300) {
+    result.kind = TtlPairPollKind::Failed;
+    result.message = "Could not pair";
+    return result;
+  }
+  if (body.size() > kMaxPairJson) {
+    result.kind = TtlPairPollKind::Retry;
+    result.message = "Network error";
+    return result;
+  }
+  PairFields fields;
+  std::string error;
+  Parser parser(body);
+  if (!parser.parsePair(fields, error)) {
+    result.kind = TtlPairPollKind::Retry;
+    result.message = "Network error";
+    return result;
+  }
+  if (fields.status == "pending") {
+    result.kind = TtlPairPollKind::Pending;
+    return result;
+  }
+  if (fields.status == "expired") {
+    result.kind = TtlPairPollKind::Expired;
+    return result;
+  }
+  if (fields.status == "unknown") {
+    result.kind = TtlPairPollKind::Unknown;
+    return result;
+  }
+  if (fields.status == "paired") {
+    if (!acceptableSecret(fields.deviceToken, kMinDeviceToken)) {
+      result.kind = TtlPairPollKind::Failed;
+      result.message = "Could not pair";
+      return result;
+    }
+    result.kind = TtlPairPollKind::Paired;
+    result.deviceToken = std::move(fields.deviceToken);
+    result.userDisplay = clipDisplay(fields.userDisplay);
+    return result;
+  }
+  result.kind = TtlPairPollKind::Retry;
+  result.message = "Network error";
+  return result;
+}
+
+bool ttlParseMeResponse(int httpStatus, const std::string& body, std::string& userDisplay) {
+  userDisplay.clear();
+  if (httpStatus < 200 || httpStatus >= 300 || body.size() > kMaxPairJson) return false;
+  PairFields fields;
+  std::string error;
+  Parser parser(body);
+  if (!parser.parsePair(fields, error)) return false;
+  userDisplay = clipDisplay(fields.userDisplay);
   return true;
 }
 
