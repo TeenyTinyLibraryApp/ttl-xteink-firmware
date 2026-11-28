@@ -9,6 +9,7 @@
 #include <Memory.h>
 #include <WiFi.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <utility>
 #include <variant>
@@ -54,7 +55,7 @@ TtlSyncActivity::Row TtlSyncActivity::rowAt(const int index) const {
   return kLoggedOut[index];
 }
 
-const char* TtlSyncActivity::rowLabel(const Row row) const {
+const char* TtlSyncActivity::rowLabel(const Row row) {
   switch (row) {
     case Row::Pair:
       return "Pair with code";
@@ -517,13 +518,9 @@ void TtlSyncActivity::drawBigCode(const std::string& code, const int baseline) c
     }
     return width;
   };
-  int scale = 384;
-  for (const int candidate : kScales) {
-    if (measure(candidate) <= limit) {
-      scale = candidate;
-      break;
-    }
-  }
+  const int* const fit = std::find_if(std::begin(kScales), std::end(kScales),
+                                      [&](const int candidate) { return measure(candidate) <= limit; });
+  const int scale = fit == std::end(kScales) ? 384 : *fit;
   const int gap = scale / 128 > 0 ? scale / 128 : 1;
   const int width = measure(scale);
   int x = side;

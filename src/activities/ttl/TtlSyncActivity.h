@@ -38,7 +38,7 @@ class TtlSyncActivity final : public UiListActivity {
   const char* headerTitle() const override { return "TTL Sync"; }
 
   Row rowAt(int index) const;
-  const char* rowLabel(Row row) const;
+  static const char* rowLabel(Row row);
   std::string rowValue(Row row) const;
   void editAccount(Row row);
   void startSync();

@@ -711,13 +711,12 @@ bool acceptableSecret(const std::string& token, size_t minLen) {
 
 bool acceptableCode(const std::string& code) {
   if (code.size() < kMinPairCode || code.size() > kMaxPairCode) return false;
-  for (const unsigned char c : code) {
+  return std::all_of(code.begin(), code.end(), [](const unsigned char c) {
     const bool digit = c >= '0' && c <= '9';
     const bool upper = c >= 'A' && c <= 'Z';
     const bool lower = c >= 'a' && c <= 'z';
-    if (!digit && !upper && !lower && c != '-') return false;
-  }
-  return true;
+    return digit || upper || lower || c == '-';
+  });
 }
 
 int pairInterval(const PairFields& fields) {
