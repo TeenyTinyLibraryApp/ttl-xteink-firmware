@@ -19,6 +19,7 @@ class TtlSyncStore : public PersistableStore<TtlSyncStore> {
   std::string email_;
   std::string password_;
   std::string token_;
+  std::string userDisplay_;
 
   TtlSyncStore() = default;
   ~TtlSyncStore() = default;
@@ -33,6 +34,7 @@ class TtlSyncStore : public PersistableStore<TtlSyncStore> {
   const std::string& email() const { return email_; }
   const std::string& password() const { return password_; }
   const std::string& token() const { return token_; }
+  const std::string& userDisplay() const { return userDisplay_; }
   bool hasPassword() const { return !password_.empty(); }
   bool hasToken() const { return !token_.empty(); }
 
@@ -41,6 +43,7 @@ class TtlSyncStore : public PersistableStore<TtlSyncStore> {
   void setEmail(const std::string& email);
   void setPassword(const std::string& password);
   void setToken(const std::string& token);
+  void setUserDisplay(const std::string& name);
   void clearSecrets();
 };
 

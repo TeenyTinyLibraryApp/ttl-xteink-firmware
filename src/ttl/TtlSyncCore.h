@@ -16,9 +16,10 @@
 
 namespace ttl {
 
-inline constexpr const char kVersionNumber[] = "0.2.0";
-inline constexpr const char kVersionLabel[] = "TTL 0.2.0";
+inline constexpr const char kVersionNumber[] = "0.3.0";
+inline constexpr const char kVersionLabel[] = "TTL 0.3.0";
 inline constexpr const char kDefaultServerUrl[] = "https://teenytinylibrary.app";
+inline constexpr const char kDeviceModel[] = "xteink-x4";
 inline constexpr const char kBookDirectory[] = "/TTL";
 inline constexpr const char kSyncLogPath[] = "/TTL/ttl-sync-log.txt";
 // Portal OTA is offered from the TTL Sync screen. The GitHub updater stays
@@ -29,6 +30,7 @@ inline constexpr size_t kMaxServerUrl = 200;
 inline constexpr size_t kMaxEmail = 128;
 inline constexpr size_t kMaxPassword = 128;
 inline constexpr size_t kMaxToken = 256;
+inline constexpr size_t kMaxDisplay = 96;
 inline constexpr size_t kMaxManifestBytes = 256 * 1024;
 inline constexpr size_t kMaxBooks = 500;
 
@@ -110,6 +112,45 @@ bool ttlSha256HexMatches(const uint8_t* digest, size_t digestLen, const std::str
 // httpStatus 0 means the request never completed. Token characters are limited
 // to the portal's base64url alphabet.
 TtlLoginResponse ttlParseLoginResponse(int httpStatus, const std::string& body);
+
+// Lower 48 bits of ESP.getEfuseMac(), as "x4-" plus 12 lowercase hex digits.
+std::string ttlFormatDeviceId(uint64_t efuseMac);
+
+std::string ttlPairStartUrl(const std::string& server);
+std::string ttlPairPollUrl(const std::string& server);
+std::string ttlMeUrl(const std::string& server);
+
+// POST /api/device/pair/start and /api/device/pair/poll bodies.
+std::string ttlBuildPairStartJson(const std::string& deviceId);
+std::string ttlBuildPairPollJson(const std::string& pollToken);
+
+struct TtlPairStartResult {
+  bool ok = false;
+  std::string code;
+  std::string pollToken;
+  int intervalSeconds = 5;
+  int expiresInSeconds = 600;
+  std::string message;
+};
+
+enum class TtlPairPollKind { Pending, Paired, Expired, Unknown, Retry, Failed };
+
+struct TtlPairPollResult {
+  TtlPairPollKind kind = TtlPairPollKind::Failed;
+  std::string deviceToken;
+  std::string userDisplay;
+  std::string message;
+};
+
+// 200 with a usable code and poll_token. 400 and 429 are failures with message set.
+TtlPairStartResult ttlParsePairStart(int httpStatus, const std::string& body);
+
+// 200 pending, 200 paired (device_token once), 410 expired, 404 unknown.
+// Transport failures are Retry so the code stays on screen.
+TtlPairPollResult ttlParsePairPoll(int httpStatus, const std::string& body);
+
+// GET /api/sync/me. Empty user_display is still success when the status is 2xx.
+bool ttlParseMeResponse(int httpStatus, const std::string& body, std::string& userDisplay);
 
 // Short on-screen text. Known portal error codes win over the server message.
 std::string ttlSyncErrorText(int httpStatus, const std::string& errorCode, const std::string& message);

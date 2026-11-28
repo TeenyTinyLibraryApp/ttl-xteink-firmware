@@ -9,6 +9,7 @@
 #include <Memory.h>
 #include <WiFi.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <utility>
 #include <variant>
@@ -19,29 +20,84 @@
 #include "activities/util/KeyboardEntryActivity.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
+#include "network/HttpDownloader.h"
 #include "ttl/TtlSyncCore.h"
 #include "ttl/TtlSyncStore.h"
+#include "util/TaskWatchdog.h"
 
 namespace fui = freeink::ui;
 
 namespace {
-constexpr int kSync = 0;
-constexpr int kServer = 1;
-constexpr int kEmail = 2;
-constexpr int kPassword = 3;
-constexpr int kSignOut = 4;
-constexpr int kUpdate = 5;
-
-const char* kLabels[] = {"Sync", "Server", "Email", "Password", "Sign out", "Check for Update"};
+constexpr const char* kPairInstruction = "Go to teenytinylibrary.app/pair";
 }  // namespace
 
 TtlSyncActivity::TtlSyncActivity(GfxRenderer& renderer, MappedInputManager& mappedInput)
     : UiListActivity("TtlSync", renderer, mappedInput) {
-  static_assert(sizeof(kLabels) / sizeof(kLabels[0]) == kRows, "TTL Sync row labels");
-  for (int i = 0; i < kRows; ++i) {
-    rowItems_[i].label = kLabels[i];
-    rowItems_[i].actionValue = static_cast<int16_t>(i);
+  for (int i = 0; i < kMaxRows; ++i) rowItems_[i].actionValue = static_cast<int16_t>(i);
+}
+
+void TtlSyncActivity::onEnter() {
+  maybeFetchDisplay();
+  UiListActivity::onEnter();
+}
+
+int TtlSyncActivity::listCount() const { return TTL_STORE.hasToken() ? kLoggedInRows : kLoggedOutRows; }
+
+TtlSyncActivity::Row TtlSyncActivity::rowAt(const int index) const {
+  static constexpr Row kLoggedOut[] = {Row::Pair,     Row::Sync,    Row::Server, Row::Email,
+                                       Row::Password, Row::SignOut, Row::Update};
+  static constexpr Row kLoggedIn[] = {Row::Sync, Row::Server, Row::Email, Row::Password, Row::SignOut, Row::Update};
+  if (TTL_STORE.hasToken()) {
+    if (index < 0 || index >= kLoggedInRows) return Row::Sync;
+    return kLoggedIn[index];
   }
+  if (index < 0 || index >= kLoggedOutRows) return Row::Pair;
+  return kLoggedOut[index];
+}
+
+const char* TtlSyncActivity::rowLabel(const Row row) {
+  switch (row) {
+    case Row::Pair:
+      return "Pair with code";
+    case Row::Sync:
+      return "Sync";
+    case Row::Server:
+      return "Server";
+    case Row::Email:
+      return "Email";
+    case Row::Password:
+      return "Password";
+    case Row::SignOut:
+      return "Sign out";
+    case Row::Update:
+      return "Check for Update";
+  }
+  return "";
+}
+
+std::string TtlSyncActivity::rowValue(const Row row) const {
+  switch (row) {
+    case Row::Sync:
+      if (!TTL_STORE.hasToken()) return "Sign in";
+      if (!TTL_STORE.userDisplay().empty()) return TTL_STORE.userDisplay();
+      return "Signed in";
+    case Row::Server:
+      return TTL_STORE.serverUrl();
+    case Row::Email:
+      return TTL_STORE.email().empty() ? "Not set" : TTL_STORE.email();
+    case Row::Password:
+      return TTL_STORE.hasPassword() ? "Set" : "Not set";
+    case Row::Pair:
+    case Row::SignOut:
+    case Row::Update:
+      return "";
+  }
+  return "";
+}
+
+bool TtlSyncActivity::tlsHeapOk() const {
+  return ESP.getFreeHeap() >= HttpDownloader::MIN_TLS_FREE_HEAP &&
+         ESP.getMaxAllocHeap() >= HttpDownloader::MIN_TLS_MAX_ALLOC;
 }
 
 void TtlSyncActivity::onExit() {
@@ -84,6 +140,7 @@ void TtlSyncActivity::showNotice(const char* heading, const std::string& message
 }
 
 void TtlSyncActivity::backToMenu() {
+  maybeFetchDisplay();
   {
     RenderLock lock(*this);
     screen_ = Screen::Menu;
@@ -92,6 +149,8 @@ void TtlSyncActivity::backToMenu() {
     offerSize_.clear();
     offerNotes_.clear();
     resultHeading_.clear();
+    pairNotice_.clear();
+    clearPairSecrets();
   }
   requestUpdate();
 }
@@ -100,6 +159,24 @@ bool TtlSyncActivity::handleCustomInput() {
   switch (screen_) {
     case Screen::Menu:
       return false;
+    case Screen::Pair:
+      if (mappedInput.wasReleased(MappedInputManager::Button::Back)) {
+        backToMenu();
+        return true;
+      }
+      if (static_cast<int32_t>(static_cast<uint32_t>(millis()) - pairDeadlineMs_) >= 0) {
+        showPairExpired("Code expired");
+        return true;
+      }
+      if (static_cast<int32_t>(static_cast<uint32_t>(millis()) - nextPollMs_) >= 0) pollPair();
+      return true;
+    case Screen::PairExpired:
+      if (mappedInput.wasReleased(MappedInputManager::Button::Confirm)) {
+        startPair();
+        return true;
+      }
+      if (mappedInput.wasReleased(MappedInputManager::Button::Back)) backToMenu();
+      return true;
     case Screen::Busy:
       if (mappedInput.wasPressed(MappedInputManager::Button::Back) ||
           mappedInput.isPressed(MappedInputManager::Button::Back)) {
@@ -129,87 +206,100 @@ void TtlSyncActivity::buildScreen(UiScreen& screen) {
                                                 static_cast<int16_t>(metrics.buttonHintsHeight), 0});
   screen.spacer(static_cast<int16_t>(metrics.verticalSpacing));
 
-  rowValues_[kSync] = TTL_STORE.hasToken() ? "Signed in" : "Sign in";
-  rowValues_[kServer] = TTL_STORE.serverUrl();
-  rowValues_[kEmail] = TTL_STORE.email().empty() ? "Not set" : TTL_STORE.email();
-  rowValues_[kPassword] = TTL_STORE.hasPassword() ? "Set" : "Not set";
-  rowValues_[kSignOut].clear();
-  for (int i = 0; i < kRows; ++i) {
+  const int count = listCount();
+  for (int i = 0; i < count; ++i) {
+    const Row row = rowAt(i);
+    rowItems_[i].label = rowLabel(row);
+    rowItems_[i].actionValue = static_cast<int16_t>(i);
+    rowValues_[i] = rowValue(row);
     rowItems_[i].value = rowValues_[i].empty() ? nullptr : rowValues_[i].c_str();
   }
 
   fui::ListProps props;
   props.items = rowItems_;
-  props.count = static_cast<uint16_t>(kRows);
+  props.count = static_cast<uint16_t>(count);
   props.action = ACTION_ROW;
   props.inputMask = fui::InputTouch;
   syncListViewport(screen, props);
   screen.list(props);
 }
 
-void TtlSyncActivity::activateIndex(const int index) {
-  if (screen_ != Screen::Menu) return;
-  app.clearTapFlash();
-
-  if (index == kServer || index == kEmail || index == kPassword) {
-    const char* title = index == kServer ? "Server" : index == kEmail ? "Email" : "Password";
-    std::string prefill;
-    InputType input = InputType::Text;
-    size_t limit = ttl::kMaxPassword;
-    if (index == kServer) {
-      prefill = TTL_STORE.serverUrl();
-      input = InputType::Url;
-      limit = ttl::kMaxServerUrl;
-    } else if (index == kEmail) {
-      prefill = TTL_STORE.email();
-      limit = ttl::kMaxEmail;
-    }
-    auto keyboard = makeUniqueNoThrow<KeyboardEntryActivity>(renderer, mappedInput, title, prefill, limit, input);
-    if (!keyboard) {
-      LOG_ERR("TTL", "OOM: keyboard");
-      showResult(false, false, "Low memory");
-      return;
-    }
-    startActivityForResult(std::move(keyboard), [this, index](const ActivityResult& result) {
-      if (result.isCancelled || !std::holds_alternative<KeyboardResult>(result.data)) return;
-      const auto& text = std::get<KeyboardResult>(result.data).text;
-      std::string error;
-      if (index == kServer) {
-        std::string url;
-        if (!ttl::ttlNormalizeServerUrl(text, url, error)) {
-          showResult(false, false, error.empty() ? "Bad URL" : error);
-          return;
-        }
-        if (url == ttl::kDefaultServerUrl) url.clear();
-        TTL_STORE.setServerUrl(url);
-      } else if (index == kEmail) {
-        std::string email;
-        if (!ttl::ttlNormalizeEmail(text, email, error)) {
-          showResult(false, false, error.empty() ? "Bad email" : error);
-          return;
-        }
-        TTL_STORE.setEmail(email);
-      } else {
-        TTL_STORE.setPassword(text.size() > ttl::kMaxPassword ? text.substr(0, ttl::kMaxPassword) : text);
-      }
-      if (!TTL_STORE.saveToFile()) {
-        showResult(false, false, "SD error");
+void TtlSyncActivity::editAccount(const Row row) {
+  const char* title = "Password";
+  std::string prefill;
+  InputType input = InputType::Text;
+  size_t limit = ttl::kMaxPassword;
+  if (row == Row::Server) {
+    title = "Server";
+    prefill = TTL_STORE.serverUrl();
+    input = InputType::Url;
+    limit = ttl::kMaxServerUrl;
+  } else if (row == Row::Email) {
+    title = "Email";
+    prefill = TTL_STORE.email();
+    limit = ttl::kMaxEmail;
+  }
+  auto keyboard = makeUniqueNoThrow<KeyboardEntryActivity>(renderer, mappedInput, title, prefill, limit, input);
+  if (!keyboard) {
+    LOG_ERR("TTL", "OOM: keyboard");
+    showResult(false, false, "Low memory");
+    return;
+  }
+  startActivityForResult(std::move(keyboard), [this, row](const ActivityResult& result) {
+    if (result.isCancelled || !std::holds_alternative<KeyboardResult>(result.data)) return;
+    const auto& text = std::get<KeyboardResult>(result.data).text;
+    std::string error;
+    if (row == Row::Server) {
+      std::string url;
+      if (!ttl::ttlNormalizeServerUrl(text, url, error)) {
+        showResult(false, false, error.empty() ? "Bad URL" : error);
         return;
       }
-      requestUpdate();
-    });
-    return;
-  }
-
-  if (index == kSignOut) {
-    TTL_STORE.clearSecrets();
-    if (!TTL_STORE.saveToFile()) showResult(false, false, "SD error");
+      if (url == ttl::kDefaultServerUrl) url.clear();
+      TTL_STORE.setServerUrl(url);
+    } else if (row == Row::Email) {
+      std::string email;
+      if (!ttl::ttlNormalizeEmail(text, email, error)) {
+        showResult(false, false, error.empty() ? "Bad email" : error);
+        return;
+      }
+      TTL_STORE.setEmail(email);
+    } else {
+      TTL_STORE.setPassword(text.size() > ttl::kMaxPassword ? text.substr(0, ttl::kMaxPassword) : text);
+    }
+    if (!TTL_STORE.saveToFile()) {
+      showResult(false, false, "SD error");
+      return;
+    }
     requestUpdate();
-    return;
-  }
+  });
+}
 
-  if (index == kSync) startSync();
-  if (index == kUpdate) startUpdateCheck();
+void TtlSyncActivity::activateIndex(const int index) {
+  if (screen_ != Screen::Menu || index < 0 || index >= listCount()) return;
+  app.clearTapFlash();
+  switch (rowAt(index)) {
+    case Row::Pair:
+      startPair();
+      return;
+    case Row::Sync:
+      startSync();
+      return;
+    case Row::Server:
+    case Row::Email:
+    case Row::Password:
+      editAccount(rowAt(index));
+      return;
+    case Row::SignOut:
+      TTL_STORE.clearSecrets();
+      displayFetchAttempted_ = false;
+      if (!TTL_STORE.saveToFile()) showResult(false, false, "SD error");
+      requestUpdate();
+      return;
+    case Row::Update:
+      startUpdateCheck();
+      return;
+  }
 }
 
 void TtlSyncActivity::connectThen(const NetJob job) {
@@ -241,6 +331,205 @@ void TtlSyncActivity::runNetJob(const NetJob job) {
     case NetJob::Update:
       checkForUpdate();
       return;
+    case NetJob::Pair:
+      beginPair();
+      return;
+  }
+}
+
+void TtlSyncActivity::clearPairSecrets() {
+  pairCode_.clear();
+  pollToken_.clear();
+  pairHint_.clear();
+}
+
+void TtlSyncActivity::showPairExpired(const char* message) {
+  {
+    RenderLock lock(*this);
+    screen_ = Screen::PairExpired;
+    pairNotice_ = message == nullptr ? "Code expired" : message;
+    clearPairSecrets();
+  }
+  requestUpdate();
+}
+
+void TtlSyncActivity::finishPair(const ttl::TtlPairPollResult& parsed) {
+  TTL_STORE.setToken(parsed.deviceToken);
+  TTL_STORE.setUserDisplay(parsed.userDisplay);
+  if (!TTL_STORE.saveToFile()) LOG_ERR("TTL", "Could not store device token");
+  displayFetchAttempted_ = !TTL_STORE.userDisplay().empty();
+  backToMenu();
+}
+
+void TtlSyncActivity::maybeFetchDisplay() {
+  if (displayFetchAttempted_) return;
+  if (!TTL_STORE.hasToken() || !TTL_STORE.userDisplay().empty()) return;
+  if (!wifiConnected() || !tlsHeapOk()) return;
+  displayFetchAttempted_ = true;
+
+  std::string body;
+  int status = 0;
+  bool overflow = false;
+  HttpDownloader::FetchOptions options;
+  options.bearer = TTL_STORE.token();
+  options.accept = "application/json";
+  options.statusOut = &status;
+  constexpr size_t kMaxMe = 2048;
+  yield();
+  resetTaskWatchdogIfSubscribed();
+  HttpDownloader::fetchUrl(
+      ttl::ttlMeUrl(TTL_STORE.serverUrl()),
+      [&](const uint8_t* data, const size_t len) {
+        if (len > kMaxMe || body.size() > kMaxMe - len) {
+          overflow = true;
+          return false;
+        }
+        body.append(reinterpret_cast<const char*>(data), len);
+        return true;
+      },
+      options);
+  yield();
+  resetTaskWatchdogIfSubscribed();
+  if (overflow) return;
+  std::string display;
+  if (!ttl::ttlParseMeResponse(status, body, display) || display.empty()) return;
+  TTL_STORE.setUserDisplay(display);
+  if (!TTL_STORE.saveToFile()) LOG_ERR("TTL", "Could not store account name");
+}
+
+void TtlSyncActivity::startPair() { connectThen(NetJob::Pair); }
+
+void TtlSyncActivity::beginPair() {
+  {
+    RenderLock lock(*this);
+    screen_ = Screen::Busy;
+    busyJob_ = BusyJob::Pair;
+    statusTitle_.clear();
+    cancelRequested_ = false;
+    goHomeRequested_ = false;
+  }
+  requestUpdateAndWait();
+  if (!tlsHeapOk()) {
+    showResult(false, false, "Low memory");
+    return;
+  }
+  yield();
+  resetTaskWatchdogIfSubscribed();
+  const std::string deviceId = ttl::ttlFormatDeviceId(ESP.getEfuseMac());
+  const std::string body = ttl::ttlBuildPairStartJson(deviceId);
+  std::string response;
+  int status = 0;
+  HttpDownloader::postJson(ttl::ttlPairStartUrl(TTL_STORE.serverUrl()), body, response, &status);
+  yield();
+  resetTaskWatchdogIfSubscribed();
+  const ttl::TtlPairStartResult parsed = ttl::ttlParsePairStart(status, response);
+  if (!parsed.ok) {
+    LOG_ERR("TTL", "pair start status %d", status);
+    showResult(false, false, parsed.message.empty() ? "Could not pair" : parsed.message);
+    return;
+  }
+  {
+    RenderLock lock(*this);
+    screen_ = Screen::Pair;
+    pairCode_ = parsed.code;
+    pollToken_ = parsed.pollToken;
+    pairIntervalSec_ = parsed.intervalSeconds;
+    pairHint_.clear();
+    const uint32_t now = static_cast<uint32_t>(millis());
+    nextPollMs_ = now + static_cast<uint32_t>(pairIntervalSec_) * 1000U;
+    pairDeadlineMs_ = now + static_cast<uint32_t>(parsed.expiresInSeconds) * 1000U;
+  }
+  requestUpdate();
+}
+
+void TtlSyncActivity::pollPair() {
+  nextPollMs_ = static_cast<uint32_t>(millis()) + static_cast<uint32_t>(pairIntervalSec_) * 1000U;
+  if (pollToken_.empty()) return;
+  if (!wifiConnected() || !tlsHeapOk()) {
+    if (pairHint_ != "Network error") {
+      pairHint_ = "Network error";
+      requestUpdate();
+    }
+    return;
+  }
+  yield();
+  resetTaskWatchdogIfSubscribed();
+  const std::string body = ttl::ttlBuildPairPollJson(pollToken_);
+  std::string response;
+  int status = 0;
+  HttpDownloader::postJson(ttl::ttlPairPollUrl(TTL_STORE.serverUrl()), body, response, &status);
+  yield();
+  resetTaskWatchdogIfSubscribed();
+  // Wait a full interval after the blocking call so a slow TLS handshake cannot poll again immediately.
+  nextPollMs_ = static_cast<uint32_t>(millis()) + static_cast<uint32_t>(pairIntervalSec_) * 1000U;
+  const ttl::TtlPairPollResult parsed = ttl::ttlParsePairPoll(status, response);
+  switch (parsed.kind) {
+    case ttl::TtlPairPollKind::Pending:
+      if (!pairHint_.empty()) {
+        pairHint_.clear();
+        requestUpdate();
+      }
+      return;
+    case ttl::TtlPairPollKind::Paired:
+      finishPair(parsed);
+      return;
+    case ttl::TtlPairPollKind::Expired:
+      showPairExpired("Code expired");
+      return;
+    case ttl::TtlPairPollKind::Unknown:
+      showPairExpired("Try a new code");
+      return;
+    case ttl::TtlPairPollKind::Retry:
+      if (pairHint_ != parsed.message) {
+        pairHint_ = parsed.message.empty() ? "Network error" : parsed.message;
+        requestUpdate();
+      }
+      return;
+    case ttl::TtlPairPollKind::Failed:
+      clearPairSecrets();
+      showResult(false, false, parsed.message.empty() ? "Could not pair" : parsed.message);
+      return;
+  }
+}
+
+void TtlSyncActivity::drawBigCode(const std::string& code, const int baseline) const {
+  constexpr int kFont = NOTOSANS_18_FONT_ID;
+  constexpr int kScales[] = {1024, 768, 512, 384};
+  const int pageWidth = renderer.getScreenWidth();
+  const int side = UITheme::getInstance().getMetrics().contentSidePadding;
+  const int limit = pageWidth - side * 2;
+  const auto advanceOf = [&](const unsigned char c, const int scale) {
+    int32_t adv = 0;
+    int top = 0;
+    if (!renderer.getCodepointMetrics(kFont, c, EpdFontFamily::BOLD, adv, top)) return (12 * scale) / 256;
+    (void)top;
+    const int32_t scaled = adv * static_cast<int32_t>(scale) / 256;
+    const int px = static_cast<int>((scaled + 8) >> 4);
+    return px > 0 ? px : 1;
+  };
+  const auto measure = [&](const int scale) {
+    const int gap = scale / 128 > 0 ? scale / 128 : 1;
+    int width = 0;
+    int n = 0;
+    for (const unsigned char c : code) {
+      if (n > 0) width += gap;
+      width += advanceOf(c, scale);
+      ++n;
+    }
+    return width;
+  };
+  const int* const fit = std::find_if(std::begin(kScales), std::end(kScales),
+                                      [&](const int candidate) { return measure(candidate) <= limit; });
+  const int scale = fit == std::end(kScales) ? 384 : *fit;
+  const int gap = scale / 128 > 0 ? scale / 128 : 1;
+  const int width = measure(scale);
+  int x = side;
+  if (width < limit) x += (limit - width) / 2;
+  bool first = true;
+  for (const unsigned char c : code) {
+    if (!first) x += gap;
+    first = false;
+    x += renderer.drawScaledCodepoint(kFont, c, EpdFontFamily::BOLD, x, baseline, scale);
   }
 }
 
@@ -432,6 +721,8 @@ void TtlSyncActivity::render(RenderLock&& lock) {
     case Screen::Busy:
     case Screen::Offer:
     case Screen::Result:
+    case Screen::Pair:
+    case Screen::PairExpired:
       break;
   }
 
@@ -456,6 +747,9 @@ void TtlSyncActivity::render(RenderLock&& lock) {
         break;
       case BusyJob::Install:
         heading = "Installing";
+        break;
+      case BusyJob::Pair:
+        heading = "Pairing";
         break;
     }
     renderer.drawCenteredText(UI_10_FONT_ID, centerY - lineHeight * 2, heading, true, EpdFontFamily::BOLD);
@@ -515,6 +809,24 @@ void TtlSyncActivity::render(RenderLock&& lock) {
       renderer.drawCenteredText(UI_10_FONT_ID, centerY + metrics.verticalSpacing, resultMessage_.c_str());
     }
     const auto labels = mappedInput.mapLabels(tr(STR_BACK), tr(STR_BACK), "", "");
+    GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
+  } else if (screen_ == Screen::Pair) {
+    drawBigCode(pairCode_, centerY - lineHeight);
+    const int hintTop = pageHeight - metrics.buttonHintsHeight;
+    int y = centerY + lineHeight;
+    const Rect instruction{side, y, pageWidth - side * 2, lineHeight * 2};
+    UITheme::drawCenteredWrappedText(renderer, instruction, UI_12_FONT_ID, kPairInstruction, 2, true,
+                                     EpdFontFamily::REGULAR, UITheme::TextVerticalAlignment::TOP);
+    y += lineHeight * 2;
+    if (!pairHint_.empty() && y < hintTop) {
+      renderer.drawCenteredText(UI_10_FONT_ID, y, pairHint_.c_str());
+    }
+    const auto labels = mappedInput.mapLabels(tr(STR_BACK), "", "", "");
+    GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
+  } else if (screen_ == Screen::PairExpired) {
+    const char* heading = pairNotice_.empty() ? "Code expired" : pairNotice_.c_str();
+    renderer.drawCenteredText(UI_12_FONT_ID, centerY - lineHeight, heading, true, EpdFontFamily::BOLD);
+    const auto labels = mappedInput.mapLabels(tr(STR_BACK), "New code", "", "");
     GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
   }
   renderer.displayBuffer();
