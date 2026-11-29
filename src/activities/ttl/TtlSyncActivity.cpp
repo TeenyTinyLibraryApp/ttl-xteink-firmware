@@ -44,9 +44,8 @@ void TtlSyncActivity::onEnter() {
 int TtlSyncActivity::listCount() const { return TTL_STORE.hasToken() ? kLoggedInRows : kLoggedOutRows; }
 
 TtlSyncActivity::Row TtlSyncActivity::rowAt(const int index) const {
-  static constexpr Row kLoggedOut[] = {Row::Pair,     Row::Sync,    Row::Server, Row::Email,
-                                       Row::Password, Row::SignOut, Row::Update};
-  static constexpr Row kLoggedIn[] = {Row::Sync, Row::Server, Row::Email, Row::Password, Row::SignOut, Row::Update};
+  static constexpr Row kLoggedOut[] = {Row::Pair, Row::Sync, Row::Server, Row::SignOut, Row::Update};
+  static constexpr Row kLoggedIn[] = {Row::Sync, Row::Server, Row::SignOut, Row::Update};
   if (TTL_STORE.hasToken()) {
     if (index < 0 || index >= kLoggedInRows) return Row::Sync;
     return kLoggedIn[index];
@@ -63,10 +62,6 @@ const char* TtlSyncActivity::rowLabel(const Row row) {
       return "Sync";
     case Row::Server:
       return "Server";
-    case Row::Email:
-      return "Email";
-    case Row::Password:
-      return "Password";
     case Row::SignOut:
       return "Sign out";
     case Row::Update:
@@ -78,15 +73,11 @@ const char* TtlSyncActivity::rowLabel(const Row row) {
 std::string TtlSyncActivity::rowValue(const Row row) const {
   switch (row) {
     case Row::Sync:
-      if (!TTL_STORE.hasToken()) return "Sign in";
+      if (!TTL_STORE.hasToken()) return "Pair with code";
       if (!TTL_STORE.userDisplay().empty()) return TTL_STORE.userDisplay();
       return "Signed in";
     case Row::Server:
       return TTL_STORE.serverUrl();
-    case Row::Email:
-      return TTL_STORE.email().empty() ? "Not set" : TTL_STORE.email();
-    case Row::Password:
-      return TTL_STORE.hasPassword() ? "Set" : "Not set";
     case Row::Pair:
     case Row::SignOut:
     case Row::Update:
@@ -224,49 +215,25 @@ void TtlSyncActivity::buildScreen(UiScreen& screen) {
   screen.list(props);
 }
 
-void TtlSyncActivity::editAccount(const Row row) {
-  const char* title = "Password";
-  std::string prefill;
-  InputType input = InputType::Text;
-  size_t limit = ttl::kMaxPassword;
-  if (row == Row::Server) {
-    title = "Server";
-    prefill = TTL_STORE.serverUrl();
-    input = InputType::Url;
-    limit = ttl::kMaxServerUrl;
-  } else if (row == Row::Email) {
-    title = "Email";
-    prefill = TTL_STORE.email();
-    limit = ttl::kMaxEmail;
-  }
-  auto keyboard = makeUniqueNoThrow<KeyboardEntryActivity>(renderer, mappedInput, title, prefill, limit, input);
+void TtlSyncActivity::editServer() {
+  auto keyboard = makeUniqueNoThrow<KeyboardEntryActivity>(renderer, mappedInput, "Server", TTL_STORE.serverUrl(),
+                                                           ttl::kMaxServerUrl, InputType::Url);
   if (!keyboard) {
     LOG_ERR("TTL", "OOM: keyboard");
     showResult(false, false, "Low memory");
     return;
   }
-  startActivityForResult(std::move(keyboard), [this, row](const ActivityResult& result) {
+  startActivityForResult(std::move(keyboard), [this](const ActivityResult& result) {
     if (result.isCancelled || !std::holds_alternative<KeyboardResult>(result.data)) return;
     const auto& text = std::get<KeyboardResult>(result.data).text;
+    std::string url;
     std::string error;
-    if (row == Row::Server) {
-      std::string url;
-      if (!ttl::ttlNormalizeServerUrl(text, url, error)) {
-        showResult(false, false, error.empty() ? "Bad URL" : error);
-        return;
-      }
-      if (url == ttl::kDefaultServerUrl) url.clear();
-      TTL_STORE.setServerUrl(url);
-    } else if (row == Row::Email) {
-      std::string email;
-      if (!ttl::ttlNormalizeEmail(text, email, error)) {
-        showResult(false, false, error.empty() ? "Bad email" : error);
-        return;
-      }
-      TTL_STORE.setEmail(email);
-    } else {
-      TTL_STORE.setPassword(text.size() > ttl::kMaxPassword ? text.substr(0, ttl::kMaxPassword) : text);
+    if (!ttl::ttlNormalizeServerUrl(text, url, error)) {
+      showResult(false, false, error.empty() ? "Bad URL" : error);
+      return;
     }
+    if (url == ttl::kDefaultServerUrl) url.clear();
+    TTL_STORE.setServerUrl(url);
     if (!TTL_STORE.saveToFile()) {
       showResult(false, false, "SD error");
       return;
@@ -286,9 +253,7 @@ void TtlSyncActivity::activateIndex(const int index) {
       startSync();
       return;
     case Row::Server:
-    case Row::Email:
-    case Row::Password:
-      editAccount(rowAt(index));
+      editServer();
       return;
     case Row::SignOut:
       TTL_STORE.clearSecrets();
@@ -391,6 +356,11 @@ void TtlSyncActivity::maybeFetchDisplay() {
   yield();
   resetTaskWatchdogIfSubscribed();
   if (overflow) return;
+  if (status == 401) {
+    TTL_STORE.setToken("");
+    if (!TTL_STORE.saveToFile()) LOG_ERR("TTL", "Could not clear device token");
+    return;
+  }
   std::string display;
   if (!ttl::ttlParseMeResponse(status, body, display) || display.empty()) return;
   TTL_STORE.setUserDisplay(display);
@@ -534,8 +504,8 @@ void TtlSyncActivity::drawBigCode(const std::string& code, const int baseline) c
 }
 
 void TtlSyncActivity::startSync() {
-  if (!TTL_STORE.hasToken() && (TTL_STORE.email().empty() || !TTL_STORE.hasPassword())) {
-    showResult(false, false, "Add email and password");
+  if (!TTL_STORE.hasToken()) {
+    showResult(false, false, "Pair with code");
     return;
   }
   connectThen(NetJob::Sync);
@@ -548,7 +518,7 @@ void TtlSyncActivity::runSync() {
     RenderLock lock(*this);
     screen_ = Screen::Busy;
     busyJob_ = BusyJob::Sync;
-    phase_ = TtlSyncPhase::Login;
+    phase_ = TtlSyncPhase::Manifest;
     index_ = 0;
     bookTotal_ = 0;
     statusTitle_.clear();
@@ -739,7 +709,6 @@ void TtlSyncActivity::render(RenderLock&& lock) {
     const char* heading = "Syncing";
     switch (busyJob_) {
       case BusyJob::Sync:
-        if (phase_ == TtlSyncPhase::Login) heading = "Signing in";
         if (phase_ == TtlSyncPhase::Manifest) heading = "Book list";
         break;
       case BusyJob::Check:

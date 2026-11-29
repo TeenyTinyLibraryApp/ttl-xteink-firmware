@@ -26,9 +26,9 @@ class TtlSyncActivity final : public UiListActivity {
   enum class Screen { Menu, Busy, Result, Offer, Pair, PairExpired };
   enum class BusyJob { Sync, Check, Install, Pair };
   enum class NetJob { Sync, Update, Pair };
-  enum class Row { Pair, Sync, Server, Email, Password, SignOut, Update };
-  static constexpr int kLoggedInRows = 6;
-  static constexpr int kLoggedOutRows = 7;
+  enum class Row { Pair, Sync, Server, SignOut, Update };
+  static constexpr int kLoggedInRows = 4;
+  static constexpr int kLoggedOutRows = 5;
   static constexpr int kMaxRows = kLoggedOutRows;
 
   int listCount() const override;
@@ -40,7 +40,7 @@ class TtlSyncActivity final : public UiListActivity {
   Row rowAt(int index) const;
   static const char* rowLabel(Row row);
   std::string rowValue(Row row) const;
-  void editAccount(Row row);
+  void editServer();
   void startSync();
   void runSync();
   void startPair();
@@ -65,7 +65,7 @@ class TtlSyncActivity final : public UiListActivity {
 
   Screen screen_ = Screen::Menu;
   BusyJob busyJob_ = BusyJob::Sync;
-  TtlSyncPhase phase_ = TtlSyncPhase::Login;
+  TtlSyncPhase phase_ = TtlSyncPhase::Manifest;
   int index_ = 0;
   int bookTotal_ = 0;
   std::string statusTitle_;

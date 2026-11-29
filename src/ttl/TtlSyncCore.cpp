@@ -200,14 +200,9 @@ struct Fields {
   std::string filename;
   std::string updatedAt;
   std::string downloadUrl;
-  std::string token;
-  std::string errorCode;
-  std::string message;
   bool sawId = false;
   bool hasFileSize = false;
   uint64_t fileSize = 0;
-  bool sawOk = false;
-  bool ok = false;
 };
 
 class Parser {
@@ -248,14 +243,6 @@ class Parser {
     }
     skipWs();
     if (i_ != in_.size()) return fail(error, "Bad book list");
-    return true;
-  }
-
-  bool parseLoginObject(Fields& fields, std::string& error) {
-    i_ = 0;
-    if (!parseObject(fields, error)) return false;
-    skipWs();
-    if (i_ != in_.size()) return fail(error, "Bad sign-in response");
     return true;
   }
 
@@ -300,7 +287,7 @@ class Parser {
       if (!parseString(key, error)) return false;
       if (!consume(':')) return fail(error, "Bad book list");
       if (key == "id" || key == "title" || key == "author" || key == "filename" || key == "updated_at" ||
-          key == "download_url" || key == "token" || key == "error" || key == "message") {
+          key == "download_url") {
         std::string value;
         if (!parseString(value, error)) return false;
         if (key == "id") {
@@ -314,21 +301,12 @@ class Parser {
           fields.filename = std::move(value);
         } else if (key == "updated_at") {
           fields.updatedAt = std::move(value);
-        } else if (key == "download_url") {
-          fields.downloadUrl = std::move(value);
-        } else if (key == "token") {
-          fields.token = std::move(value);
-        } else if (key == "error") {
-          fields.errorCode = std::move(value);
         } else {
-          fields.message = std::move(value);
+          fields.downloadUrl = std::move(value);
         }
       } else if (key == "file_size") {
         if (!parseUint(fields.fileSize, error)) return false;
         fields.hasFileSize = true;
-      } else if (key == "ok") {
-        if (!parseBool(fields.ok, error)) return false;
-        fields.sawOk = true;
       } else if (!skipValue(error)) {
         return false;
       }
@@ -448,21 +426,6 @@ class Parser {
     }
     out = value;
     return true;
-  }
-
-  bool parseBool(bool& out, std::string& error) {
-    skipWs();
-    if (in_.compare(i_, 4, "true") == 0) {
-      i_ += 4;
-      out = true;
-      return true;
-    }
-    if (in_.compare(i_, 5, "false") == 0) {
-      i_ += 5;
-      out = false;
-      return true;
-    }
-    return fail(error, "Bad book list");
   }
 
   bool skipValue(std::string& error) {
@@ -764,23 +727,6 @@ bool ttlNormalizeServerUrl(const std::string& input, std::string& out, std::stri
   return true;
 }
 
-bool ttlNormalizeEmail(const std::string& input, std::string& out, std::string& error) {
-  out = trim(input);
-  if (out.empty()) {
-    error.clear();
-    return true;
-  }
-  if (out.size() > kMaxEmail || out.find('@') == std::string::npos || hasInteriorWhitespace(out)) {
-    error = "Bad email";
-    out.clear();
-    return false;
-  }
-  error.clear();
-  return true;
-}
-
-std::string ttlLoginUrl(const std::string& server) { return server + "/api/sync/login"; }
-
 std::string ttlManifestUrl(const std::string& server) { return server + "/api/sync/manifest"; }
 
 bool ttlBookDownloadUrl(const std::string& server, const TtlBook& book, std::string& out, std::string& error) {
@@ -803,12 +749,6 @@ bool ttlBookDownloadUrl(const std::string& server, const TtlBook& book, std::str
   return true;
 }
 
-std::string ttlBuildLoginJson(const std::string& email, const std::string& password) {
-  std::string safeEmail = email.size() > kMaxEmail ? email.substr(0, kMaxEmail) : email;
-  std::string safePassword = password.size() > kMaxPassword ? password.substr(0, kMaxPassword) : password;
-  return std::string("{\"email\":\"") + jsonEscape(safeEmail) + "\",\"password\":\"" + jsonEscape(safePassword) + "\"}";
-}
-
 bool ttlParseManifest(const std::string& json, std::vector<TtlBook>& books, std::string& error) {
   books.clear();
   if (json.size() > kMaxManifestBytes) {
@@ -819,28 +759,9 @@ bool ttlParseManifest(const std::string& json, std::vector<TtlBook>& books, std:
   return parser.parseManifest(books, error);
 }
 
-TtlLoginResponse ttlParseLoginResponse(int httpStatus, const std::string& body) {
-  TtlLoginResponse result;
-  Fields fields;
-  std::string error;
-  Parser parser(body);
-  const bool parsed = !body.empty() && parser.parseLoginObject(fields, error);
-  if (parsed) {
-    result.token = fields.token;
-    result.errorCode = fields.errorCode;
-    result.message = fields.message;
-  }
-  const bool tokenOk = acceptableSecret(result.token, kMinDeviceToken);
-  result.ok = httpStatus >= 200 && httpStatus < 300 && tokenOk;
-  if (!result.ok) result.token.clear();
-  return result;
-}
-
 std::string ttlSyncErrorText(int httpStatus, const std::string& errorCode, const std::string& message) {
   if (httpStatus == 0) return "Network error";
-  if (errorCode == "invalid_login" || (httpStatus == 401 && errorCode.empty())) return "Wrong email or password";
-  if (errorCode == "unconfirmed" || httpStatus == 403) return "Confirm email first";
-  if (errorCode == "unauthorized") return "Sign in again";
+  if (errorCode == "unauthorized" || httpStatus == 401) return "Pair with code";
   if (errorCode == "not_found" || httpStatus == 404) return "Book missing";
   const std::string line = oneLine(message);
   if (!line.empty() && line.size() <= 48) return line;

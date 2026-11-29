@@ -16,8 +16,8 @@
 
 namespace ttl {
 
-inline constexpr const char kVersionNumber[] = "0.3.0";
-inline constexpr const char kVersionLabel[] = "TTL 0.3.0";
+inline constexpr const char kVersionNumber[] = "0.3.1";
+inline constexpr const char kVersionLabel[] = "TTL 0.3.1";
 inline constexpr const char kDefaultServerUrl[] = "https://teenytinylibrary.app";
 inline constexpr const char kDeviceModel[] = "xteink-x4";
 inline constexpr const char kBookDirectory[] = "/TTL";
@@ -47,30 +47,15 @@ struct TtlBook {
 
 enum class TtlBookAction { Download, Skip };
 
-struct TtlLoginResponse {
-  bool ok = false;
-  std::string token;
-  std::string errorCode;
-  std::string message;
-};
-
 // Empty or whitespace input becomes kDefaultServerUrl. A pasted /api/sync
 // path is stripped back to the server root. Rejects missing schemes, userinfo,
 // queries, fragments, and whitespace inside the URL.
 bool ttlNormalizeServerUrl(const std::string& input, std::string& out, std::string& error);
 
-// Empty input clears the address (out empty, returns true). A non-empty value
-// must contain '@' and no spaces.
-bool ttlNormalizeEmail(const std::string& input, std::string& out, std::string& error);
-
-std::string ttlLoginUrl(const std::string& server);
 std::string ttlManifestUrl(const std::string& server);
 
 // Absolute http(s) download_url wins. Otherwise GET {server}/api/sync/download/{id}.
 bool ttlBookDownloadUrl(const std::string& server, const TtlBook& book, std::string& out, std::string& error);
-
-// JSON object for POST /api/sync/login. Escapes quotes, backslashes, and controls.
-std::string ttlBuildLoginJson(const std::string& email, const std::string& password);
 
 // Accepts a JSON array of book objects. Unknown fields are ignored.
 bool ttlParseManifest(const std::string& json, std::vector<TtlBook>& books, std::string& error);
@@ -108,10 +93,6 @@ std::string ttlClipNote(const std::string& notes, size_t maxBytes);
 
 // Case-insensitive match of a raw SHA-256 digest against a 64-digit hex string.
 bool ttlSha256HexMatches(const uint8_t* digest, size_t digestLen, const std::string& hex);
-
-// httpStatus 0 means the request never completed. Token characters are limited
-// to the portal's base64url alphabet.
-TtlLoginResponse ttlParseLoginResponse(int httpStatus, const std::string& body);
 
 // Lower 48 bits of ESP.getEfuseMac(), as "x4-" plus 12 lowercase hex digits.
 std::string ttlFormatDeviceId(uint64_t efuseMac);

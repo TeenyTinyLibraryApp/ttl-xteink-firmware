@@ -7,10 +7,10 @@
 #include <cstdint>
 #include <string>
 
-enum class TtlSyncPhase { Login, Manifest, Download };
+enum class TtlSyncPhase { Manifest, Download };
 
 struct TtlSyncStatus {
-  TtlSyncPhase phase = TtlSyncPhase::Login;
+  TtlSyncPhase phase = TtlSyncPhase::Manifest;
   int index = 0;
   int total = 0;
   std::string title;
@@ -33,9 +33,9 @@ struct TtlSyncCallbacks {
   bool* cancel = nullptr;
 };
 
-// Full-page sync against ttl-portal v0.1.1:
-//   POST /api/sync/login
-//   GET  /api/sync/manifest
-//   GET  /api/sync/download/:id
+// Full-page sync with the stored device token:
+//   GET /api/sync/manifest
+//   GET /api/sync/download/:id
+// A missing token, or HTTP 401, ends the run so the screen can offer pairing.
 // Home is not on the activity stack while this runs, so TLS has the heap.
 TtlSyncRunResult ttlRunSync(const TtlSyncCallbacks& callbacks);
