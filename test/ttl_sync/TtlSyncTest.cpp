@@ -20,7 +20,7 @@ std::string repoFile(const std::string& relative) { return readFile(std::string(
 }  // namespace
 
 TEST(TtlVersion, LabelIsTheRelease) {
-  EXPECT_STREQ(ttl::kVersionNumber, "0.3.0");
+  EXPECT_STREQ(ttl::kVersionNumber, "0.3.1");
   EXPECT_EQ(std::string(ttl::kVersionLabel), std::string("TTL ") + ttl::kVersionNumber);
   EXPECT_TRUE(ttl::kFirmwareOtaEnabled);
   EXPECT_STREQ(ttl::kDefaultServerUrl, "https://teenytinylibrary.app");
@@ -30,8 +30,8 @@ TEST(TtlVersion, LabelIsTheRelease) {
 
 TEST(TtlVersion, ReleaseSourcesKeepTheVersion) {
   const std::string ini = repoFile("platformio.ini");
-  EXPECT_NE(ini.find("version = 0.3.0"), std::string::npos);
-  EXPECT_NE(ini.find("-DTTL_VERSION_NUMBER=\\\"0.3.0\\\""), std::string::npos);
+  EXPECT_NE(ini.find("version = 0.3.1"), std::string::npos);
+  EXPECT_NE(ini.find("-DTTL_VERSION_NUMBER=\\\"0.3.1\\\""), std::string::npos);
   EXPECT_NE(ini.find("-DTTL_DISABLE_FIRMWARE_OTA=1"), std::string::npos);
   EXPECT_EQ(ini.find("-DCROSSPOINT_VERSION=\\\"${crosspoint.version}\\\""), std::string::npos);
   EXPECT_NE(ini.find("-DCROSSPOINT_VERSION=\\\"TTL ${crosspoint.version}\\\""), std::string::npos);
@@ -54,7 +54,6 @@ TEST(TtlUrl, NormalizesThePortalRoot) {
 
   EXPECT_TRUE(ttl::ttlNormalizeServerUrl("https://teenytinylibrary.app/api/sync/login/", out, error));
   EXPECT_EQ(out, "https://teenytinylibrary.app");
-  EXPECT_EQ(ttl::ttlLoginUrl(out), "https://teenytinylibrary.app/api/sync/login");
   EXPECT_EQ(ttl::ttlManifestUrl(out), "https://teenytinylibrary.app/api/sync/manifest");
 
   EXPECT_TRUE(ttl::ttlNormalizeServerUrl("https://example.test/base/api/sync", out, error));
@@ -66,25 +65,10 @@ TEST(TtlUrl, NormalizesThePortalRoot) {
   EXPECT_FALSE(ttl::ttlNormalizeServerUrl("https://teenytinylibrary.app/path?x=1", out, error));
 }
 
-TEST(TtlLogin, BuildsEscapedJsonAndParsesTheToken) {
-  const std::string body = ttl::ttlBuildLoginJson("a\"b@example.test", "p\\ass\nword");
-  EXPECT_EQ(body, "{\"email\":\"a\\\"b@example.test\",\"password\":\"p\\\\ass\\nword\"}");
-
-  const auto ok =
-      ttl::ttlParseLoginResponse(200, "{\"ok\":true,\"token\":\"abcdefghijklmnopqrst\",\"token_type\":\"Bearer\"}");
-  EXPECT_TRUE(ok.ok);
-  EXPECT_EQ(ok.token, "abcdefghijklmnopqrst");
-
-  const auto denied = ttl::ttlParseLoginResponse(
-      401, "{\"ok\":false,\"error\":\"invalid_login\",\"message\":\"Email or password is incorrect.\"}");
-  EXPECT_FALSE(denied.ok);
-  EXPECT_TRUE(denied.token.empty());
-  EXPECT_EQ(denied.errorCode, "invalid_login");
-  EXPECT_EQ(ttl::ttlSyncErrorText(401, denied.errorCode, denied.message), "Wrong email or password");
+TEST(TtlSyncError, DescribesRejectedTokensAndBookErrors) {
   EXPECT_EQ(ttl::ttlSyncErrorText(0, "", ""), "Network error");
-  EXPECT_EQ(ttl::ttlSyncErrorText(403, "unconfirmed", "Confirm your email address before signing in."),
-            "Confirm email first");
-  EXPECT_EQ(ttl::ttlSyncErrorText(401, "unauthorized", ""), "Sign in again");
+  EXPECT_EQ(ttl::ttlSyncErrorText(401, "unauthorized", ""), "Pair with code");
+  EXPECT_EQ(ttl::ttlSyncErrorText(401, "", "Email or password is incorrect."), "Pair with code");
   EXPECT_EQ(ttl::ttlSyncErrorText(404, "not_found", ""), "Book missing");
   EXPECT_EQ(ttl::ttlSyncErrorText(500, "", std::string(80, 'x')), "Sync failed");
 }

@@ -24,41 +24,6 @@ void logLine(const std::string& message) {
   ttlAppendSyncLog(clean);
 }
 
-struct SignIn {
-  bool ok = false;
-  std::string error;
-};
-
-SignIn signIn(std::string& token) {
-  SignIn attempt;
-  const std::string email = TTL_STORE.email();
-  std::string password = TTL_STORE.password();
-  if (email.empty() || password.empty()) {
-    attempt.error = "Add email and password";
-    return attempt;
-  }
-  const std::string url = ttl::ttlLoginUrl(TTL_STORE.serverUrl());
-  std::string body = ttl::ttlBuildLoginJson(email, password);
-  password.clear();
-  std::string response;
-  int status = 0;
-  HttpDownloader::postJson(url, body, response, &status);
-  body.assign(body.size(), '\0');
-  body.clear();
-  const ttl::TtlLoginResponse parsed = ttl::ttlParseLoginResponse(status, response);
-  if (!parsed.ok) {
-    logLine(std::string("login failed ") + (parsed.errorCode.empty() ? std::to_string(status) : parsed.errorCode));
-    attempt.error = ttl::ttlSyncErrorText(status, parsed.errorCode, parsed.message);
-    return attempt;
-  }
-  token = parsed.token;
-  TTL_STORE.setToken(token);
-  if (!TTL_STORE.saveToFile()) LOG_ERR("TTL", "Could not store device token");
-  logLine("login ok");
-  attempt.ok = true;
-  return attempt;
-}
-
 void notify(const TtlSyncCallbacks& callbacks, TtlSyncPhase phase, int index, int total, const std::string& title) {
   if (callbacks.onStatus == nullptr) return;
   TtlSyncStatus status;
@@ -127,7 +92,7 @@ ManifestFetch fetchManifest(const std::string& token, std::string& payload, int&
       },
       options);
   if (overflow) return ManifestFetch::Failed;
-  if (status == 401 || status == 403) return ManifestFetch::Unauthorized;
+  if (status == 401) return ManifestFetch::Unauthorized;
   if (!httpOk) return ManifestFetch::Failed;
   return ManifestFetch::Ok;
 }
@@ -139,33 +104,18 @@ TtlSyncRunResult ttlRunSync(const TtlSyncCallbacks& callbacks) {
   if (!heapReady()) return finish(false, false, 0, 0, 0, "Low memory");
 
   std::string token = TTL_STORE.token();
-  if (token.empty()) {
-    notify(callbacks, TtlSyncPhase::Login, 0, 0, "");
-    const SignIn attempt = signIn(token);
-    if (!attempt.ok) return finish(false, false, 0, 0, 0, attempt.error);
-  }
+  if (token.empty()) return finish(false, false, 0, 0, 0, "Pair with code");
 
   notify(callbacks, TtlSyncPhase::Manifest, 0, 0, "");
   if (!heapReady()) return finish(false, false, 0, 0, 0, "Low memory");
 
   std::string payload;
   int status = 0;
-  ManifestFetch fetched = fetchManifest(token, payload, status);
-  if (fetched == ManifestFetch::Unauthorized && TTL_STORE.hasPassword()) {
-    token.clear();
-    TTL_STORE.setToken("");
-    TTL_STORE.saveToFile();
-    notify(callbacks, TtlSyncPhase::Login, 0, 0, "");
-    if (!heapReady()) return finish(false, false, 0, 0, 0, "Low memory");
-    const SignIn attempt = signIn(token);
-    if (!attempt.ok) return finish(false, false, 0, 0, 0, attempt.error.empty() ? "Sign in again" : attempt.error);
-    notify(callbacks, TtlSyncPhase::Manifest, 0, 0, "");
-    fetched = fetchManifest(token, payload, status);
-  }
+  const ManifestFetch fetched = fetchManifest(token, payload, status);
   if (fetched == ManifestFetch::Unauthorized) {
     TTL_STORE.setToken("");
-    TTL_STORE.saveToFile();
-    return finish(false, false, 0, 0, 0, "Sign in again");
+    if (!TTL_STORE.saveToFile()) LOG_ERR("TTL", "Could not clear device token");
+    return finish(false, false, 0, 0, 0, "Pair with code");
   }
   if (fetched != ManifestFetch::Ok) {
     return finish(false, false, 0, 0, 0, ttl::ttlSyncErrorText(status, "", ""));
@@ -238,10 +188,10 @@ TtlSyncRunResult ttlRunSync(const TtlSyncCallbacks& callbacks) {
     }
     if (downloaded == HttpDownloader::UNAUTHORIZED) {
       TTL_STORE.setToken("");
-      TTL_STORE.saveToFile();
+      if (!TTL_STORE.saveToFile()) LOG_ERR("TTL", "Could not clear device token");
       ++failed;
       logLine("error " + label);
-      return finish(false, false, saved, skipped, failed, "Sign in again");
+      return finish(false, false, saved, skipped, failed, "Pair with code");
     }
     if (downloaded != HttpDownloader::OK) {
       ++failed;
