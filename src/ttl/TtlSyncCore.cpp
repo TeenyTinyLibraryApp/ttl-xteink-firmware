@@ -729,6 +729,19 @@ bool ttlNormalizeServerUrl(const std::string& input, std::string& out, std::stri
 
 std::string ttlManifestUrl(const std::string& server) { return server + "/api/sync/manifest"; }
 
+std::string ttlNewsManifestUrl(const std::string& server) { return server + "/api/device/news?format=manifest"; }
+
+bool ttlIsNewsFilename(const std::string& name) {
+  static constexpr char kPrefix[] = "news-";
+  static constexpr char kSuffix[] = ".epub";
+  constexpr size_t prefixLen = sizeof(kPrefix) - 1;
+  constexpr size_t suffixLen = sizeof(kSuffix) - 1;
+  if (name.size() <= prefixLen + suffixLen) return false;
+  if (name.compare(0, prefixLen, kPrefix) != 0) return false;
+  if (name.compare(name.size() - suffixLen, suffixLen, kSuffix) != 0) return false;
+  return name.find('/') == std::string::npos;
+}
+
 bool ttlBookDownloadUrl(const std::string& server, const TtlBook& book, std::string& out, std::string& error) {
   if (!book.downloadUrl.empty()) {
     if (!acceptableHttpUrl(book.downloadUrl, error)) {

@@ -16,12 +16,15 @@
 
 namespace ttl {
 
-inline constexpr const char kVersionNumber[] = "0.3.1";
-inline constexpr const char kVersionLabel[] = "TTL 0.3.1";
+inline constexpr const char kVersionNumber[] = "0.4.0";
+inline constexpr const char kVersionLabel[] = "TTL 0.4.0";
 inline constexpr const char kDefaultServerUrl[] = "https://teenytinylibrary.app";
 inline constexpr const char kDeviceModel[] = "xteink-x4";
 inline constexpr const char kBookDirectory[] = "/TTL";
 inline constexpr const char kSyncLogPath[] = "/TTL/ttl-sync-log.txt";
+// Live news articles (one tiny EPUB each). Files the server no longer lists are deleted.
+inline constexpr const char kNewsDirectory[] = "/TTL/News";
+inline constexpr size_t kMaxNewsArticles = 60;
 // Portal OTA is offered from the TTL Sync screen. The GitHub updater stays
 // behind TTL_DISABLE_FIRMWARE_OTA so that path adds no flash.
 inline constexpr bool kFirmwareOtaEnabled = true;
@@ -53,6 +56,12 @@ enum class TtlBookAction { Download, Skip };
 bool ttlNormalizeServerUrl(const std::string& input, std::string& out, std::string& error);
 
 std::string ttlManifestUrl(const std::string& server);
+
+// GET /api/device/news in the book manifest shape.
+std::string ttlNewsManifestUrl(const std::string& server);
+
+// True for a file name the news refresh owns: news-<id>.epub.
+bool ttlIsNewsFilename(const std::string& name);
 
 // Absolute http(s) download_url wins. Otherwise GET {server}/api/sync/download/{id}.
 bool ttlBookDownloadUrl(const std::string& server, const TtlBook& book, std::string& out, std::string& error);

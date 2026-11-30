@@ -4,6 +4,7 @@
 #include "TtlSyncActivity.h"
 
 #include <Arduino.h>
+#include <HalStorage.h>
 #include <I18n.h>
 #include <Logging.h>
 #include <Memory.h>
@@ -14,6 +15,7 @@
 #include <utility>
 #include <variant>
 
+#include "CrossPointState.h"
 #include "MappedInputManager.h"
 #include "SilentRestart.h"
 #include "activities/network/WifiSelectionActivity.h"
@@ -41,11 +43,14 @@ void TtlSyncActivity::onEnter() {
   UiListActivity::onEnter();
 }
 
-int TtlSyncActivity::listCount() const { return TTL_STORE.hasToken() ? kLoggedInRows : kLoggedOutRows; }
+int TtlSyncActivity::listCount() const {
+  if (screen_ == Screen::Items) return static_cast<int>(itemRows_.size());
+  return TTL_STORE.hasToken() ? kLoggedInRows : kLoggedOutRows;
+}
 
 TtlSyncActivity::Row TtlSyncActivity::rowAt(const int index) const {
   static constexpr Row kLoggedOut[] = {Row::Pair, Row::Sync, Row::Server, Row::SignOut, Row::Update};
-  static constexpr Row kLoggedIn[] = {Row::Sync, Row::Server, Row::SignOut, Row::Update};
+  static constexpr Row kLoggedIn[] = {Row::Sync, Row::News, Row::Server, Row::SignOut, Row::Update};
   if (TTL_STORE.hasToken()) {
     if (index < 0 || index >= kLoggedInRows) return Row::Sync;
     return kLoggedIn[index];
@@ -60,6 +65,8 @@ const char* TtlSyncActivity::rowLabel(const Row row) {
       return "Pair with code";
     case Row::Sync:
       return "Sync";
+    case Row::News:
+      return "News";
     case Row::Server:
       return "Server";
     case Row::SignOut:
@@ -78,6 +85,8 @@ std::string TtlSyncActivity::rowValue(const Row row) const {
       return "Signed in";
     case Row::Server:
       return TTL_STORE.serverUrl();
+    case Row::News:
+      return "Refresh";
     case Row::Pair:
     case Row::SignOut:
     case Row::Update:
@@ -96,7 +105,12 @@ void TtlSyncActivity::onExit() {
   if (wifiUsed_ && WiFi.getMode() != WIFI_MODE_NULL) {
     WiFi.disconnect(false);
     delay(30);
-    silentRestart();
+    // Opening a book from the result list reboots straight into the reader on a clean heap.
+    if (openReaderOnExit_) {
+      silentRestartToReader();
+    } else {
+      silentRestart();
+    }
   }
 }
 
@@ -130,10 +144,43 @@ void TtlSyncActivity::showNotice(const char* heading, const std::string& message
   requestUpdate();
 }
 
+void TtlSyncActivity::showItems(const char* heading, std::vector<TtlSyncItem> items) {
+  {
+    RenderLock lock(*this);
+    screen_ = Screen::Items;
+    itemsHeading_ = heading == nullptr ? "" : heading;
+    items_ = std::move(items);
+    itemRows_.assign(items_.size(), freeink::ui::ListItem{});
+    for (size_t i = 0; i < items_.size(); ++i) {
+      itemRows_[i].label = items_[i].title.c_str();
+      itemRows_[i].subtitle = items_[i].subtitle.empty() ? nullptr : items_[i].subtitle.c_str();
+      itemRows_[i].actionValue = static_cast<int16_t>(i);
+    }
+  }
+  moveSelectionTo(0);
+}
+
+void TtlSyncActivity::openItem(const int index) {
+  if (index < 0 || index >= static_cast<int>(items_.size())) return;
+  const std::string path = items_[static_cast<size_t>(index)].path;
+  if (!Storage.exists(path.c_str())) {
+    showResult(false, false, "File missing");
+    return;
+  }
+  APP_STATE.openEpubPath = path;
+  APP_STATE.saveToFile();
+  openReaderOnExit_ = true;
+  activityManager.goToReader(path);
+}
+
 void TtlSyncActivity::backToMenu() {
   maybeFetchDisplay();
   {
     RenderLock lock(*this);
+    if (screen_ == Screen::Items) {
+      items_.clear();
+      itemRows_.clear();
+    }
     screen_ = Screen::Menu;
     pending_ = {};
     offerVersion_.clear();
@@ -149,6 +196,13 @@ void TtlSyncActivity::backToMenu() {
 bool TtlSyncActivity::handleCustomInput() {
   switch (screen_) {
     case Screen::Menu:
+      return false;
+    case Screen::Items:
+      if (mappedInput.wasReleased(MappedInputManager::Button::Back)) {
+        backToMenu();
+        moveSelectionTo(0);
+        return true;
+      }
       return false;
     case Screen::Pair:
       if (mappedInput.wasReleased(MappedInputManager::Button::Back)) {
@@ -197,6 +251,17 @@ void TtlSyncActivity::buildScreen(UiScreen& screen) {
                                                 static_cast<int16_t>(metrics.buttonHintsHeight), 0});
   screen.spacer(static_cast<int16_t>(metrics.verticalSpacing));
 
+  if (screen_ == Screen::Items) {
+    fui::ListProps itemProps;
+    itemProps.items = itemRows_.data();
+    itemProps.count = static_cast<uint16_t>(itemRows_.size());
+    itemProps.action = ACTION_ROW;
+    itemProps.inputMask = fui::InputTouch;
+    syncListViewport(screen, itemProps);
+    screen.list(itemProps);
+    return;
+  }
+
   const int count = listCount();
   for (int i = 0; i < count; ++i) {
     const Row row = rowAt(i);
@@ -243,6 +308,11 @@ void TtlSyncActivity::editServer() {
 }
 
 void TtlSyncActivity::activateIndex(const int index) {
+  if (screen_ == Screen::Items) {
+    app.clearTapFlash();
+    openItem(index);
+    return;
+  }
   if (screen_ != Screen::Menu || index < 0 || index >= listCount()) return;
   app.clearTapFlash();
   switch (rowAt(index)) {
@@ -251,6 +321,9 @@ void TtlSyncActivity::activateIndex(const int index) {
       return;
     case Row::Sync:
       startSync();
+      return;
+    case Row::News:
+      startNews();
       return;
     case Row::Server:
       editServer();
@@ -291,7 +364,10 @@ void TtlSyncActivity::connectThen(const NetJob job) {
 void TtlSyncActivity::runNetJob(const NetJob job) {
   switch (job) {
     case NetJob::Sync:
-      runSync();
+      runSync(false);
+      return;
+    case NetJob::News:
+      runSync(true);
       return;
     case NetJob::Update:
       checkForUpdate();
@@ -511,13 +587,22 @@ void TtlSyncActivity::startSync() {
   connectThen(NetJob::Sync);
 }
 
+void TtlSyncActivity::startNews() {
+  if (!TTL_STORE.hasToken()) {
+    showResult(false, false, "Pair with code");
+    return;
+  }
+  connectThen(NetJob::News);
+}
+
 void TtlSyncActivity::startUpdateCheck() { connectThen(NetJob::Update); }
 
-void TtlSyncActivity::runSync() {
+void TtlSyncActivity::runSync(const bool news) {
   {
     RenderLock lock(*this);
     screen_ = Screen::Busy;
     busyJob_ = BusyJob::Sync;
+    newsRun_ = news;
     phase_ = TtlSyncPhase::Manifest;
     index_ = 0;
     bookTotal_ = 0;
@@ -566,12 +651,17 @@ void TtlSyncActivity::runSync() {
     }
   };
 
-  const TtlSyncRunResult result = ttlRunSync(callbacks);
+  TtlSyncRunResult result = news ? ttlRunNewsSync(callbacks) : ttlRunSync(callbacks);
   // The pump callback sets goHomeRequested_ on the home gesture. cppcheck does
   // not follow that function pointer, so it treats the flag as still false.
   // cppcheck-suppress knownConditionTrueFalse
   if (goHomeRequested_) {
     onGoHome(HomeMenuItem::TTL_SYNC);
+    return;
+  }
+  if (!result.cancelled && !result.items.empty()) {
+    // News lists every current article; a book sync lists only the books it just saved.
+    showItems(news ? "News" : "New books", std::move(result.items));
     return;
   }
   showResult(result.ok, result.cancelled, result.message);
@@ -686,6 +776,7 @@ void TtlSyncActivity::startInstall() {
 void TtlSyncActivity::render(RenderLock&& lock) {
   switch (screen_) {
     case Screen::Menu:
+    case Screen::Items:
       UiListActivity::render(std::move(lock));
       return;
     case Screen::Busy:
@@ -709,7 +800,7 @@ void TtlSyncActivity::render(RenderLock&& lock) {
     const char* heading = "Syncing";
     switch (busyJob_) {
       case BusyJob::Sync:
-        if (phase_ == TtlSyncPhase::Manifest) heading = "Book list";
+        if (phase_ == TtlSyncPhase::Manifest) heading = newsRun_ ? "News list" : "Book list";
         break;
       case BusyJob::Check:
         heading = "Checking";

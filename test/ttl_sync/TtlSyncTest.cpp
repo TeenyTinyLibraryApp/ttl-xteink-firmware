@@ -20,7 +20,7 @@ std::string repoFile(const std::string& relative) { return readFile(std::string(
 }  // namespace
 
 TEST(TtlVersion, LabelIsTheRelease) {
-  EXPECT_STREQ(ttl::kVersionNumber, "0.3.1");
+  EXPECT_STREQ(ttl::kVersionNumber, "0.4.0");
   EXPECT_EQ(std::string(ttl::kVersionLabel), std::string("TTL ") + ttl::kVersionNumber);
   EXPECT_TRUE(ttl::kFirmwareOtaEnabled);
   EXPECT_STREQ(ttl::kDefaultServerUrl, "https://teenytinylibrary.app");
@@ -30,8 +30,8 @@ TEST(TtlVersion, LabelIsTheRelease) {
 
 TEST(TtlVersion, ReleaseSourcesKeepTheVersion) {
   const std::string ini = repoFile("platformio.ini");
-  EXPECT_NE(ini.find("version = 0.3.1"), std::string::npos);
-  EXPECT_NE(ini.find("-DTTL_VERSION_NUMBER=\\\"0.3.1\\\""), std::string::npos);
+  EXPECT_NE(ini.find("version = 0.4.0"), std::string::npos);
+  EXPECT_NE(ini.find("-DTTL_VERSION_NUMBER=\\\"0.4.0\\\""), std::string::npos);
   EXPECT_NE(ini.find("-DTTL_DISABLE_FIRMWARE_OTA=1"), std::string::npos);
   EXPECT_EQ(ini.find("-DCROSSPOINT_VERSION=\\\"${crosspoint.version}\\\""), std::string::npos);
   EXPECT_NE(ini.find("-DCROSSPOINT_VERSION=\\\"TTL ${crosspoint.version}\\\""), std::string::npos);
@@ -63,6 +63,20 @@ TEST(TtlUrl, NormalizesThePortalRoot) {
   EXPECT_TRUE(out.empty());
   EXPECT_FALSE(ttl::ttlNormalizeServerUrl("ftp://teenytinylibrary.app", out, error));
   EXPECT_FALSE(ttl::ttlNormalizeServerUrl("https://teenytinylibrary.app/path?x=1", out, error));
+}
+
+TEST(TtlNews, UsesTheManifestShapedNewsList) {
+  EXPECT_EQ(ttl::ttlNewsManifestUrl("https://teenytinylibrary.app"),
+            "https://teenytinylibrary.app/api/device/news?format=manifest");
+  EXPECT_STREQ(ttl::kNewsDirectory, "/TTL/News");
+}
+
+TEST(TtlNews, OwnsOnlyNewsArticleFiles) {
+  EXPECT_TRUE(ttl::ttlIsNewsFilename("news-0123456789abcdef0123.epub"));
+  EXPECT_FALSE(ttl::ttlIsNewsFilename("news-.epub"));
+  EXPECT_FALSE(ttl::ttlIsNewsFilename("Dune.epub"));
+  EXPECT_FALSE(ttl::ttlIsNewsFilename("news-abc.txt"));
+  EXPECT_FALSE(ttl::ttlIsNewsFilename("sub/news-abc.epub"));
 }
 
 TEST(TtlSyncError, DescribesRejectedTokensAndBookErrors) {
