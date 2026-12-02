@@ -6,6 +6,7 @@
 #include <atomic>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 #include "activities/UiListActivity.h"
 #include "ttl/TtlOtaSession.h"
@@ -23,26 +24,31 @@ class TtlSyncActivity final : public UiListActivity {
   void render(RenderLock&&) override;
 
  private:
-  enum class Screen { Menu, Busy, Result, Offer, Pair, PairExpired };
-  enum class BusyJob { Sync, Check, Install, Pair };
-  enum class NetJob { Sync, Update, Pair };
-  enum class Row { Pair, Sync, Server, SignOut, Update };
-  static constexpr int kLoggedInRows = 4;
+  enum class Screen { Menu, Busy, Result, Offer, Pair, PairExpired, Items };
+  enum class BusyJob { Sync, Check, Install, Pair, Upload };
+  enum class NetJob { Sync, News, Update, Pair, Upload };
+  enum class Row { Pair, Sync, News, Upload, Server, SignOut, Update };
+  static constexpr int kLoggedInRows = 6;
   static constexpr int kLoggedOutRows = 5;
-  static constexpr int kMaxRows = kLoggedOutRows;
+  static constexpr int kMaxRows = kLoggedInRows;
 
   int listCount() const override;
   void buildScreen(UiScreen& screen) override;
   void activateIndex(int index) override;
   bool handleCustomInput() override;
-  const char* headerTitle() const override { return "TTL Sync"; }
+  const char* headerTitle() const override { return screen_ == Screen::Items ? itemsHeading_.c_str() : "TTL Sync"; }
 
   Row rowAt(int index) const;
   static const char* rowLabel(Row row);
   std::string rowValue(Row row) const;
   void editServer();
   void startSync();
-  void runSync();
+  void startNews();
+  void startUploadSystemFiles();
+  void runUploadSystemFiles();
+  void runSync(bool news);
+  void showItems(const char* heading, std::vector<TtlSyncItem> items);
+  void openItem(int index);
   void startPair();
   void beginPair();
   void pollPair();
@@ -92,6 +98,11 @@ class TtlSyncActivity final : public UiListActivity {
   std::string pairHint_;
   std::string pairNotice_;
   bool displayFetchAttempted_ = false;
+  bool newsRun_ = false;
+  bool openReaderOnExit_ = false;
+  std::string itemsHeading_;
+  std::vector<TtlSyncItem> items_;
+  std::vector<freeink::ui::ListItem> itemRows_;
 
   std::string rowValues_[kMaxRows];
   freeink::ui::ListItem rowItems_[kMaxRows]{};

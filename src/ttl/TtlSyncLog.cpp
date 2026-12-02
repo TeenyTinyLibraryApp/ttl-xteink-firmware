@@ -6,13 +6,19 @@
 #include <Arduino.h>
 #include <HalStorage.h>
 #include <Logging.h>
+#include <common/FsApiConstants.h>
 
 #include <cstdio>
 #include <ctime>
 
 #include "ttl/TtlSyncCore.h"
+#include "ttl/TtlSystemFiles.h"
 
 namespace {
+
+constexpr uint64_t kMaxBytes = ttl::kMaxSyncLogBytes;
+constexpr uint64_t kKeepBytes = ttl::kMaxSyncLogBytes / 2;
+constexpr char kTmpPath[] = "/TTL/System/Out/ttl-sync-log.tmp";
 
 std::string nowStamp() {
   const time_t now = time(nullptr);
@@ -27,52 +33,82 @@ std::string nowStamp() {
   return buf;
 }
 
+// Copy the last kKeepBytes (starting at a newline) using a small stack buffer.
+bool rotateSyncLog() {
+  HalFile input;
+  if (!Storage.openFileForRead("TTL", ttl::kSyncLogPath, input)) return false;
+  const uint64_t size = input.fileSize64();
+  uint64_t start = size > kKeepBytes ? size - kKeepBytes : 0;
+  if (start > 0) {
+    if (!input.seek64(start)) {
+      input.close();
+      return false;
+    }
+    char skip[128];
+    const int got = input.read(skip, sizeof(skip));
+    if (got < 0) {
+      input.close();
+      return false;
+    }
+    int offset = 0;
+    while (offset < got && skip[offset] != '\n') ++offset;
+    if (offset < got) ++offset;  // start after the newline
+    if (offset < got) {
+      // Rewind the unused tail of this block so the copy loop can reread it.
+      if (!input.seek64(start + static_cast<uint64_t>(offset))) {
+        input.close();
+        return false;
+      }
+    }
+  }
+
+  HalFile output = Storage.open(kTmpPath, O_WRONLY | O_CREAT | O_TRUNC);
+  if (!output) {
+    input.close();
+    return false;
+  }
+  char buf[256];
+  int got = 0;
+  while ((got = input.read(buf, sizeof(buf))) > 0) {
+    if (output.write(buf, static_cast<size_t>(got)) != static_cast<size_t>(got)) {
+      output.close();
+      input.close();
+      Storage.remove(kTmpPath);
+      return false;
+    }
+  }
+  output.close();
+  input.close();
+  if (got < 0) {
+    Storage.remove(kTmpPath);
+    return false;
+  }
+  return Storage.replaceFile(kTmpPath, ttl::kSyncLogPath);
+}
+
 }  // namespace
 
 bool ttlAppendSyncLog(const std::string& line) {
-  constexpr uint64_t kMaxBytes = 64 * 1024;
-  constexpr uint64_t kKeepBytes = 32 * 1024;
-  if (!Storage.exists(ttl::kBookDirectory)) Storage.mkdir(ttl::kBookDirectory);
+  ttl::ttlEnsureSystemFolders();
 
-  std::string body;
-  HalFile input;
-  if (Storage.openFileForRead("TTL", ttl::kSyncLogPath, input)) {
-    const uint64_t size = input.fileSize64();
-    uint64_t start = 0;
-    if (size > kMaxBytes) start = size - kKeepBytes;
-    if (start > 0 && !input.seek64(start)) {
-      input.close();
-      LOG_ERR("TTL", "Could not seek sync log");
-      return false;
-    }
-    const uint64_t want = size - start;
-    if (want > 0 && want < 1024 * 1024) {
-      body.resize(static_cast<size_t>(want));
-      const int got = input.read(body.data(), body.size());
-      if (got < 0) {
-        body.clear();
-      } else {
-        body.resize(static_cast<size_t>(got));
-      }
-    }
-    input.close();
-    if (start > 0) {
-      const auto nl = body.find('\n');
-      if (nl != std::string::npos) body.erase(0, nl + 1);
-    }
-  }
+  std::string stamped = nowStamp();
+  stamped.push_back(' ');
+  stamped += line;
+  if (stamped.empty() || stamped.back() != '\n') stamped.push_back('\n');
 
-  body += nowStamp();
-  body.push_back(' ');
-  body += line;
-  if (body.empty() || body.back() != '\n') body.push_back('\n');
-
-  HalFile output;
-  if (!Storage.openFileForWrite("TTL", ttl::kSyncLogPath, output)) {
+  HalFile file = Storage.open(ttl::kSyncLogPath, O_WRONLY | O_CREAT | O_APPEND);
+  if (!file || !file.isOpen()) {
     LOG_ERR("TTL", "Could not write sync log");
     return false;
   }
-  const size_t wrote = output.write(body.data(), body.size());
-  output.close();
-  return wrote == body.size();
+  const size_t wrote = file.write(stamped.data(), stamped.size());
+  const uint64_t size = file.fileSize64();
+  file.close();
+  if (wrote != stamped.size()) {
+    LOG_ERR("TTL", "Could not write sync log");
+    return false;
+  }
+  if (size > kMaxBytes && !rotateSyncLog()) LOG_ERR("TTL", "Could not trim sync log");
+  ttl::ttlMarkSystemFileDirty("ttl-sync-log.txt");
+  return true;
 }

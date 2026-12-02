@@ -177,9 +177,7 @@ class MappedInputManager {
   bool wasBottomEdgeUpSwipe() const;
   // Fetch the pending swipe (if any) and map both endpoints to logical screen coords
   bool decodeSwipe(int& sx, int& sy, int& ex, int& ey) const;
-#if FREEINK_CAP_TOUCH
   bool wasPowerConfirmClick() const;
-#endif
   void rememberTouchHeldTime() const;
   void suppressNextRelease(Button button) const;
 

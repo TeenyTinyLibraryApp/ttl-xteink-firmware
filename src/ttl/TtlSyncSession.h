@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 enum class TtlSyncPhase { Manifest, Download };
 
@@ -16,13 +17,23 @@ struct TtlSyncStatus {
   std::string title;
 };
 
+// One book or article on the card that the result screen can open.
+struct TtlSyncItem {
+  std::string title;
+  std::string subtitle;
+  std::string path;
+};
+
 struct TtlSyncRunResult {
   bool ok = false;
   bool cancelled = false;
   int saved = 0;
   int skipped = 0;
   int failed = 0;
+  int removed = 0;
   std::string message;
+  // Book sync: the books saved this run. News: every current article on the card.
+  std::vector<TtlSyncItem> items;
 };
 
 struct TtlSyncCallbacks {
@@ -39,3 +50,9 @@ struct TtlSyncCallbacks {
 // A missing token, or HTTP 401, ends the run so the screen can offer pairing.
 // Home is not on the activity stack while this runs, so TLS has the heap.
 TtlSyncRunResult ttlRunSync(const TtlSyncCallbacks& callbacks);
+
+// Live news with the same loop:
+//   GET /api/device/news?format=tsv  (streamed to /TTL/System/In/news-manifest.tsv)
+//   GET /api/device/news/:id         (one article at a time, after TLS is closed)
+// Saves into /TTL/News, always rewrites news-index.tsv, and deletes stale news-*.epub files.
+TtlSyncRunResult ttlRunNewsSync(const TtlSyncCallbacks& callbacks);

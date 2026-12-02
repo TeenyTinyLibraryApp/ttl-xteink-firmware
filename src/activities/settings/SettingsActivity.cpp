@@ -42,6 +42,7 @@
 #include "components/UIThemeTokens.h"
 #include "components/UiAppHelpers.h"
 #include "fontIds.h"
+#include "ttl/TtlSyncCore.h"
 #include "util/PluginEvents.h"
 
 namespace fui = freeink::ui;
@@ -197,6 +198,12 @@ void SettingsActivity::rebuildSettings() {
   addAction(SettingsSection::Library, StrId::STR_LIBRARY_REBUILD, SettingAction::RefreshLibrary);
 
   addAction(SettingsSection::Network, StrId::STR_WIFI_NETWORKS, SettingAction::Network);
+  if (section == SettingsSection::Network) {
+    SettingInfo deliver = SettingInfo::Action(StrId::STR_NONE_OPT, SettingAction::DeliverNewspaper);
+    deliver.nameText = "Deliver Newspaper Now";
+    deliver.webHidden = true;
+    settings.push_back(std::move(deliver));
+  }
   if (bleturner::status().compiledIn) {
     addAction(SettingsSection::Network, StrId::STR_BT_PAGE_TURNER, SettingAction::Bluetooth);
   }
@@ -245,7 +252,7 @@ void SettingsActivity::rebuildRowItems() {
   rowItems_.reserve(settings.size());
   for (size_t i = 0; i < settings.size(); i++) {
     fui::ListItem item;
-    item.label = I18N.get(settings[i].nameId);
+    item.label = settings[i].nameText ? settings[i].nameText : I18N.get(settings[i].nameId);
     item.actionValue = static_cast<int16_t>(i);
     rowItems_.push_back(item);
   }
@@ -424,6 +431,12 @@ void SettingsActivity::toggleSelectedSetting() {
       case SettingAction::OPDSBrowser:
         startActivityForResult(std::make_unique<OpdsServerListActivity>(renderer, mappedInput), resultHandler);
         break;
+      case SettingAction::DeliverNewspaper: {
+        ttl::TtlNewsResume resume;
+        resume.startRefresh = true;
+        activityManager.goToNews(std::move(resume));
+        break;
+      }
       case SettingAction::Network: {
         auto activity = makeUniqueNoThrow<WifiSelectionActivity>(renderer, mappedInput, false);
         if (!activity) {

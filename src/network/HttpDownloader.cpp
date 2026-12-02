@@ -162,7 +162,7 @@ bool HttpDownloader::fetchUrl(const std::string& url, const DataCallback& onData
 namespace {
 
 bool postCollected(const std::string& url, const std::string& body, const char* contentType, const char* accept,
-                   std::string& outResponse, int* statusOut) {
+                   const std::vector<HttpDownloader::Header>* headers, std::string& outResponse, int* statusOut) {
   WifiPowerSaveGuard psGuard;
   outResponse.clear();
   freeink::SecureHttpClient http;
@@ -175,6 +175,9 @@ bool postCollected(const std::string& url, const std::string& body, const char* 
   applyCommonClientSetup(http);
   http.addHeader("Content-Type", contentType);
   if (accept != nullptr && accept[0] != '\0') http.addHeader("Accept", accept);
+  if (headers != nullptr) {
+    for (const auto& header : *headers) http.addHeader(header.first.c_str(), header.second.c_str());
+  }
   // Body stays out of the log: a login POST contains the password.
   LOG_DBG("HTTP", "wolfSSL POST: %s", url.c_str());
   const int status = http.sendRequest("POST", reinterpret_cast<const uint8_t*>(body.data()), body.size(),
@@ -193,12 +196,17 @@ bool postCollected(const std::string& url, const std::string& body, const char* 
 
 bool HttpDownloader::postForm(const std::string& url, const std::string& formBody, std::string& outResponse,
                               int* statusOut) {
-  return postCollected(url, formBody, "application/x-www-form-urlencoded", nullptr, outResponse, statusOut);
+  return postCollected(url, formBody, "application/x-www-form-urlencoded", nullptr, nullptr, outResponse, statusOut);
 }
 
 bool HttpDownloader::postJson(const std::string& url, const std::string& jsonBody, std::string& outResponse,
                               int* statusOut) {
-  return postCollected(url, jsonBody, "application/json", "application/json", outResponse, statusOut);
+  return postCollected(url, jsonBody, "application/json", "application/json", nullptr, outResponse, statusOut);
+}
+
+bool HttpDownloader::postBody(const std::string& url, const std::string& body, const char* contentType,
+                              const std::vector<Header>& headers, std::string& outResponse, int* statusOut) {
+  return postCollected(url, body, contentType, nullptr, &headers, outResponse, statusOut);
 }
 
 HttpDownloader::DownloadError HttpDownloader::postToFile(const std::string& url, const std::string& body,

@@ -113,6 +113,7 @@ void CrossPointSettings::toJson(JsonDocument& doc) const {
   // display-index mapping and is skipped by the generic persistence loop.
   doc["longPressMenuFunction"] = longPressMenuFunction;
   doc["shortPwrBtn"] = shortPwrBtn;
+  if (ttlShortPowerConfirmsByDefault()) doc["shortPwrBtnX4Confirm"] = true;
   doc["doublePwrBtn"] = doublePwrBtn;
 
   // Language -- managed by LanguageSelectActivity, not in SettingsList.
@@ -270,7 +271,15 @@ bool CrossPointSettings::fromJson(JsonVariantConst doc) {
   // the generic settings loop. Persisted action IDs remain stable across boards.
   longPressMenuFunction = clamp(doc["longPressMenuFunction"] | (uint8_t)LP_MENU_DISABLED,
                                 (uint8_t)LONG_PRESS_MENU_FUNCTION_COUNT, (uint8_t)LP_MENU_DISABLED);
-  shortPwrBtn = clamp(doc["shortPwrBtn"] | (uint8_t)IGNORE, (uint8_t)SHORT_PWRBTN_COUNT, (uint8_t)IGNORE);
+  shortPwrBtn = clamp(doc["shortPwrBtn"] | defaultShortPwrBtn(), (uint8_t)SHORT_PWRBTN_COUNT, defaultShortPwrBtn());
+  // One-time TTL migration. v0.4.4/v0.4.5 keyed this off isX4Classic(), which
+  // is false on the C3 Xteink X4, so existing /.crosspoint/settings.json kept
+  // shortPwrBtn=IGNORE and short-press Power never became Confirm. When the
+  // flag is still absent, enable PWR_CONFIRM on both the C3 X4 and X4 Classic.
+  if (ttlShortPowerConfirmsByDefault() && doc["shortPwrBtnX4Confirm"].isNull()) {
+    if (shortPwrBtn != PWR_CONFIRM) shortPwrBtn = PWR_CONFIRM;
+    needsResave = true;
+  }
   const uint8_t legacyDoublePwrBtn = doc["doubleClickPwrLight"].isNull()         ? defaultDoublePwrBtn()
                                      : (doc["doubleClickPwrLight"] | (uint8_t)1) ? (uint8_t)PWR_FRONTLIGHT
                                                                                  : (uint8_t)IGNORE;

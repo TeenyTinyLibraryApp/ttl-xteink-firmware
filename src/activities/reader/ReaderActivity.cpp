@@ -21,6 +21,8 @@
 #include "XtcReaderActivity.h"
 #include "activities/RenderLock.h"
 #include "sync/ReadingSessionLog.h"
+#include "ttl/TtlSyncCore.h"
+#include "ttl/TtlSystemFiles.h"
 #include "util/PluginEvents.h"
 
 ReaderActivity::ReaderActivity(const char* name, GfxRenderer& renderer, MappedInputManager& mappedInput,
@@ -189,6 +191,13 @@ void ReaderActivity::clearEndOfBookOptionsIfNeeded() {
   endOfBookOptions.reset();
 }
 
+bool ReaderActivity::maybeReturnToNewsAtEnd() {
+  if (!isAtEndOfBook() || !ttl::ttlIsNewsBookPath(bookPath)) return false;
+  const ttl::TtlNewsResume resume = ttl::ttlFinishNewsArticle(bookPath);
+  activityManager.goToNews(resume);
+  return true;
+}
+
 bool ReaderActivity::endOfBookMenuActive() const {
   return isAtEndOfBook() && endOfBookOptionsReady.load(std::memory_order_acquire) && endOfBookOptions->menuActive();
 }
@@ -202,6 +211,9 @@ bool ReaderActivity::handleEndOfBookMenu(const bool suppressConfirmRelease) {
   switch (endOfBookOptions->handleMenuInput(mappedInput, &openPath)) {
     case EndOfBookOptions::Action::OpenBook:
       activityManager.goToReader(openPath);
+      return true;
+    case EndOfBookOptions::Action::OpenNews:
+      activityManager.goToNews(openPath);
       return true;
     case EndOfBookOptions::Action::GoHome:
       onGoHome();
@@ -238,6 +250,7 @@ bool ReaderActivity::handleEndOfBookPageTurn(const bool prevTriggered, const boo
 void ReaderActivity::loop() {
   rememberBookOnceRendered();
   clearEndOfBookOptionsIfNeeded();
+  if (maybeReturnToNewsAtEnd()) return;
   if (handleEndOfBookMenu()) return;
   if (handleFormatInput()) return;
   if (handleBackNavigation()) return;
@@ -256,11 +269,15 @@ void ReaderActivity::loop() {
   const bool changed = skip ? skipPages(prevTriggered ? -10 : 10) : pageTurn(!prevTriggered);
   // A skip is navigation, not reading: it never counts toward session dwell.
   notePageTurn(!skip && !prevTriggered, changed);
+  if (changed && maybeReturnToNewsAtEnd()) return;
   if (changed && (touch.prev || touch.next)) haptic_feedback::touchAction(skip);
   requestUpdate();
 }
 
 void ReaderActivity::render(RenderLock&&) {
+  if (isAtEndOfBook() && ttl::ttlIsNewsBookPath(bookPath)) {
+    return;
+  }
   if (isAtEndOfBook()) {
     if (!endOfBookOptions) {
       endOfBookOptions = makeUniqueNoThrow<EndOfBookOptions>(renderer);

@@ -16,12 +16,31 @@
 
 namespace ttl {
 
-inline constexpr const char kVersionNumber[] = "0.3.1";
-inline constexpr const char kVersionLabel[] = "TTL 0.3.1";
+inline constexpr const char kVersionNumber[] = "0.4.6";
+inline constexpr const char kVersionLabel[] = "TTL 0.4.6";
 inline constexpr const char kDefaultServerUrl[] = "https://teenytinylibrary.app";
 inline constexpr const char kDeviceModel[] = "xteink-x4";
 inline constexpr const char kBookDirectory[] = "/TTL";
-inline constexpr const char kSyncLogPath[] = "/TTL/ttl-sync-log.txt";
+inline constexpr const char kSystemDirectory[] = "/TTL/System";
+inline constexpr const char kSystemInDirectory[] = "/TTL/System/In";
+inline constexpr const char kSystemOutDirectory[] = "/TTL/System/Out";
+inline constexpr const char kSyncLogPath[] = "/TTL/System/Out/ttl-sync-log.txt";
+inline constexpr const char kLegacySyncLogPath[] = "/TTL/ttl-sync-log.txt";
+inline constexpr const char kCrashReportPath[] = "/TTL/System/Out/crash_report.txt";
+inline constexpr const char kLegacyCrashReportPath[] = "/crash_report.txt";
+inline constexpr const char kOutStatePath[] = "/TTL/System/In/out-state.txt";
+inline constexpr size_t kMaxSyncLogBytes = 12 * 1024;
+inline constexpr size_t kMaxCrashReportBytes = 8 * 1024;
+// Live news articles (one tiny EPUB each). Files the server no longer lists are deleted.
+inline constexpr const char kNewsDirectory[] = "/TTL/News";
+inline constexpr const char kNewsIndexPath[] = "/TTL/System/In/news-index.tsv";
+inline constexpr const char kNewsManifestPath[] = "/TTL/System/In/news-manifest.tsv";
+inline constexpr const char kLegacyNewsIndexPath[] = "/TTL/News/index.tsv";
+inline constexpr const char kNewsReadPath[] = "/TTL/System/In/news-read.txt";
+inline constexpr const char kNewsCursorPath[] = "/TTL/System/In/news-cursor.txt";
+inline constexpr const char kNewsRetryPath[] = "/TTL/System/In/news-retry.txt";
+inline constexpr const char kNewsAllSection[] = "All";
+inline constexpr size_t kMaxNewsArticles = 60;
 // Portal OTA is offered from the TTL Sync screen. The GitHub updater stays
 // behind TTL_DISABLE_FIRMWARE_OTA so that path adds no flash.
 inline constexpr bool kFirmwareOtaEnabled = true;
@@ -41,9 +60,45 @@ struct TtlBook {
   std::string filename;
   std::string updatedAt;
   std::string downloadUrl;
+  std::string source;
+  std::string section;
   uint64_t fileSize = 0;
   bool hasFileSize = false;
 };
+
+struct TtlNewsIndexEntry {
+  std::string filename;
+  std::string source;
+  std::string section;
+  std::string title;
+};
+
+// Source, section, and article to restore when returning to the News page.
+struct TtlNewsResume {
+  std::string source;
+  std::string section;
+  std::string articleFilename;
+  bool startRefresh = false;
+};
+
+enum class TtlNewsTocKind : uint8_t { Section, Article };
+
+struct TtlNewsTocRow {
+  TtlNewsTocKind kind = TtlNewsTocKind::Article;
+  std::string label;
+  std::string section;
+  std::string filename;
+  int articleIndex = -1;
+  int number = 0;
+};
+
+// Full-width Newspaper TOC for one source. Section headings are included only
+// when that source has two or more sections.
+std::vector<TtlNewsTocRow> ttlBuildNewsToc(const std::vector<TtlNewsIndexEntry>& entries, const std::string& source);
+
+// Long-press hop: first article of the previous/next section. currentRow is an
+// index into the TOC (section rows are snapped to the nearest article).
+int ttlNewsTocSectionHop(const std::vector<TtlNewsTocRow>& rows, int currentRow, int direction);
 
 enum class TtlBookAction { Download, Skip };
 
@@ -54,11 +109,64 @@ bool ttlNormalizeServerUrl(const std::string& input, std::string& out, std::stri
 
 std::string ttlManifestUrl(const std::string& server);
 
+// GET /api/device/news?format=tsv (compact, no download URLs).
+std::string ttlNewsManifestUrl(const std::string& server);
+
+// GET {server}/api/device/news/{id}
+std::string ttlNewsArticleUrl(const std::string& server, const std::string& id);
+
+// True for a file name the news refresh owns: news-<id>.epub.
+bool ttlIsNewsFilename(const std::string& name);
+
+// True when the open file lives under /TTL/News/.
+bool ttlIsNewsBookPath(const std::string& path);
+
+// One TSV field: tabs and newlines become spaces.
+std::string ttlSanitizeTsvField(const std::string& value);
+
+std::string ttlFormatNewsIndexLine(const TtlNewsIndexEntry& entry);
+
+// Parses /TTL/System/In/news-index.tsv (`filename\tsource\tsection\ttitle` per line).
+bool ttlParseNewsIndex(const std::string& text, std::vector<TtlNewsIndexEntry>& entries);
+
+// Unique source names, in first-seen order.
+std::vector<std::string> ttlNewsSources(const std::vector<TtlNewsIndexEntry>& entries);
+
+// Unique section names for one source, in first-seen order. Empty source = all.
+std::vector<std::string> ttlNewsSections(const std::vector<TtlNewsIndexEntry>& entries, const std::string& source);
+
+// Final path segment, or the whole string when there is no slash.
+std::string ttlNewsFilenameFromPath(const std::string& path);
+
+// news-read.txt: one article filename per line. Blank and # lines are ignored.
+bool ttlParseNewsRead(const std::string& text, std::vector<std::string>& filenames);
+std::string ttlFormatNewsRead(const std::vector<std::string>& filenames);
+bool ttlNewsIsRead(const std::vector<std::string>& filenames, const std::string& filename);
+std::vector<std::string> ttlMarkNewsRead(std::vector<std::string> filenames, const std::string& filename);
+std::vector<std::string> ttlPruneNewsRead(const std::vector<std::string>& filenames,
+                                          const std::vector<TtlNewsIndexEntry>& entries);
+
+// Next item in the section, else the first unread, else the current (or 0).
+int ttlNextNewsArticleIndex(const std::vector<TtlNewsIndexEntry>& articles, int currentIndex,
+                            const std::vector<std::string>& read);
+
+std::string ttlFormatNewsResume(const TtlNewsResume& resume);
+bool ttlParseNewsResume(const std::string& text, TtlNewsResume& resume);
+
 // Absolute http(s) download_url wins. Otherwise GET {server}/api/sync/download/{id}.
 bool ttlBookDownloadUrl(const std::string& server, const TtlBook& book, std::string& out, std::string& error);
 
 // Accepts a JSON array of book objects. Unknown fields are ignored.
 bool ttlParseManifest(const std::string& json, std::vector<TtlBook>& books, std::string& error);
+
+// Compact news manifest: optional `#ttl-news-v1` header, then
+// `id\tsource\tsection\tsize\ttitle` per line. Filename and download URL
+// are derived from the id. Falls back to ttlParseManifest when the body is JSON.
+bool ttlParseNewsManifest(const std::string& payload, std::vector<TtlBook>& books, std::string& error);
+
+// When a news manifest is longer than maxArticles, keep a fair newest-first
+// share from every source instead of dropping quieter feeds off the end.
+void ttlCapNewsManifestFairly(std::vector<TtlBook>& books, size_t maxArticles);
 
 struct TtlFirmwareManifest {
   std::string device;
@@ -147,5 +255,14 @@ std::string ttlSyncSummary(int saved, int skipped, int failed);
 
 // One physical log line. Newlines in the message become spaces.
 std::string ttlFormatLogLine(const std::string& stamp, const std::string& message);
+
+std::string ttlSystemFilesUrl(const std::string& server, const std::string& filename);
+
+// out-state.txt: one uploaded filename per line. Lines starting with # are ignored.
+bool ttlOutStateIsUploaded(const std::string& text, const std::string& filename);
+std::string ttlOutStateSetUploaded(const std::string& text, const std::string& filename, bool uploaded);
+
+// Keeps the panic/header and the tail when the text is larger than maxBytes.
+std::string ttlCapDiagnosticText(const std::string& text, size_t maxBytes);
 
 }  // namespace ttl
