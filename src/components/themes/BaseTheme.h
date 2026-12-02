@@ -289,6 +289,15 @@ class BaseTheme {
   virtual void drawButtonMenu(GfxRenderer& renderer, Rect rect, int buttonCount, int selectedIndex,
                               const std::function<std::string(int index)>& buttonLabel,
                               const std::function<UIIcon(int index)>& rowIcon) const;
+  virtual Rect buttonMenuRowRect(const GfxRenderer& renderer, Rect rect, int index, int selectedIndex,
+                                 int buttonCount) const;
+  // Overdraws one home-menu row as Newspaper | Deliver Now (58/42).
+  virtual void drawSplitMenuRow(GfxRenderer& renderer, Rect rect, int index, int selectedIndex, int buttonCount,
+                                const char* leftLabel, const char* rightLabel, bool leftActive,
+                                UIIcon leftIcon = UIIcon::Book, UIIcon rightIcon = UIIcon::Wifi) const;
+  // Same selected-row treatment as the Home list (Lyra: light-gray rounded fill).
+  virtual void drawHomeStyleSelection(GfxRenderer& renderer, Rect rect) const;
+  virtual bool homeStyleSelectionInvertsText() const;
   static void drawSelectionHandle(const GfxRenderer& renderer, Rect rect, bool left);
   static void drawSelectionActions(const GfxRenderer& renderer, Rect rect, int count = 3, int firstAction = 0);
   virtual Rect drawPopup(const GfxRenderer& renderer, const char* message) const;

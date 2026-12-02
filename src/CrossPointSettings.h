@@ -302,7 +302,16 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   int8_t getCharacterSpacing() const { return static_cast<int8_t>(characterSpacing - CHARACTER_SPACING_OFFSET); }
   uint8_t textAntiAliasing = 1;
   // Short power button click behaviour
-  uint8_t shortPwrBtn = IGNORE;
+  // Raja's device is the ESP32-C3 Xteink X4 (Board::XteinkX4). isX4Classic() is
+  // only the ESP32-S3 "X4 Classic" (X4C), so v0.4.4/v0.4.5 never defaulted or
+  // migrated short-press Power to Confirm on the real X4.
+  static bool ttlShortPowerConfirmsByDefault() {
+    return BoardConfig::isX4Classic() || BoardConfig::ACTIVE.board == BoardConfig::Board::XteinkX4;
+  }
+  static uint8_t defaultShortPwrBtn() {
+    return ttlShortPowerConfirmsByDefault() ? static_cast<uint8_t>(PWR_CONFIRM) : static_cast<uint8_t>(IGNORE);
+  }
+  uint8_t shortPwrBtn = defaultShortPwrBtn();
   // Power double click (see hasPowerDoubleClick()); Ignore disables the
   // single-click delay.
   uint8_t doublePwrBtn = defaultDoublePwrBtn();

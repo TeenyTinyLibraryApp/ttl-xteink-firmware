@@ -7,6 +7,7 @@
 #include <array>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 namespace ttl {
@@ -200,6 +201,8 @@ struct Fields {
   std::string filename;
   std::string updatedAt;
   std::string downloadUrl;
+  std::string source;
+  std::string section;
   bool sawId = false;
   bool hasFileSize = false;
   uint64_t fileSize = 0;
@@ -234,6 +237,8 @@ class Parser {
       book.filename = std::move(fields.filename);
       book.updatedAt = std::move(fields.updatedAt);
       book.downloadUrl = std::move(fields.downloadUrl);
+      book.source = std::move(fields.source);
+      book.section = std::move(fields.section);
       book.fileSize = fields.fileSize;
       book.hasFileSize = fields.hasFileSize;
       books.push_back(std::move(book));
@@ -287,7 +292,7 @@ class Parser {
       if (!parseString(key, error)) return false;
       if (!consume(':')) return fail(error, "Bad book list");
       if (key == "id" || key == "title" || key == "author" || key == "filename" || key == "updated_at" ||
-          key == "download_url") {
+          key == "download_url" || key == "source" || key == "section") {
         std::string value;
         if (!parseString(value, error)) return false;
         if (key == "id") {
@@ -301,8 +306,12 @@ class Parser {
           fields.filename = std::move(value);
         } else if (key == "updated_at") {
           fields.updatedAt = std::move(value);
-        } else {
+        } else if (key == "download_url") {
           fields.downloadUrl = std::move(value);
+        } else if (key == "source") {
+          fields.source = std::move(value);
+        } else {
+          fields.section = std::move(value);
         }
       } else if (key == "file_size") {
         if (!parseUint(fields.fileSize, error)) return false;
@@ -729,6 +738,271 @@ bool ttlNormalizeServerUrl(const std::string& input, std::string& out, std::stri
 
 std::string ttlManifestUrl(const std::string& server) { return server + "/api/sync/manifest"; }
 
+std::string ttlNewsManifestUrl(const std::string& server) { return server + "/api/device/news?format=tsv"; }
+
+std::string ttlNewsArticleUrl(const std::string& server, const std::string& id) {
+  return server + "/api/device/news/" + percentEncode(id);
+}
+
+bool ttlIsNewsFilename(const std::string& name) {
+  static constexpr char kPrefix[] = "news-";
+  static constexpr char kSuffix[] = ".epub";
+  constexpr size_t prefixLen = sizeof(kPrefix) - 1;
+  constexpr size_t suffixLen = sizeof(kSuffix) - 1;
+  if (name.size() <= prefixLen + suffixLen) return false;
+  if (name.compare(0, prefixLen, kPrefix) != 0) return false;
+  if (name.compare(name.size() - suffixLen, suffixLen, kSuffix) != 0) return false;
+  return name.find('/') == std::string::npos;
+}
+
+bool ttlIsNewsBookPath(const std::string& path) {
+  static constexpr char kPrefix[] = "/TTL/News/";
+  return path.compare(0, sizeof(kPrefix) - 1, kPrefix) == 0;
+}
+
+std::string ttlSanitizeTsvField(const std::string& value) {
+  std::string out;
+  out.reserve(value.size());
+  for (const char c : value) {
+    out.push_back(c == '\t' || c == '\r' || c == '\n' ? ' ' : c);
+  }
+  return out;
+}
+
+std::string ttlFormatNewsIndexLine(const TtlNewsIndexEntry& entry) {
+  return ttlSanitizeTsvField(entry.filename) + "\t" + ttlSanitizeTsvField(entry.source) + "\t" +
+         ttlSanitizeTsvField(entry.section) + "\t" + ttlSanitizeTsvField(entry.title) + "\n";
+}
+
+bool ttlParseNewsIndex(const std::string& text, std::vector<TtlNewsIndexEntry>& entries) {
+  entries.clear();
+  size_t i = 0;
+  while (i < text.size()) {
+    size_t end = text.find('\n', i);
+    if (end == std::string::npos) end = text.size();
+    std::string line = text.substr(i, end - i);
+    if (!line.empty() && line.back() == '\r') line.pop_back();
+    i = end + 1;
+    if (line.empty()) continue;
+    std::string parts[4];
+    size_t start = 0;
+    int field = 0;
+    for (; field < 4; ++field) {
+      if (field == 3) {
+        parts[field] = line.substr(start);
+        break;
+      }
+      const size_t tab = line.find('\t', start);
+      if (tab == std::string::npos) return false;
+      parts[field] = line.substr(start, tab - start);
+      start = tab + 1;
+    }
+    if (field != 3 || parts[0].empty()) return false;
+    TtlNewsIndexEntry entry;
+    entry.filename = parts[0];
+    entry.source = parts[1].empty() ? "News" : parts[1];
+    entry.section = parts[2].empty() ? "Top" : parts[2];
+    entry.title = parts[3].empty() ? parts[0] : parts[3];
+    entries.push_back(std::move(entry));
+  }
+  return true;
+}
+
+std::vector<std::string> ttlNewsSources(const std::vector<TtlNewsIndexEntry>& entries) {
+  std::vector<std::string> sources;
+  for (const auto& entry : entries) {
+    if (std::find(sources.begin(), sources.end(), entry.source) == sources.end()) sources.push_back(entry.source);
+  }
+  return sources;
+}
+
+std::vector<std::string> ttlNewsSections(const std::vector<TtlNewsIndexEntry>& entries, const std::string& source) {
+  std::vector<std::string> sections;
+  for (const auto& entry : entries) {
+    if (!source.empty() && entry.source != source) continue;
+    if (std::find(sections.begin(), sections.end(), entry.section) == sections.end()) sections.push_back(entry.section);
+  }
+  return sections;
+}
+
+std::string ttlNewsFilenameFromPath(const std::string& path) {
+  const size_t slash = path.find_last_of('/');
+  if (slash == std::string::npos) return path;
+  return path.substr(slash + 1);
+}
+
+namespace {
+
+std::vector<std::string> parseNameLines(const std::string& text) {
+  std::vector<std::string> names;
+  size_t start = 0;
+  while (start <= text.size()) {
+    const size_t end = text.find('\n', start);
+    const size_t stop = end == std::string::npos ? text.size() : end;
+    std::string line = text.substr(start, stop - start);
+    if (!line.empty() && line.back() == '\r') line.pop_back();
+    size_t a = 0;
+    while (a < line.size() && (line[a] == ' ' || line[a] == '\t')) ++a;
+    size_t b = line.size();
+    while (b > a && (line[b - 1] == ' ' || line[b - 1] == '\t')) --b;
+    if (a < b && line[a] != '#') {
+      const std::string name = line.substr(a, b - a);
+      if (std::find(names.begin(), names.end(), name) == names.end()) names.push_back(name);
+    }
+    if (end == std::string::npos) break;
+    start = end + 1;
+  }
+  return names;
+}
+
+}  // namespace
+
+bool ttlParseNewsRead(const std::string& text, std::vector<std::string>& filenames) {
+  filenames = parseNameLines(text);
+  return true;
+}
+
+std::string ttlFormatNewsRead(const std::vector<std::string>& filenames) {
+  std::string out;
+  for (const auto& name : filenames) {
+    if (name.empty()) continue;
+    out += name;
+    out += '\n';
+  }
+  return out;
+}
+
+bool ttlNewsIsRead(const std::vector<std::string>& filenames, const std::string& filename) {
+  if (filename.empty()) return false;
+  return std::find(filenames.begin(), filenames.end(), filename) != filenames.end();
+}
+
+std::vector<std::string> ttlMarkNewsRead(std::vector<std::string> filenames, const std::string& filename) {
+  if (filename.empty() || ttlNewsIsRead(filenames, filename)) return filenames;
+  filenames.push_back(filename);
+  return filenames;
+}
+
+std::vector<std::string> ttlPruneNewsRead(const std::vector<std::string>& filenames,
+                                          const std::vector<TtlNewsIndexEntry>& entries) {
+  std::vector<std::string> kept;
+  for (const auto& name : filenames) {
+    const auto it = std::find_if(entries.begin(), entries.end(),
+                                 [&name](const TtlNewsIndexEntry& entry) { return entry.filename == name; });
+    if (it != entries.end() && !ttlNewsIsRead(kept, name)) kept.push_back(name);
+  }
+  return kept;
+}
+
+int ttlNextNewsArticleIndex(const std::vector<TtlNewsIndexEntry>& articles, int currentIndex,
+                            const std::vector<std::string>& read) {
+  const int count = static_cast<int>(articles.size());
+  if (count <= 0) return 0;
+  if (currentIndex >= 0 && currentIndex + 1 < count) return currentIndex + 1;
+  for (int i = 0; i < count; ++i) {
+    if (!ttlNewsIsRead(read, articles[static_cast<size_t>(i)].filename)) return i;
+  }
+  if (currentIndex >= 0 && currentIndex < count) return currentIndex;
+  return 0;
+}
+
+std::vector<TtlNewsTocRow> ttlBuildNewsToc(const std::vector<TtlNewsIndexEntry>& entries, const std::string& source) {
+  std::vector<TtlNewsIndexEntry> articles;
+  for (const auto& entry : entries) {
+    if (!source.empty() && entry.source != source) continue;
+    articles.push_back(entry);
+  }
+  const auto sections = ttlNewsSections(articles, "");
+  const bool showHeadings = sections.size() >= 2;
+  std::vector<TtlNewsTocRow> rows;
+  rows.reserve(articles.size() + (showHeadings ? sections.size() : 0));
+  auto appendArticle = [&](const TtlNewsIndexEntry& entry, int articleIndex) {
+    TtlNewsTocRow row;
+    row.kind = TtlNewsTocKind::Article;
+    row.label = entry.title;
+    row.section = entry.section;
+    row.filename = entry.filename;
+    row.articleIndex = articleIndex;
+    row.number = articleIndex + 1;
+    rows.push_back(std::move(row));
+  };
+  if (!showHeadings) {
+    for (size_t i = 0; i < articles.size(); ++i) appendArticle(articles[i], static_cast<int>(i));
+    return rows;
+  }
+  for (const auto& section : sections) {
+    TtlNewsTocRow heading;
+    heading.kind = TtlNewsTocKind::Section;
+    heading.label = section;
+    heading.section = section;
+    rows.push_back(std::move(heading));
+    for (size_t i = 0; i < articles.size(); ++i) {
+      if (articles[i].section != section) continue;
+      appendArticle(articles[i], static_cast<int>(i));
+    }
+  }
+  return rows;
+}
+
+int ttlNewsTocSectionHop(const std::vector<TtlNewsTocRow>& rows, int currentRow, int direction) {
+  if (rows.empty()) return 0;
+  if (currentRow < 0) currentRow = 0;
+  if (currentRow >= static_cast<int>(rows.size())) currentRow = static_cast<int>(rows.size()) - 1;
+  std::vector<int> starts;
+  for (int i = 0; i < static_cast<int>(rows.size()); ++i) {
+    if (rows[static_cast<size_t>(i)].kind != TtlNewsTocKind::Article) continue;
+    if (starts.empty() || rows[static_cast<size_t>(i)].section != rows[static_cast<size_t>(starts.back())].section) {
+      starts.push_back(i);
+    }
+  }
+  if (starts.empty()) return currentRow;
+  int idx = 0;
+  while (idx + 1 < static_cast<int>(starts.size()) && starts[static_cast<size_t>(idx + 1)] <= currentRow) ++idx;
+  if (rows[static_cast<size_t>(currentRow)].kind == TtlNewsTocKind::Section) {
+    // Snap a heading to the first article of that section (the next start at or after currentRow).
+    for (int i = 0; i < static_cast<int>(starts.size()); ++i) {
+      if (starts[static_cast<size_t>(i)] >= currentRow) {
+        idx = i;
+        break;
+      }
+    }
+  }
+  if (direction > 0) {
+    if (idx + 1 < static_cast<int>(starts.size())) ++idx;
+  } else if (direction < 0) {
+    if (idx > 0) --idx;
+  }
+  return starts[static_cast<size_t>(idx)];
+}
+
+std::string ttlFormatNewsResume(const TtlNewsResume& resume) {
+  return ttlSanitizeTsvField(resume.source) + "\t" + ttlSanitizeTsvField(resume.section) + "\t" +
+         ttlSanitizeTsvField(resume.articleFilename) + "\n";
+}
+
+bool ttlParseNewsResume(const std::string& text, TtlNewsResume& resume) {
+  resume = {};
+  std::string line = text;
+  const size_t nl = line.find('\n');
+  if (nl != std::string::npos) line.resize(nl);
+  if (!line.empty() && line.back() == '\r') line.pop_back();
+  if (line.empty()) return false;
+  const size_t tab1 = line.find('\t');
+  if (tab1 == std::string::npos) {
+    resume.source = line;
+    return true;
+  }
+  resume.source = line.substr(0, tab1);
+  const size_t tab2 = line.find('\t', tab1 + 1);
+  if (tab2 == std::string::npos) {
+    resume.section = line.substr(tab1 + 1);
+    return true;
+  }
+  resume.section = line.substr(tab1 + 1, tab2 - tab1 - 1);
+  resume.articleFilename = line.substr(tab2 + 1);
+  return true;
+}
+
 bool ttlBookDownloadUrl(const std::string& server, const TtlBook& book, std::string& out, std::string& error) {
   if (!book.downloadUrl.empty()) {
     if (!acceptableHttpUrl(book.downloadUrl, error)) {
@@ -757,6 +1031,73 @@ bool ttlParseManifest(const std::string& json, std::vector<TtlBook>& books, std:
   }
   Parser parser(json);
   return parser.parseManifest(books, error);
+}
+
+bool ttlParseNewsManifest(const std::string& payload, std::vector<TtlBook>& books, std::string& error) {
+  books.clear();
+  if (payload.size() > kMaxManifestBytes) {
+    error = "Book list too large";
+    return false;
+  }
+  size_t start = 0;
+  while (start < payload.size() &&
+         (payload[start] == ' ' || payload[start] == '\t' || payload[start] == '\r' || payload[start] == '\n')) {
+    ++start;
+  }
+  if (start < payload.size() && payload[start] == '[') return ttlParseManifest(payload, books, error);
+
+  size_t i = 0;
+  while (i < payload.size()) {
+    size_t end = payload.find('\n', i);
+    if (end == std::string::npos) end = payload.size();
+    std::string line = payload.substr(i, end - i);
+    i = end == payload.size() ? end : end + 1;
+    if (!line.empty() && line.back() == '\r') line.pop_back();
+    if (line.empty()) continue;
+    if (line[0] == '#') continue;
+    // id \t source \t section \t size \t title
+    std::string parts[5];
+    size_t field = 0;
+    size_t from = 0;
+    while (field < 4) {
+      const size_t tab = line.find('\t', from);
+      if (tab == std::string::npos) {
+        error = "Bad news list";
+        books.clear();
+        return false;
+      }
+      parts[field++] = line.substr(from, tab - from);
+      from = tab + 1;
+    }
+    parts[4] = line.substr(from);
+    if (parts[0].empty()) {
+      error = "Book missing id";
+      books.clear();
+      return false;
+    }
+    if (books.size() >= kMaxBooks) {
+      error = "Too many books";
+      books.clear();
+      return false;
+    }
+    TtlBook book;
+    book.id = std::move(parts[0]);
+    book.source = std::move(parts[1]);
+    book.author = book.source;
+    book.section = parts[2].empty() ? "Top" : std::move(parts[2]);
+    if (!parts[3].empty()) {
+      char* stop = nullptr;
+      const unsigned long size = std::strtoul(parts[3].c_str(), &stop, 10);
+      if (stop != parts[3].c_str() && stop && *stop == '\0') {
+        book.fileSize = size;
+        book.hasFileSize = true;
+      }
+    }
+    book.title = std::move(parts[4]);
+    book.filename = "news-" + book.id + ".epub";
+    books.push_back(std::move(book));
+  }
+  return true;
 }
 
 std::string ttlSyncErrorText(int httpStatus, const std::string& errorCode, const std::string& message) {
@@ -907,6 +1248,49 @@ bool ttlFirmwareManifestUsable(const TtlFirmwareManifest& manifest, std::string&
   }
   error.clear();
   return true;
+}
+
+void ttlCapNewsManifestFairly(std::vector<TtlBook>& books, size_t maxArticles) {
+  if (books.size() <= maxArticles) return;
+  std::vector<std::string> sources;
+  std::vector<std::vector<size_t>> groups;
+  for (size_t i = 0; i < books.size(); ++i) {
+    const std::string key = !books[i].source.empty() ? books[i].source : books[i].author;
+    size_t group = sources.size();
+    for (size_t s = 0; s < sources.size(); ++s) {
+      if (sources[s] == key) {
+        group = s;
+        break;
+      }
+    }
+    if (group == sources.size()) {
+      sources.push_back(key);
+      groups.emplace_back();
+    }
+    groups[group].push_back(i);
+  }
+  std::vector<unsigned char> keep(books.size(), 0);
+  size_t kept = 0;
+  size_t round = 0;
+  while (kept < maxArticles) {
+    bool any = false;
+    for (auto& group : groups) {
+      if (round < group.size()) {
+        keep[group[round]] = 1;
+        kept += 1;
+        any = true;
+        if (kept >= maxArticles) break;
+      }
+    }
+    if (!any) break;
+    round += 1;
+  }
+  std::vector<TtlBook> next;
+  next.reserve(kept);
+  for (size_t i = 0; i < books.size(); ++i) {
+    if (keep[i]) next.push_back(std::move(books[i]));
+  }
+  books.swap(next);
 }
 
 bool ttlParseFirmwareManifest(const std::string& json, TtlFirmwareManifest& manifest, std::string& error) {
@@ -1113,6 +1497,102 @@ bool ttlParseMeResponse(int httpStatus, const std::string& body, std::string& us
   if (!parser.parsePair(fields, error)) return false;
   userDisplay = clipDisplay(fields.userDisplay);
   return true;
+}
+
+std::string ttlSystemFilesUrl(const std::string& server, const std::string& filename) {
+  return server + "/api/device/system-files?name=" + filename;
+}
+
+namespace {
+
+std::vector<std::string> parseOutStateNames(const std::string& text) {
+  std::vector<std::string> names;
+  size_t start = 0;
+  while (start <= text.size()) {
+    const size_t end = text.find('\n', start);
+    const size_t stop = end == std::string::npos ? text.size() : end;
+    std::string line = text.substr(start, stop - start);
+    if (!line.empty() && line.back() == '\r') line.pop_back();
+    size_t a = 0;
+    while (a < line.size() && (line[a] == ' ' || line[a] == '\t')) ++a;
+    size_t b = line.size();
+    while (b > a && (line[b - 1] == ' ' || line[b - 1] == '\t')) --b;
+    if (a < b && line[a] != '#') {
+      const std::string name = line.substr(a, b - a);
+      if (std::find(names.begin(), names.end(), name) == names.end()) names.push_back(name);
+    }
+    if (end == std::string::npos) break;
+    start = end + 1;
+  }
+  return names;
+}
+
+}  // namespace
+
+bool ttlOutStateIsUploaded(const std::string& text, const std::string& filename) {
+  if (filename.empty()) return false;
+  const auto names = parseOutStateNames(text);
+  return std::find(names.begin(), names.end(), filename) != names.end();
+}
+
+std::string ttlOutStateSetUploaded(const std::string& text, const std::string& filename, bool uploaded) {
+  auto names = parseOutStateNames(text);
+  const auto it = std::find(names.begin(), names.end(), filename);
+  if (uploaded) {
+    if (!filename.empty() && it == names.end()) names.push_back(filename);
+  } else if (it != names.end()) {
+    names.erase(it);
+  }
+  std::string out;
+  for (const auto& name : names) {
+    out += name;
+    out += '\n';
+  }
+  return out;
+}
+
+std::string ttlCapDiagnosticText(const std::string& text, size_t maxBytes) {
+  if (text.size() <= maxBytes) return text;
+  if (maxBytes == 0) return {};
+  if (maxBytes <= 8) return text.substr(text.size() - maxBytes);
+
+  const size_t headBudget = std::min<size_t>(1024, maxBytes / 4);
+  size_t headLen = headBudget;
+  if (headLen > 0 && headLen < text.size()) {
+    const size_t nl = text.rfind('\n', headLen - 1);
+    if (nl != std::string::npos && nl + 1 >= 32) headLen = nl + 1;
+  }
+
+  const char kMark[] = "...\n";
+  const size_t markLen = 4;
+  size_t tailLen = maxBytes - headLen;
+  if (tailLen > markLen) tailLen -= markLen;
+  if (headLen + markLen + tailLen > maxBytes) {
+    if (maxBytes > markLen + headLen)
+      tailLen = maxBytes - markLen - headLen;
+    else {
+      headLen = 0;
+      tailLen = maxBytes;
+    }
+  }
+
+  size_t tailStart = text.size() - tailLen;
+  const size_t nl = text.find('\n', tailStart);
+  if (nl != std::string::npos && nl + 1 < text.size()) {
+    const size_t adjusted = text.size() - (nl + 1);
+    if (headLen + markLen + adjusted <= maxBytes) {
+      tailStart = nl + 1;
+      tailLen = adjusted;
+    }
+  }
+
+  std::string out;
+  out.reserve(headLen + markLen + tailLen);
+  out.append(text, 0, headLen);
+  if (headLen > 0) out.append(kMark, markLen);
+  out.append(text, tailStart, tailLen);
+  if (out.size() > maxBytes) out.resize(maxBytes);
+  return out;
 }
 
 }  // namespace ttl

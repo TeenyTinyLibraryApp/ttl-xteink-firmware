@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -20,18 +21,27 @@ std::string repoFile(const std::string& relative) { return readFile(std::string(
 }  // namespace
 
 TEST(TtlVersion, LabelIsTheRelease) {
-  EXPECT_STREQ(ttl::kVersionNumber, "0.3.1");
+  EXPECT_STREQ(ttl::kVersionNumber, "0.4.3");
   EXPECT_EQ(std::string(ttl::kVersionLabel), std::string("TTL ") + ttl::kVersionNumber);
   EXPECT_TRUE(ttl::kFirmwareOtaEnabled);
   EXPECT_STREQ(ttl::kDefaultServerUrl, "https://teenytinylibrary.app");
   EXPECT_STREQ(ttl::kBookDirectory, "/TTL");
-  EXPECT_STREQ(ttl::kSyncLogPath, "/TTL/ttl-sync-log.txt");
+  EXPECT_STREQ(ttl::kSystemDirectory, "/TTL/System");
+  EXPECT_STREQ(ttl::kSystemInDirectory, "/TTL/System/In");
+  EXPECT_STREQ(ttl::kSystemOutDirectory, "/TTL/System/Out");
+  EXPECT_STREQ(ttl::kSyncLogPath, "/TTL/System/Out/ttl-sync-log.txt");
+  EXPECT_STREQ(ttl::kLegacySyncLogPath, "/TTL/ttl-sync-log.txt");
+  EXPECT_STREQ(ttl::kCrashReportPath, "/TTL/System/Out/crash_report.txt");
+  EXPECT_STREQ(ttl::kLegacyCrashReportPath, "/crash_report.txt");
+  EXPECT_STREQ(ttl::kOutStatePath, "/TTL/System/In/out-state.txt");
+  EXPECT_EQ(ttl::kMaxSyncLogBytes, 12 * 1024);
+  EXPECT_EQ(ttl::kMaxCrashReportBytes, 8 * 1024);
 }
 
 TEST(TtlVersion, ReleaseSourcesKeepTheVersion) {
   const std::string ini = repoFile("platformio.ini");
-  EXPECT_NE(ini.find("version = 0.3.1"), std::string::npos);
-  EXPECT_NE(ini.find("-DTTL_VERSION_NUMBER=\\\"0.3.1\\\""), std::string::npos);
+  EXPECT_NE(ini.find("version = 0.4.3"), std::string::npos);
+  EXPECT_NE(ini.find("-DTTL_VERSION_NUMBER=\\\"0.4.3\\\""), std::string::npos);
   EXPECT_NE(ini.find("-DTTL_DISABLE_FIRMWARE_OTA=1"), std::string::npos);
   EXPECT_EQ(ini.find("-DCROSSPOINT_VERSION=\\\"${crosspoint.version}\\\""), std::string::npos);
   EXPECT_NE(ini.find("-DCROSSPOINT_VERSION=\\\"TTL ${crosspoint.version}\\\""), std::string::npos);
@@ -63,6 +73,150 @@ TEST(TtlUrl, NormalizesThePortalRoot) {
   EXPECT_TRUE(out.empty());
   EXPECT_FALSE(ttl::ttlNormalizeServerUrl("ftp://teenytinylibrary.app", out, error));
   EXPECT_FALSE(ttl::ttlNormalizeServerUrl("https://teenytinylibrary.app/path?x=1", out, error));
+}
+
+TEST(TtlNews, UsesTheManifestShapedNewsList) {
+  EXPECT_EQ(ttl::ttlNewsManifestUrl("https://teenytinylibrary.app"),
+            "https://teenytinylibrary.app/api/device/news?format=tsv");
+  EXPECT_EQ(ttl::ttlNewsArticleUrl("https://teenytinylibrary.app", "d12c1ad18a58481a00dc"),
+            "https://teenytinylibrary.app/api/device/news/d12c1ad18a58481a00dc");
+  EXPECT_STREQ(ttl::kNewsDirectory, "/TTL/News");
+  EXPECT_STREQ(ttl::kNewsIndexPath, "/TTL/System/In/news-index.tsv");
+  EXPECT_STREQ(ttl::kLegacyNewsIndexPath, "/TTL/News/index.tsv");
+}
+
+TEST(TtlSystemFiles, BuildsTheUploadUrl) {
+  EXPECT_EQ(ttl::ttlSystemFilesUrl("https://teenytinylibrary.app", "ttl-sync-log.txt"),
+            "https://teenytinylibrary.app/api/device/system-files?name=ttl-sync-log.txt");
+  EXPECT_EQ(ttl::ttlSystemFilesUrl("https://teenytinylibrary.app", "crash_report.txt"),
+            "https://teenytinylibrary.app/api/device/system-files?name=crash_report.txt");
+}
+
+TEST(TtlSystemFiles, TracksDirtyAndUploadedOutState) {
+  EXPECT_FALSE(ttl::ttlOutStateIsUploaded("", "ttl-sync-log.txt"));
+  EXPECT_FALSE(ttl::ttlOutStateIsUploaded("# comment\n", "ttl-sync-log.txt"));
+
+  const std::string uploaded = ttl::ttlOutStateSetUploaded("", "ttl-sync-log.txt", true);
+  EXPECT_EQ(uploaded, "ttl-sync-log.txt\n");
+  EXPECT_TRUE(ttl::ttlOutStateIsUploaded(uploaded, "ttl-sync-log.txt"));
+  EXPECT_FALSE(ttl::ttlOutStateIsUploaded(uploaded, "crash_report.txt"));
+
+  const std::string both = ttl::ttlOutStateSetUploaded(uploaded, "crash_report.txt", true);
+  EXPECT_TRUE(ttl::ttlOutStateIsUploaded(both, "ttl-sync-log.txt"));
+  EXPECT_TRUE(ttl::ttlOutStateIsUploaded(both, "crash_report.txt"));
+
+  const std::string dirtyLog = ttl::ttlOutStateSetUploaded(both, "ttl-sync-log.txt", false);
+  EXPECT_FALSE(ttl::ttlOutStateIsUploaded(dirtyLog, "ttl-sync-log.txt"));
+  EXPECT_TRUE(ttl::ttlOutStateIsUploaded(dirtyLog, "crash_report.txt"));
+  EXPECT_EQ(dirtyLog, "crash_report.txt\n");
+
+  // A new log line or crash report clears the uploaded flag so the next
+  // "Upload system files" send is not skipped.
+  EXPECT_EQ(ttl::ttlOutStateSetUploaded(uploaded, "ttl-sync-log.txt", false), "");
+}
+
+TEST(TtlSystemFiles, CapsACrashReportToHeaderAndTail) {
+  const std::string header = "Guru Meditation Error\nPANIC: load prohibited\n";
+  const std::string mid = std::string(9000, 'x') + "\n";
+  const std::string tail = "stack tail line 1\nstack tail line 2\n";
+  const std::string text = header + mid + tail;
+  const std::string capped = ttl::ttlCapDiagnosticText(text, ttl::kMaxCrashReportBytes);
+  EXPECT_LE(capped.size(), ttl::kMaxCrashReportBytes);
+  EXPECT_TRUE(capped.find("Guru Meditation Error") == 0);
+  EXPECT_NE(capped.find("stack tail line 2"), std::string::npos);
+  EXPECT_NE(capped.find("...\n"), std::string::npos);
+  EXPECT_EQ(ttl::ttlCapDiagnosticText("short", 100), "short");
+}
+
+TEST(TtlNews, OwnsOnlyNewsArticleFiles) {
+  EXPECT_TRUE(ttl::ttlIsNewsFilename("news-0123456789abcdef0123.epub"));
+  EXPECT_FALSE(ttl::ttlIsNewsFilename("news-.epub"));
+  EXPECT_FALSE(ttl::ttlIsNewsFilename("Dune.epub"));
+  EXPECT_FALSE(ttl::ttlIsNewsFilename("news-abc.txt"));
+  EXPECT_FALSE(ttl::ttlIsNewsFilename("sub/news-abc.epub"));
+}
+
+TEST(TtlNews, ParsesOptionalSourceAndSection) {
+  const char* json =
+      "[{\"id\":\"a1\",\"title\":\"A tale\",\"author\":\"The Hindu\",\"filename\":\"news-a1.epub\","
+      "\"file_size\":12,\"source\":\"The Hindu\",\"section\":\"Sport\"}]";
+  std::vector<ttl::TtlBook> books;
+  std::string error;
+  ASSERT_TRUE(ttl::ttlParseManifest(json, books, error)) << error;
+  ASSERT_EQ(books.size(), 1u);
+  EXPECT_EQ(books[0].source, "The Hindu");
+  EXPECT_EQ(books[0].section, "Sport");
+}
+
+TEST(TtlNews, BuildsAndParsesTheHeadlineIndex) {
+  const std::string line = ttl::ttlFormatNewsIndexLine({"news-abc.epub", "BBC News", "World", "A story now"});
+  EXPECT_EQ(std::count(line.begin(), line.end(), '\t'), 3);
+  EXPECT_EQ(line.back(), '\n');
+  EXPECT_EQ(ttl::ttlSanitizeTsvField(std::string("A") + "\t" + "B\r\nC"), "A B  C");
+  EXPECT_EQ(ttl::ttlSanitizeTsvField("plain"), "plain");
+
+  std::vector<ttl::TtlNewsIndexEntry> entries;
+  const std::string text = std::string("news-a.epub") + "\t" + "The Hindu" + "\t" + "India" + "\t" + "First" + "\n" +
+                           "news-b.epub" + "\t" + "The Hindu" + "\t" + "Sport" + "\t" + "Second" + "\n" +
+                           "news-c.epub" + "\t" + "BBC News" + "\t" + "World" + "\t" + "Third" + "\n";
+  ASSERT_TRUE(ttl::ttlParseNewsIndex(text, entries));
+  ASSERT_EQ(entries.size(), 3u);
+  EXPECT_EQ(entries[0].source, "The Hindu");
+  EXPECT_EQ(entries[0].section, "India");
+  EXPECT_EQ(entries[0].title, "First");
+  const auto sources = ttl::ttlNewsSources(entries);
+  ASSERT_EQ(sources.size(), 2u);
+  EXPECT_EQ(sources[0], "The Hindu");
+  EXPECT_EQ(sources[1], "BBC News");
+  const auto sections = ttl::ttlNewsSections(entries, "The Hindu");
+  ASSERT_EQ(sections.size(), 2u);
+  EXPECT_EQ(sections[0], "India");
+  EXPECT_EQ(sections[1], "Sport");
+  EXPECT_TRUE(ttl::ttlIsNewsBookPath("/TTL/News/news-a.epub"));
+  EXPECT_FALSE(ttl::ttlIsNewsBookPath("/TTL/Dune.epub"));
+}
+
+TEST(TtlNews, BuildsAFullWidthTocAndHopsSections) {
+  const std::vector<ttl::TtlNewsIndexEntry> entries = {
+      {"news-a.epub", "The Hindu", "India", "First India"}, {"news-b.epub", "The Hindu", "India", "Second India"},
+      {"news-c.epub", "The Hindu", "Sport", "First Sport"}, {"news-d.epub", "The Hindu", "Sport", "Second Sport"},
+      {"news-e.epub", "BBC News", "World", "Only World"},
+  };
+  const auto hindu = ttl::ttlBuildNewsToc(entries, "The Hindu");
+  ASSERT_EQ(hindu.size(), 6u);
+  EXPECT_EQ(hindu[0].kind, ttl::TtlNewsTocKind::Section);
+  EXPECT_EQ(hindu[0].label, "India");
+  EXPECT_EQ(hindu[1].kind, ttl::TtlNewsTocKind::Article);
+  EXPECT_EQ(hindu[1].number, 1);
+  EXPECT_EQ(hindu[1].articleIndex, 0);
+  EXPECT_EQ(hindu[2].number, 2);
+  EXPECT_EQ(hindu[3].kind, ttl::TtlNewsTocKind::Section);
+  EXPECT_EQ(hindu[3].label, "Sport");
+  EXPECT_EQ(hindu[4].number, 3);
+  EXPECT_EQ(hindu[4].articleIndex, 2);
+  EXPECT_EQ(ttl::ttlNewsTocSectionHop(hindu, 1, 1), 4);
+  EXPECT_EQ(ttl::ttlNewsTocSectionHop(hindu, 4, 1), 4);
+  EXPECT_EQ(ttl::ttlNewsTocSectionHop(hindu, 4, -1), 1);
+  EXPECT_EQ(ttl::ttlNewsTocSectionHop(hindu, 1, -1), 1);
+  EXPECT_EQ(ttl::ttlNewsTocSectionHop(hindu, 0, 1), 4);
+
+  const auto bbc = ttl::ttlBuildNewsToc(entries, "BBC News");
+  ASSERT_EQ(bbc.size(), 1u);
+  EXPECT_EQ(bbc[0].kind, ttl::TtlNewsTocKind::Article);
+  EXPECT_EQ(bbc[0].label, "Only World");
+  EXPECT_EQ(bbc[0].number, 1);
+  EXPECT_EQ(ttl::ttlNewsTocSectionHop(bbc, 0, 1), 0);
+}
+
+TEST(TtlNews, ParsesEmptyOrMissingHeadlineIndexWithoutSources) {
+  std::vector<ttl::TtlNewsIndexEntry> entries;
+  EXPECT_TRUE(ttl::ttlParseNewsIndex("", entries));
+  EXPECT_TRUE(entries.empty());
+  EXPECT_TRUE(ttl::ttlParseNewsIndex("\n\r\n", entries));
+  EXPECT_TRUE(entries.empty());
+  EXPECT_TRUE(ttl::ttlNewsSources(entries).empty());
+  EXPECT_TRUE(ttl::ttlNewsSections(entries, "The Hindu").empty());
+  EXPECT_TRUE(ttl::ttlNewsSections({}, "").empty());
 }
 
 TEST(TtlSyncError, DescribesRejectedTokensAndBookErrors) {
@@ -296,4 +450,125 @@ TEST(TtlPair, ParsesStartAndPoll) {
 TEST(TtlLog, SummaryAndLinesStaySingleLine) {
   EXPECT_EQ(ttl::ttlSyncSummary(2, 3, 1), "Saved 2, skipped 3, failed 1");
   EXPECT_EQ(ttl::ttlFormatLogLine("2026-01-01T00:00:00Z", "saved\nTamil"), "2026-01-01T00:00:00Z saved Tamil");
+}
+
+TEST(TtlNewsRead, MarksLoadsAndPrunesCompletedFilenames) {
+  EXPECT_STREQ(ttl::kNewsReadPath, "/TTL/System/In/news-read.txt");
+  EXPECT_STREQ(ttl::kNewsCursorPath, "/TTL/System/In/news-cursor.txt");
+  EXPECT_EQ(ttl::ttlNewsFilenameFromPath("/TTL/News/news-abc.epub"), "news-abc.epub");
+  EXPECT_EQ(ttl::ttlNewsFilenameFromPath("news-abc.epub"), "news-abc.epub");
+
+  std::vector<std::string> read;
+  EXPECT_TRUE(ttl::ttlParseNewsRead("# comment\nnews-a.epub\n\nnews-b.epub\nnews-a.epub\n", read));
+  EXPECT_EQ(read, (std::vector<std::string>{"news-a.epub", "news-b.epub"}));
+  EXPECT_TRUE(ttl::ttlNewsIsRead(read, "news-a.epub"));
+  EXPECT_FALSE(ttl::ttlNewsIsRead(read, "news-c.epub"));
+  EXPECT_EQ(ttl::ttlFormatNewsRead(read), "news-a.epub\nnews-b.epub\n");
+
+  const auto marked = ttl::ttlMarkNewsRead(read, "news-c.epub");
+  EXPECT_EQ(marked, (std::vector<std::string>{"news-a.epub", "news-b.epub", "news-c.epub"}));
+  EXPECT_EQ(ttl::ttlMarkNewsRead(marked, "news-a.epub"), marked);
+
+  std::vector<ttl::TtlNewsIndexEntry> entries;
+  entries.push_back({"news-a.epub", "The Hindu", "Top", "One"});
+  entries.push_back({"news-c.epub", "The Hindu", "World", "Three"});
+  EXPECT_EQ(ttl::ttlPruneNewsRead(marked, entries), (std::vector<std::string>{"news-a.epub", "news-c.epub"}));
+}
+
+TEST(TtlNewsRead, SelectsTheNextArticleInTheSection) {
+  std::vector<ttl::TtlNewsIndexEntry> articles = {
+      {"news-a.epub", "The Hindu", "Top", "One"},
+      {"news-b.epub", "The Hindu", "Top", "Two"},
+      {"news-c.epub", "The Hindu", "Top", "Three"},
+  };
+  const std::vector<std::string> none;
+  EXPECT_EQ(ttl::ttlNextNewsArticleIndex(articles, 0, none), 1);
+  EXPECT_EQ(ttl::ttlNextNewsArticleIndex(articles, 1, none), 2);
+
+  // Last item: prefer the first unread (A was just marked read).
+  const auto afterC = ttl::ttlMarkNewsRead(none, "news-c.epub");
+  EXPECT_EQ(ttl::ttlNextNewsArticleIndex(articles, 2, afterC), 0);
+
+  const auto aAndC = ttl::ttlMarkNewsRead(afterC, "news-a.epub");
+  EXPECT_EQ(ttl::ttlNextNewsArticleIndex(articles, 2, aAndC), 1);
+
+  const auto all = ttl::ttlMarkNewsRead(aAndC, "news-b.epub");
+  EXPECT_EQ(ttl::ttlNextNewsArticleIndex(articles, 2, all), 2);
+  EXPECT_EQ(ttl::ttlNextNewsArticleIndex({}, 0, none), 0);
+
+  ttl::TtlNewsResume resume;
+  resume.source = "The Hindu";
+  resume.section = "All";
+  resume.articleFilename = "news-b.epub";
+  EXPECT_EQ(ttl::ttlFormatNewsResume(resume), "The Hindu\tAll\tnews-b.epub\n");
+  ttl::TtlNewsResume parsed;
+  EXPECT_TRUE(ttl::ttlParseNewsResume("The Hindu\tAll\tnews-b.epub\n", parsed));
+  EXPECT_EQ(parsed.source, "The Hindu");
+  EXPECT_EQ(parsed.section, "All");
+  EXPECT_EQ(parsed.articleFilename, "news-b.epub");
+}
+
+TEST(TtlNews, ParsesACompactTsvManifest) {
+  const char* tsv =
+      "#ttl-news-v1\n"
+      "abc123\tThe Hindu\tTop\t4321\tA headline with a long wrap title\n"
+      "def456\tBBC News\tWorld\t1111\tSecond story\n"
+      "\n"
+      "ghi789\tArs Technica\t\t2000\tTabs  become spaces already\n";
+  std::vector<ttl::TtlBook> books;
+  std::string error;
+  ASSERT_TRUE(ttl::ttlParseNewsManifest(tsv, books, error)) << error;
+  ASSERT_EQ(books.size(), 3u);
+  EXPECT_EQ(books[0].id, "abc123");
+  EXPECT_EQ(books[0].source, "The Hindu");
+  EXPECT_EQ(books[0].section, "Top");
+  EXPECT_EQ(books[0].fileSize, 4321u);
+  EXPECT_TRUE(books[0].hasFileSize);
+  EXPECT_EQ(books[0].title, "A headline with a long wrap title");
+  EXPECT_EQ(books[0].filename, "news-abc123.epub");
+  EXPECT_TRUE(books[0].downloadUrl.empty());
+  EXPECT_EQ(books[1].source, "BBC News");
+  EXPECT_EQ(books[2].section, "Top");
+  EXPECT_EQ(books[2].filename, "news-ghi789.epub");
+
+  const char* json =
+      "[{\"id\":\"zzz999\",\"title\":\"JSON fallback\",\"source\":\"Al Jazeera\",\"section\":\"World\","
+      "\"filename\":\"news-zzz999.epub\",\"file_size\":9}]";
+  books.clear();
+  ASSERT_TRUE(ttl::ttlParseNewsManifest(json, books, error)) << error;
+  ASSERT_EQ(books.size(), 1u);
+  EXPECT_EQ(books[0].id, "zzz999");
+  EXPECT_EQ(books[0].source, "Al Jazeera");
+}
+
+TEST(TtlNews, CapsAManifestFairlyAcrossSources) {
+  std::vector<ttl::TtlBook> books;
+  const char* sources[] = {"The Hindu", "BBC News", "Ars Technica"};
+  for (int i = 0; i < 12; ++i) {
+    for (const char* source : sources) {
+      ttl::TtlBook book;
+      book.source = source;
+      book.author = source;
+      book.title = std::string(source) + " " + std::to_string(i);
+      book.filename = std::string("news-") + source[0] + std::to_string(i) + ".epub";
+      books.push_back(std::move(book));
+    }
+  }
+  ASSERT_EQ(books.size(), 36u);
+  ttl::ttlCapNewsManifestFairly(books, 12);
+  ASSERT_EQ(books.size(), 12u);
+  int hindu = 0, bbc = 0, ars = 0;
+  for (const auto& book : books) {
+    if (book.source == "The Hindu")
+      ++hindu;
+    else if (book.source == "BBC News")
+      ++bbc;
+    else if (book.source == "Ars Technica")
+      ++ars;
+  }
+  EXPECT_EQ(hindu, 4);
+  EXPECT_EQ(bbc, 4);
+  EXPECT_EQ(ars, 4);
+  ttl::ttlCapNewsManifestFairly(books, 12);
+  EXPECT_EQ(books.size(), 12u);
 }
