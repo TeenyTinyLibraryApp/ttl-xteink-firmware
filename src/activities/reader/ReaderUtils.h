@@ -85,8 +85,10 @@ inline PageTurnResult detectPageTurn(const MappedInputManager& input) {
   };
   const bool prev = tiltPrev || (pageButtonTriggered(MappedInputManager::Button::PageBack) ||
                                  pageButtonTriggered(frontButtons.previous));
+  // Power set to Confirm (the Xteink X4 default) still turns the page on the reading surface.
   const bool powerTurn =
-      SETTINGS.shortPwrBtn == CrossPointSettings::SHORT_PWRBTN::PAGE_TURN && input.wasPowerSingleClick();
+      (SETTINGS.shortPwrBtn == CrossPointSettings::SHORT_PWRBTN::PAGE_TURN && input.wasPowerSingleClick()) ||
+      input.wasPowerNavigationClick();
   const bool next = input.homeButtonAction() == HomeButtonAction::NextPage || tiltNext ||
                     pageButtonTriggered(MappedInputManager::Button::PageForward) || powerTurn ||
                     pageButtonTriggered(frontButtons.next);

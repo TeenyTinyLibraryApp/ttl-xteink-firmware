@@ -43,7 +43,9 @@ class LibraryListActivity final : public UiTabListActivity {
   void activateIndex(int index) override;
   void onRowLongPress(int index) override;
 #if FREEINK_CAP_TOUCH
-  bool canSwipeDelete(int index) const override { return !groupsCollapsed && index >= 0 && index < listCount(); }
+  bool canSwipeDelete(int index) const override {
+    return !groupsCollapsed && !foldersMode() && index >= 0 && index < listCount();
+  }
   void swipeDelete(int index) override;
 #endif
   int tabCount() const override;
@@ -102,6 +104,21 @@ class LibraryListActivity final : public UiTabListActivity {
   static void searchActionTrampoline(const freeink::ui::ActionEvent& event, void* user);
   static void rebuildActionTrampoline(const freeink::ui::ActionEvent& event, void* user);
   static void backActionTrampoline(const freeink::ui::ActionEvent& event, void* user);
+
+  // --- Folders tab (TTL book folders: /TTL/Books/<Folder>/) -----------------
+  // Active when the Folders tab is selected and no search is running. The root
+  // lists one row per folder, then the unfiled books; Confirm on a folder
+  // opens it (books only) and Back returns to the folder list. Built from the
+  // index (readPath per book), so no extra SD walk.
+  bool foldersMode() const;
+  void buildFolderModel();
+  void enterFolder(int folder);
+  void leaveFolder();
+  int folderRowCount() const;
+  bool folderRowIsFolder(int entry) const;
+  uint16_t folderRowOrdinal(int entry) const;
+  bool folderRowText(int entry, std::string& title, std::string& author, std::string* fileName);
+  void activateFolderRow(int entry);
 
   // Data
   void applyFilter();
@@ -189,6 +206,18 @@ class LibraryListActivity final : public UiTabListActivity {
   uint16_t overlapRows[RecentBooksStore::MAX_RECENT_BOOKS] = {};
   uint8_t pinnedTotal = 0;
   uint8_t overlapCount = 0;
+
+  // Folders tab model (sorted by name / by title). folderBooks holds the
+  // open folder's book ordinals, or the unfiled ordinals at the root.
+  std::vector<std::string> folderNames;
+  std::vector<uint16_t> folderCounts;
+  std::vector<uint16_t> folderBooks;
+  // Every TTL book (title order) and its folder index (-1 = unfiled).
+  std::vector<uint16_t> folderAllBooks;
+  std::vector<int16_t> folderAllIndex;
+  int openFolder = -1;
+  int openFolderRow = 0;
+  bool folderModelBuilt = false;
 
   bool lockNextConfirmRelease = false;
   bool lockNextBackRelease = false;

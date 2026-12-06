@@ -14,13 +14,17 @@ power_actions = "enum SHORT_PWRBTN {" + settings_header.split(
 methods = []
 for signature, following in (
     ("void MappedInputManager::update(", "bool MappedInputManager::isNavDirectionSwapped("),
+    ("bool MappedInputManager::wasHomeGesture(", "bool MappedInputManager::wasLightPanelGesture("),
     ("bool MappedInputManager::injectRemoteClick(", "bool MappedInputManager::wasLongPressed("),
     ("bool MappedInputManager::isPressed(", "MappedInputManager::Labels MappedInputManager::mapLabels("),
 ):
     methods.append(signature + source.split(signature, 1)[1].split(following, 1)[0])
-methods.append("#if FREEINK_CAP_TOUCH\n" + "bool MappedInputManager::wasPowerConfirmClick() const" + source.split(
-    "bool MappedInputManager::wasPowerConfirmClick() const", 1
-)[1].split("#endif", 1)[0] + "#endif\n")
+methods.append(
+    "bool MappedInputManager::wasRawPowerConfirmClick() const"
+    + source.split("bool MappedInputManager::wasRawPowerConfirmClick() const", 1)[1].split(
+        "bool MappedInputManager::injectRemoteClick(", 1
+    )[0]
+)
 
 stub = r"""
 #pragma once
@@ -83,6 +87,7 @@ struct HalHaptics {
 bool MappedInputManager::mapButton(Button b, bool (HalGPIO::*fn)(uint8_t) const) const {
   return (gpio.*fn)(static_cast<uint8_t>(b));
 }
+bool MappedInputManager::wasBottomEdgeUpSwipe() const { return false; }
 bool MappedInputManager::wasBackGesture() const { return false; }
 MappedInputManager::SwipeDir MappedInputManager::wasSwipe(int*, int*) const { return SwipeDir::None; }
 """ + "\n".join(methods) + r"""
@@ -91,6 +96,13 @@ int main() {
   GfxRenderer renderer;
   MappedInputManager input(gpio, renderer);
   using Button = MappedInputManager::Button;
+#ifdef CROSSPOINT_SERIAL_TEST_HOOKS
+  input.update();
+  assert(input.injectRemoteClick(RemoteButton::Home));
+  assert(input.wasHomeGesture() && !input.wasReleased(Button::Back));
+  input.update();
+  assert(!input.wasHomeGesture());
+#endif
   struct Mapping { RemoteButton remote; Button button; Button other; };
   for (const auto mapping : {
       Mapping{RemoteButton::Confirm, Button::Confirm, Button::Back},
@@ -205,7 +217,6 @@ int main() {
   assert(input.wasReleased(Button::Confirm) && !input.wasShortPowerReleased());
   BoardConfig::ACTIVE.inputStyle = BoardConfig::InputStyle::DigitalButtons;
 
-#if FREEINK_CAP_TOUCH
   SETTINGS.shortPwrBtn = SETTINGS.PWR_CONFIRM;
   gpio.button = HalGPIO::BTN_POWER;
   for (bool suppress : {false, true}) {
@@ -216,8 +227,30 @@ int main() {
     input.update();
     assert(input.wasPressed(Button::Confirm) == !suppress);
     assert(input.wasReleased(Button::Confirm) == !suppress);
+    assert(!input.wasPowerNavigationClick());
   }
-#endif
+  // Menus and lists keep Power as Confirm; the bare reading surface turns it
+  // into page navigation instead of the Confirm that would open the reader menu.
+  input.beginPowerInput(false, false);
+  gpio.held = true; gpio.released = false; gpio.powerHeldMs = 0;
+  input.update();
+  gpio.held = false; gpio.released = true; gpio.powerHeldMs = 100;
+  input.update();
+  assert(input.wasReleased(Button::Confirm) && !input.wasPowerNavigationClick());
+  input.setPowerNavigation(true);
+  assert(!input.wasPressed(Button::Confirm) && !input.wasReleased(Button::Confirm));
+  assert(input.wasPowerNavigationClick());
+  // Other short-press choices are never rewritten into navigation.
+  SETTINGS.shortPwrBtn = SETTINGS.IGNORE;
+  assert(!input.wasPowerNavigationClick());
+  SETTINGS.shortPwrBtn = SETTINGS.PWR_CONFIRM;
+  // A real Confirm button still confirms while reading (menus opened with it).
+  gpio.button = HalGPIO::BTN_CONFIRM;
+  assert(input.wasReleased(Button::Confirm));
+  gpio.button = HalGPIO::BTN_POWER;
+  input.setPowerNavigation(false);
+  assert(input.wasReleased(Button::Confirm) && !input.wasPowerNavigationClick());
+  gpio.released = false;
   SETTINGS.doublePwrBtn = doubleAction;
 }
 """
@@ -308,6 +341,11 @@ void checkPowerClicks() {
   assert(input.homeButtonAction() == HomeButtonAction::Ignore);
   frame(2521, false, false, false, 20);
   assert(input.homeButtonAction() == HomeButtonAction::Confirm);
+  // Classified single click: Confirm in menus, page navigation on the reading surface.
+  assert(input.wasReleased(MappedInputManager::Button::Confirm) && !input.wasPowerNavigationClick());
+  input.setPowerNavigation(true);
+  assert(!input.wasReleased(MappedInputManager::Button::Confirm) && input.wasPowerNavigationClick());
+  input.setPowerNavigation(false);
   frame(2522, false, false, false, 20);
   assert(input.homeButtonAction() == HomeButtonAction::Ignore);
   frame(3000, true, true, false, 0);
@@ -448,10 +486,11 @@ with tempfile.TemporaryDirectory() as directory:
     cpp = directory / "remote_input.cpp"
     executable = directory / "remote_input"
     cpp.write_text("#include <initializer_list>\n" + harness)
-    for touch in (0, 1):
-        subprocess.run([
-            "c++", "-std=c++20", f"-DFREEINK_CAP_TOUCH={touch}", "-I", str(directory),
-            "-I", str(ROOT / "src"), str(cpp), "-o", str(executable),
-        ], check=True)
-        subprocess.run([str(executable)], check=True)
+    for hook_flags in ([], ["-DCROSSPOINT_SERIAL_TEST_HOOKS"]):
+        for touch in (0, 1):
+            subprocess.run([
+                "c++", "-std=c++20", *hook_flags, f"-DFREEINK_CAP_TOUCH={touch}", "-I", str(directory),
+                "-I", str(ROOT / "src"), str(cpp), "-o", str(executable),
+            ], check=True)
+            subprocess.run([str(executable)], check=True)
 print("Remote button input regression checks passed")

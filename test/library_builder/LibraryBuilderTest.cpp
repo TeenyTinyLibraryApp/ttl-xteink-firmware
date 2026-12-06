@@ -70,6 +70,16 @@ TEST(LibraryBookFileTest, RejectsOtherFilesAndHiddenNames) {
   EXPECT_FALSE(isLibraryBookFile("._book.epub"));
 }
 
+TEST(LibraryBookFileTest, SkipsTtlNewsAndSystemButKeepsTtlBooks) {
+  EXPECT_FALSE(isLibraryBookFile("/TTL/News/news-abc.epub"));
+  EXPECT_FALSE(isLibraryBookFile("/ttl/news/news-abc.epub"));
+  EXPECT_FALSE(isLibraryBookFile("/TTL/System/In/notes.txt"));
+  EXPECT_TRUE(isLibraryBookFile("/TTL/Books/book.epub"));
+  EXPECT_TRUE(isLibraryBookFile("/TTL/Books/Tamil novels/book.epub"));
+  EXPECT_TRUE(isLibraryBookFile("/TTL/book.epub"));
+  EXPECT_TRUE(isLibraryBookFile("/Newsletters/book.epub"));
+}
+
 TEST(LibraryBookFileTest, RejectsFirmwareWrittenTextFiles) {
   EXPECT_FALSE(isLibraryBookFile("/crash_report.txt"));
   EXPECT_FALSE(isLibraryBookFile("/My Clippings.txt"));

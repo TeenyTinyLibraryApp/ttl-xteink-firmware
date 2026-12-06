@@ -301,8 +301,23 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   uint8_t characterSpacing = CHARACTER_SPACING_OFFSET;
   int8_t getCharacterSpacing() const { return static_cast<int8_t>(characterSpacing - CHARACTER_SPACING_OFFSET); }
   uint8_t textAntiAliasing = 1;
+  // TTL News: days an article stays on the device before the retention sweep
+  // deletes it. Older settings files lack the key and load as the default.
+  static constexpr uint8_t TTL_NEWS_KEEP_DAYS_MIN = 1;
+  static constexpr uint8_t TTL_NEWS_KEEP_DAYS_MAX = 7;
+  static constexpr uint8_t TTL_NEWS_KEEP_DAYS_DEFAULT = 2;
+  uint8_t ttlNewsKeepDays = TTL_NEWS_KEEP_DAYS_DEFAULT;
   // Short power button click behaviour
-  uint8_t shortPwrBtn = IGNORE;
+  // Raja's device is the ESP32-C3 Xteink X4 (Board::XteinkX4). isX4Classic() is
+  // only the ESP32-S3 "X4 Classic" (X4C), so v0.4.4/v0.4.5 never defaulted or
+  // migrated short-press Power to Confirm on the real X4.
+  static bool ttlShortPowerConfirmsByDefault() {
+    return BoardConfig::isX4Classic() || BoardConfig::ACTIVE.board == BoardConfig::Board::XteinkX4;
+  }
+  static uint8_t defaultShortPwrBtn() {
+    return ttlShortPowerConfirmsByDefault() ? static_cast<uint8_t>(PWR_CONFIRM) : static_cast<uint8_t>(IGNORE);
+  }
+  uint8_t shortPwrBtn = defaultShortPwrBtn();
   // Power double click (see hasPowerDoubleClick()); Ignore disables the
   // single-click delay.
   uint8_t doublePwrBtn = defaultDoublePwrBtn();
@@ -367,8 +382,6 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
     return board == BoardConfig::Board::XteinkX4 || board == BoardConfig::Board::XteinkX3 ||
            board == BoardConfig::Board::XteinkX3Uc8279;
   }
-  // Power button return from footnotes (1 = enabled, 0 = disabled)
-  uint8_t pwrBtnFootnoteBack = 1;
   // Use book's embedded CSS styles for EPUB rendering (1 = enabled, 0 = disabled)
   uint8_t embeddedStyle = 1;
   // Book-embedded @font-face fonts (PublisherFonts); PSRAM boards only.
@@ -378,6 +391,12 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   uint8_t readerMenuStyle = READER_MENU_LIST;
   // SD card font family name (empty = use built-in fontFamily)
   char sdFontFamilyName[32] = "";
+  // Session-only reader family (never saved): set while a Tamil book/article or the News
+  // screen needs a script font the saved family lacks. Empty = use sdFontFamilyName.
+  char sessionFontFamilyName[32] = "";
+  const char* readerFontFamilyName() const {
+    return sessionFontFamilyName[0] != '\0' ? sessionFontFamilyName : sdFontFamilyName;
+  }
   // SD card font family to use for the whole UI (menus, home);
   // empty = the built-in UI font. Bound to the UI font slots at boot and on
   // change. Independent of the reader font above.

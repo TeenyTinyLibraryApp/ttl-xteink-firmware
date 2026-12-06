@@ -13,12 +13,23 @@
 #include "GfxRenderer.h"
 #include "MappedInputManager.h"
 #include "settings/SettingsSection.h"
+#include "ttl/TtlSyncCore.h"
 #include "util/ScreenshotInfo.h"
 
 class Activity;    // forward declaration
 class RenderLock;  // forward declaration
 
-enum class HomeMenuItem { NONE, FILE_BROWSER, LIBRARY, PLUGINS, OPDS_BROWSER, FILE_TRANSFER, TTL_SYNC, SETTINGS_MENU };
+enum class HomeMenuItem {
+  NONE,
+  FILE_BROWSER,
+  LIBRARY,
+  PLUGINS,
+  OPDS_BROWSER,
+  FILE_TRANSFER,
+  NEWS,
+  TTL_SYNC,
+  SETTINGS_MENU
+};
 
 /**
  * ActivityManager
@@ -94,6 +105,8 @@ class ActivityManager {
   void goToBrowser();
   void goToPlugins();
   void goToTtlSync();
+  void goToNews(std::string sourceName = {});
+  void goToNews(ttl::TtlNewsResume resume);
   void goToReader(std::string path, bool allowFastInitialRefresh = false);
   void goToSleep(bool fromTimeout = false);
   void goToBoot();

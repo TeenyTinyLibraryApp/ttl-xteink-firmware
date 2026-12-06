@@ -94,6 +94,13 @@ class LyraTheme : public BaseTheme {
   void drawButtonMenu(GfxRenderer& renderer, Rect rect, int buttonCount, int selectedIndex,
                       const std::function<std::string(int index)>& buttonLabel,
                       const std::function<UIIcon(int index)>& rowIcon) const override;
+  Rect buttonMenuRowRect(const GfxRenderer& renderer, Rect rect, int index, int selectedIndex,
+                         int buttonCount) const override;
+  void drawSplitMenuRow(GfxRenderer& renderer, Rect rect, int index, int selectedIndex, int buttonCount,
+                        const char* leftLabel, const char* rightLabel, bool leftActive, UIIcon leftIcon,
+                        UIIcon rightIcon) const override;
+  void drawHomeStyleSelection(GfxRenderer& renderer, Rect rect) const override;
+  bool homeStyleSelectionInvertsText() const override;
   void drawRecentBookCover(GfxRenderer& renderer, Rect rect, const std::vector<RecentBook>& recentBooks,
                            const int selectorIndex, bool& coverRendered, bool& coverBufferStored, bool& bufferRestored,
                            std::function<bool()> storeCoverBuffer, int progress) const override;

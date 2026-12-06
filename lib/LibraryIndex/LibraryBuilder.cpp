@@ -223,6 +223,13 @@ bool isLibrarySkipped(const std::string_view path, bool isNormalizedPath = false
   for (const auto root : ROOTS) {
     if (equalsLowerAscii(name, root)) return true;
   }
+  // TTL: newspaper articles and sync state live under /TTL/News and
+  // /TTL/System. They stay in the file browser but are never Library books.
+  if (equalsLowerAscii(name, "ttl") && name.size() < relativePath.size()) {
+    std::string_view rest = relativePath.substr(name.size() + 1);
+    const std::string_view child = rest.substr(0, rest.find('/'));
+    if (equalsLowerAscii(child, "news") || equalsLowerAscii(child, "system")) return true;
+  }
   return false;
 }
 

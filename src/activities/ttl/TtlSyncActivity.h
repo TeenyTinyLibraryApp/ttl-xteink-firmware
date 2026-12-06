@@ -25,12 +25,12 @@ class TtlSyncActivity final : public UiListActivity {
 
  private:
   enum class Screen { Menu, Busy, Result, Offer, Pair, PairExpired, Items };
-  enum class BusyJob { Sync, Check, Install, Pair };
-  enum class NetJob { Sync, News, Update, Pair };
-  enum class Row { Pair, Sync, News, Server, SignOut, Update };
-  static constexpr int kLoggedInRows = 5;
+  enum class BusyJob { Sync, Check, Install, Pair, Upload };
+  enum class NetJob { Sync, News, Update, Pair, Upload };
+  enum class Row { Pair, Sync, News, KeepNews, Upload, Server, SignOut, Update };
+  static constexpr int kLoggedInRows = 7;
   static constexpr int kLoggedOutRows = 5;
-  static constexpr int kMaxRows = kLoggedOutRows;
+  static constexpr int kMaxRows = kLoggedInRows;
 
   int listCount() const override;
   void buildScreen(UiScreen& screen) override;
@@ -44,6 +44,8 @@ class TtlSyncActivity final : public UiListActivity {
   void editServer();
   void startSync();
   void startNews();
+  void startUploadSystemFiles();
+  void runUploadSystemFiles();
   void runSync(bool news);
   void showItems(const char* heading, std::vector<TtlSyncItem> items);
   void openItem(int index);

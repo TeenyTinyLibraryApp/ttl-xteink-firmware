@@ -15,6 +15,9 @@ struct TtlSyncStatus {
   int index = 0;
   int total = 0;
   std::string title;
+  std::string source;  // news: the article's source ("BBC Tamil"); empty for books
+  std::string lang;    // news: article language from the portal ("ta"); may be empty
+  std::string logoId;  // news: source id for /TTL/System/News/Logos/<id>.bmp; empty = no logo
 };
 
 // One book or article on the card that the result screen can open.
@@ -40,6 +43,8 @@ struct TtlSyncCallbacks {
   void (*onStatus)(const TtlSyncStatus& status, void* ctx) = nullptr;
   void (*onProgress)(size_t bytes, size_t total, void* ctx) = nullptr;
   void (*pump)(void* ctx) = nullptr;
+  // News: free what the screen can rebuild (SD font caches) before giving up on low heap.
+  void (*releaseMemory)(void* ctx) = nullptr;
   void* ctx = nullptr;
   bool* cancel = nullptr;
 };
@@ -52,7 +57,7 @@ struct TtlSyncCallbacks {
 TtlSyncRunResult ttlRunSync(const TtlSyncCallbacks& callbacks);
 
 // Live news with the same loop:
-//   GET /api/device/news?format=manifest
-//   GET /api/device/news/:id
-// Saves into /TTL/News and deletes news-*.epub files the server no longer lists.
+//   GET /api/device/news?format=tsv  (streamed to /TTL/System/In/news-manifest.tsv)
+//   GET /api/device/news/:id         (one article at a time, after TLS is closed)
+// Saves into /TTL/News, always rewrites news-index.tsv, and deletes stale news-*.epub files.
 TtlSyncRunResult ttlRunNewsSync(const TtlSyncCallbacks& callbacks);

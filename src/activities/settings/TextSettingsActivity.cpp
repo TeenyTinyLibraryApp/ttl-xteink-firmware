@@ -331,6 +331,7 @@ void TextSettingsActivity::render(RenderLock&& lock) {
 // arrays out from under prewarmStyle() (crash: null s.miniGlyphs mid-read/sort).
 void TextSettingsActivity::applyFamily(int listIndex) {
   RenderLock lock;
+  SETTINGS.sessionFontFamilyName[0] = '\0';  // an explicit choice ends any script-font session
   const auto& font = fonts_[listIndex];
   if (font.isBuiltin) {
     SETTINGS.fontFamily = font.settingIndex;

@@ -17,15 +17,11 @@ class HomeActivity final : public Activity {
   bool recentsLoading = false;
   bool recentsLoaded = false;
   bool firstRenderDone = false;
-  bool hasOpdsServers = false;
   bool hasPlugins = false;
   // The home "library" slot (index 2) shows Plugins while the plugin system is
   // enabled, otherwise OPDS when a server is configured. NONE hides the slot.
   // NetworkModeSelectionActivity lists OPDS in exactly the other cases.
-  HomeMenuItem slotItem() const {
-    if (hasPlugins) return HomeMenuItem::PLUGINS;
-    return hasOpdsServers ? HomeMenuItem::OPDS_BROWSER : HomeMenuItem::NONE;
-  }
+  HomeMenuItem slotItem() const { return hasPlugins ? HomeMenuItem::PLUGINS : HomeMenuItem::NONE; }
   bool hasContinueReading = false;
   int continueReadingProgress = -1;
   bool coverRendered = false;      // Track if cover has been rendered once
@@ -58,6 +54,8 @@ class HomeActivity final : public Activity {
     // File Transfer also opens the OPDS browser, so it returns there without its slot.
     if (item == HomeMenuItem::FILE_TRANSFER || item == HomeMenuItem::OPDS_BROWSER) return i;
     ++i;
+    if (item == HomeMenuItem::NEWS) return i;
+    ++i;
     if (item == HomeMenuItem::TTL_SYNC) return i;
     ++i;
     if (item == HomeMenuItem::SETTINGS_MENU) return i;
@@ -71,6 +69,7 @@ class HomeActivity final : public Activity {
     if (idx == i++) return HomeMenuItem::LIBRARY;
     if (slot != HomeMenuItem::NONE && idx == i++) return slot;
     if (idx == i++) return HomeMenuItem::FILE_TRANSFER;
+    if (idx == i++) return HomeMenuItem::NEWS;
     if (idx == i++) return HomeMenuItem::TTL_SYNC;
     if (idx == i) return HomeMenuItem::SETTINGS_MENU;
     return HomeMenuItem::NONE;
@@ -80,6 +79,11 @@ class HomeActivity final : public Activity {
   void onLibraryOpen();
   void onSettingsOpen();
   void onTtlSyncOpen();
+  void onNewsOpen();
+  void onDeliverNewspaper();
+  bool isNewsMenuSelected() const;
+  int newsRenderedRowIndex(int renderedMenuCount) const;
+  bool newsDeliverNow_ = false;
   void onFileTransferOpen();
   void onOpdsBrowserOpen();
   void onPluginsOpen();

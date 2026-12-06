@@ -12,9 +12,11 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstring>
 #include <utility>
 #include <variant>
 
+#include "CrossPointSettings.h"
 #include "CrossPointState.h"
 #include "MappedInputManager.h"
 #include "SilentRestart.h"
@@ -25,6 +27,7 @@
 #include "network/HttpDownloader.h"
 #include "ttl/TtlSyncCore.h"
 #include "ttl/TtlSyncStore.h"
+#include "ttl/TtlSystemFiles.h"
 #include "util/TaskWatchdog.h"
 
 namespace fui = freeink::ui;
@@ -50,7 +53,8 @@ int TtlSyncActivity::listCount() const {
 
 TtlSyncActivity::Row TtlSyncActivity::rowAt(const int index) const {
   static constexpr Row kLoggedOut[] = {Row::Pair, Row::Sync, Row::Server, Row::SignOut, Row::Update};
-  static constexpr Row kLoggedIn[] = {Row::Sync, Row::News, Row::Server, Row::SignOut, Row::Update};
+  static constexpr Row kLoggedIn[] = {Row::Sync,   Row::News,    Row::KeepNews, Row::Upload,
+                                      Row::Server, Row::SignOut, Row::Update};
   if (TTL_STORE.hasToken()) {
     if (index < 0 || index >= kLoggedInRows) return Row::Sync;
     return kLoggedIn[index];
@@ -66,7 +70,11 @@ const char* TtlSyncActivity::rowLabel(const Row row) {
     case Row::Sync:
       return "Sync";
     case Row::News:
-      return "News";
+      return "Deliver Newspaper Now";
+    case Row::KeepNews:
+      return "Keep news on device";
+    case Row::Upload:
+      return "Upload system files";
     case Row::Server:
       return "Server";
     case Row::SignOut:
@@ -85,8 +93,13 @@ std::string TtlSyncActivity::rowValue(const Row row) const {
       return "Signed in";
     case Row::Server:
       return TTL_STORE.serverUrl();
+    case Row::KeepNews: {
+      const unsigned days = ttl::ttlClampNewsKeepDays(SETTINGS.ttlNewsKeepDays);
+      return std::to_string(days) + (days == 1 ? " day" : " days");
+    }
     case Row::News:
-      return "Refresh";
+    case Row::Upload:
+      return "";
     case Row::Pair:
     case Row::SignOut:
     case Row::Update:
@@ -325,6 +338,17 @@ void TtlSyncActivity::activateIndex(const int index) {
     case Row::News:
       startNews();
       return;
+    case Row::KeepNews: {
+      // Confirm steps 1..7 days and wraps; the sweep runs when News opens and after each delivery.
+      const int days = ttl::ttlClampNewsKeepDays(SETTINGS.ttlNewsKeepDays);
+      SETTINGS.ttlNewsKeepDays = static_cast<uint8_t>(days >= ttl::kNewsKeepDaysMax ? ttl::kNewsKeepDaysMin : days + 1);
+      SETTINGS.saveToFile();
+      requestUpdate();
+      return;
+    }
+    case Row::Upload:
+      startUploadSystemFiles();
+      return;
     case Row::Server:
       editServer();
       return;
@@ -374,6 +398,9 @@ void TtlSyncActivity::runNetJob(const NetJob job) {
       return;
     case NetJob::Pair:
       beginPair();
+      return;
+    case NetJob::Upload:
+      runUploadSystemFiles();
       return;
   }
 }
@@ -588,11 +615,65 @@ void TtlSyncActivity::startSync() {
 }
 
 void TtlSyncActivity::startNews() {
+  ttl::TtlNewsResume resume;
+  resume.startRefresh = true;
+  activityManager.goToNews(std::move(resume));
+}
+
+void TtlSyncActivity::startUploadSystemFiles() {
   if (!TTL_STORE.hasToken()) {
     showResult(false, false, "Pair with code");
     return;
   }
-  connectThen(NetJob::News);
+  if (ttl::ttlPendingSystemUploads().empty()) {
+    showResult(true, false, "Nothing new to upload");
+    return;
+  }
+  connectThen(NetJob::Upload);
+}
+
+void TtlSyncActivity::runUploadSystemFiles() {
+  {
+    RenderLock lock(*this);
+    screen_ = Screen::Busy;
+    busyJob_ = BusyJob::Upload;
+    statusTitle_ = "Uploading";
+  }
+  requestUpdateAndWait();
+
+  const auto pending = ttl::ttlPendingSystemUploads();
+  if (pending.empty()) {
+    showResult(true, false, "Nothing new to upload");
+    return;
+  }
+
+  int uploaded = 0;
+  for (const auto& file : pending) {
+    std::string body;
+    if (!Storage.readFileToString("TTL", file.path, 32 * 1024, body)) {
+      showResult(false, false, "Could not read file");
+      return;
+    }
+    std::string response;
+    int status = 0;
+    const std::string url = ttl::ttlSystemFilesUrl(TTL_STORE.serverUrl(), file.filename);
+    const std::vector<HttpDownloader::Header> headers = {
+        {"Authorization", "Bearer " + TTL_STORE.token()},
+        {"X-Firmware-Version", ttl::kVersionNumber},
+    };
+    const bool ok = HttpDownloader::postBody(url, body, "text/plain; charset=utf-8", headers, response, &status);
+    if (!ok) {
+      showResult(false, false, status > 0 ? "Upload failed" : "Network error");
+      return;
+    }
+    if (std::strcmp(file.filename, "crash_report.txt") == 0) Storage.remove(file.path);
+    ttl::ttlMarkSystemFileUploaded(file.filename);
+    ++uploaded;
+  }
+
+  char message[48];
+  std::snprintf(message, sizeof(message), "Uploaded %d file%s", uploaded, uploaded == 1 ? "" : "s");
+  showResult(true, false, message);
 }
 
 void TtlSyncActivity::startUpdateCheck() { connectThen(NetJob::Update); }
@@ -661,7 +742,7 @@ void TtlSyncActivity::runSync(const bool news) {
   }
   if (!result.cancelled && !result.items.empty()) {
     // News lists every current article; a book sync lists only the books it just saved.
-    showItems(news ? "News" : "New books", std::move(result.items));
+    showItems(news ? "Newspaper" : "New books", std::move(result.items));
     return;
   }
   showResult(result.ok, result.cancelled, result.message);
@@ -811,9 +892,12 @@ void TtlSyncActivity::render(RenderLock&& lock) {
       case BusyJob::Pair:
         heading = "Pairing";
         break;
+      case BusyJob::Upload:
+        heading = "Uploading";
+        break;
     }
     renderer.drawCenteredText(UI_10_FONT_ID, centerY - lineHeight * 2, heading, true, EpdFontFamily::BOLD);
-    if (busyJob_ == BusyJob::Sync) {
+    if (busyJob_ == BusyJob::Sync || busyJob_ == BusyJob::Upload) {
       if (!statusTitle_.empty()) {
         renderer.drawCenteredText(UI_10_FONT_ID, centerY, statusTitle_.c_str());
       } else if (bookTotal_ > 0) {
@@ -822,7 +906,7 @@ void TtlSyncActivity::render(RenderLock&& lock) {
         renderer.drawCenteredText(UI_10_FONT_ID, centerY, buf);
       }
     }
-    if (busyJob_ != BusyJob::Check) {
+    if (busyJob_ != BusyJob::Check && busyJob_ != BusyJob::Upload) {
       int percent = 0;
       if (busyJob_ == BusyJob::Install) {
         percent = progressPercent_.load();
