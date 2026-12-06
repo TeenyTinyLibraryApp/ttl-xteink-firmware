@@ -21,14 +21,14 @@
 #include "CrossPointState.h"
 #include "HapticFeedback.h"
 #include "MappedInputManager.h"
-#include "OpdsServerStore.h"
 #include "RecentBooksStore.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
+#include "ttl/TtlSyncCore.h"
 #include "util/BookProgress.h"
 
 int HomeActivity::getMenuItemCount() const {
-  int count = 5;  // Browse, Library, File transfer, TTL Sync, Settings
+  int count = 6;  // Browse, Library, File transfer, News, TTL Sync, Settings
   if (!recentBooks.empty()) {
     count += recentBooks.size();
   }
@@ -233,7 +233,6 @@ void HomeActivity::loadRecentCovers(int coverHeight) {
 void HomeActivity::onEnter() {
   Activity::onEnter();
 
-  hasOpdsServers = OPDS_STORE.hasServers();
   // Plugin System is the global opt-in. Once enabled, expose the Plugins entry
   // even when no SD plugins are installed yet so Plugin Hub can be installed
   // from inside the Plugins screen (or users can sideload plugins manually).
@@ -340,6 +339,12 @@ void HomeActivity::loop() {
       case HomeMenuItem::FILE_TRANSFER:
         onFileTransferOpen();
         break;
+      case HomeMenuItem::NEWS:
+        if (newsDeliverNow_)
+          onDeliverNewspaper();
+        else
+          onNewsOpen();
+        break;
       case HomeMenuItem::TTL_SYNC:
         onTtlSyncOpen();
         break;
@@ -354,15 +359,38 @@ void HomeActivity::loop() {
   // Cover grid home splits navigation by button group (see below); the flat
   // next/previous cycle is for the classic list home only.
   if (!coverGridUi) {
-    buttonNavigator.onNext([this, menuCount] {
-      selectorIndex = ButtonNavigator::nextIndex(selectorIndex, menuCount);
-      requestUpdate();
-    });
+    if (isNewsMenuSelected()) {
+      buttonNavigator.onPressAndContinuous({MappedInputManager::Button::Down}, [this, menuCount] {
+        selectorIndex = ButtonNavigator::nextIndex(selectorIndex, menuCount);
+        requestUpdate();
+      });
+      buttonNavigator.onPressAndContinuous({MappedInputManager::Button::Up}, [this, menuCount] {
+        selectorIndex = ButtonNavigator::previousIndex(selectorIndex, menuCount);
+        requestUpdate();
+      });
+      buttonNavigator.onPress({MappedInputManager::Button::Left}, [this] {
+        if (newsDeliverNow_) {
+          newsDeliverNow_ = false;
+          requestUpdate();
+        }
+      });
+      buttonNavigator.onPress({MappedInputManager::Button::Right}, [this] {
+        if (!newsDeliverNow_) {
+          newsDeliverNow_ = true;
+          requestUpdate();
+        }
+      });
+    } else {
+      buttonNavigator.onNext([this, menuCount] {
+        selectorIndex = ButtonNavigator::nextIndex(selectorIndex, menuCount);
+        requestUpdate();
+      });
 
-    buttonNavigator.onPrevious([this, menuCount] {
-      selectorIndex = ButtonNavigator::previousIndex(selectorIndex, menuCount);
-      requestUpdate();
-    });
+      buttonNavigator.onPrevious([this, menuCount] {
+        selectorIndex = ButtonNavigator::previousIndex(selectorIndex, menuCount);
+        requestUpdate();
+      });
+    }
   }
 
   const auto swipe = mappedInput.wasSwipe();
@@ -556,9 +584,9 @@ void HomeActivity::render(RenderLock&&) {
                           std::bind(&HomeActivity::storeCoverBuffer, this), continueReadingProgress);
 
   // Build menu items dynamically
-  std::vector<const char*> menuItems = {tr(STR_BROWSE_FILES), tr(STR_LIBRARY), tr(STR_FILE_TRANSFER), "TTL Sync",
-                                        tr(STR_SETTINGS_TITLE)};
-  std::vector<UIIcon> menuIcons = {Folder, Library, Transfer, Wifi, Settings};
+  std::vector<const char*> menuItems = {tr(STR_BROWSE_FILES), tr(STR_LIBRARY),       tr(STR_FILE_TRANSFER), "News",
+                                        "TTL Sync",           tr(STR_SETTINGS_TITLE)};
+  std::vector<UIIcon> menuIcons = {Folder, Library, Transfer, Book, Wifi, Settings};
 
   if (slotItem() != HomeMenuItem::NONE) {
     menuItems.insert(menuItems.begin() + 2, hasPlugins ? tr(STR_PLUGINS) : tr(STR_OPDS_BROWSER));
@@ -571,15 +599,21 @@ void HomeActivity::render(RenderLock&&) {
     menuIcons.insert(menuIcons.begin(), Book);
   }
 
+  const Rect menuRect{content.x, metrics.homeTopPadding + metrics.homeCoverTileHeight + metrics.homeMenuTopOffset,
+                      content.width,
+                      pageHeight - (metrics.headerHeight + metrics.homeTopPadding + metrics.verticalSpacing +
+                                    metrics.homeMenuTopOffset + metrics.buttonHintsHeight)};
+  const int renderedSelected =
+      metrics.homeContinueReadingInMenu ? selectorIndex : selectorIndex - static_cast<int>(recentBooks.size());
   GUI.drawButtonMenu(
-      renderer,
-      Rect{content.x, metrics.homeTopPadding + metrics.homeCoverTileHeight + metrics.homeMenuTopOffset, content.width,
-           pageHeight - (metrics.headerHeight + metrics.homeTopPadding + metrics.verticalSpacing +
-                         metrics.homeMenuTopOffset + metrics.buttonHintsHeight)},
-      static_cast<int>(menuItems.size()),
-      metrics.homeContinueReadingInMenu ? selectorIndex : selectorIndex - recentBooks.size(),
+      renderer, menuRect, static_cast<int>(menuItems.size()), renderedSelected,
       [&menuItems](int index) { return std::string(menuItems[index]); },
       [&menuIcons](int index) { return menuIcons[index]; });
+  const int newsRow = newsRenderedRowIndex(static_cast<int>(menuItems.size()));
+  if (newsRow >= 0) {
+    GUI.drawSplitMenuRow(renderer, menuRect, newsRow, renderedSelected, static_cast<int>(menuItems.size()), "Newspaper",
+                         "Deliver Now", !newsDeliverNow_, Book, Wifi);
+  }
 
   const auto labels = mappedInput.mapLabels(recentBooks.empty() ? "" : tr(STR_RESUME), tr(STR_SELECT), tr(STR_DIR_UP),
                                             tr(STR_DIR_DOWN));
@@ -604,6 +638,28 @@ void HomeActivity::onLibraryOpen() { activityManager.goToLibrary(); }
 void HomeActivity::onSettingsOpen() { activityManager.goToSettings(); }
 
 void HomeActivity::onTtlSyncOpen() { activityManager.goToTtlSync(); }
+
+bool HomeActivity::isNewsMenuSelected() const {
+  if (selectorIndex < static_cast<int>(recentBooks.size())) return false;
+  const int menuIndex = selectorIndex - static_cast<int>(recentBooks.size());
+  return indexToMenuItem(menuIndex, slotItem()) == HomeMenuItem::NEWS;
+}
+
+int HomeActivity::newsRenderedRowIndex(const int renderedMenuCount) const {
+  const auto& metrics = UITheme::getInstance().getMetrics();
+  const int menuIndex = menuItemToIndex(HomeMenuItem::NEWS, slotItem());
+  const int rendered = metrics.homeContinueReadingInMenu && !recentBooks.empty() ? menuIndex + 1 : menuIndex;
+  if (rendered < 0 || rendered >= renderedMenuCount) return -1;
+  return rendered;
+}
+
+void HomeActivity::onNewsOpen() { activityManager.goToNews(); }
+
+void HomeActivity::onDeliverNewspaper() {
+  ttl::TtlNewsResume resume;
+  resume.startRefresh = true;
+  activityManager.goToNews(std::move(resume));
+}
 
 void HomeActivity::onFileTransferOpen() { activityManager.goToFileTransfer(); }
 

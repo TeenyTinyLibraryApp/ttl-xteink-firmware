@@ -439,13 +439,23 @@ bool MappedInputManager::wasHomeGesture() const {
 
 bool MappedInputManager::wasLightPanelGesture() const { return wasTopEdgeDownSwipe(); }
 
-#if FREEINK_CAP_TOUCH
-bool MappedInputManager::wasPowerConfirmClick() const {
-  if (!gpio.hasTouch() || SETTINGS.shortPwrBtn != CrossPointSettings::SHORT_PWRBTN::PWR_CONFIRM) return false;
+bool MappedInputManager::wasRawPowerConfirmClick() const {
+  if (SETTINGS.shortPwrBtn != CrossPointSettings::SHORT_PWRBTN::PWR_CONFIRM) return false;
   if (CrossPointSettings::hasPowerDoubleClick() && SETTINGS.doublePwrBtn != CrossPointSettings::IGNORE) return false;
   return wasShortPowerReleased();
 }
-#endif
+
+// Without a Home key, a Confirm home action can only come from a classified Power click.
+bool MappedInputManager::homeActionIsPowerConfirm() const {
+  return homeAction == HomeButtonAction::Confirm && !gpio.hasHomeKey();
+}
+
+bool MappedInputManager::wasPowerConfirmClick() const { return !powerNavigation && wasRawPowerConfirmClick(); }
+
+bool MappedInputManager::wasPowerNavigationClick() const {
+  if (!powerNavigation || SETTINGS.shortPwrBtn != CrossPointSettings::SHORT_PWRBTN::PWR_CONFIRM) return false;
+  return homeActionIsPowerConfirm() || wasRawPowerConfirmClick();
+}
 
 bool MappedInputManager::injectRemoteClick(const RemoteButton button) {
   if (gpio.wasAnyPressed() || gpio.wasAnyReleased() || isPressed(Button::Confirm) || isPressed(Button::Back))
@@ -459,11 +469,11 @@ bool MappedInputManager::wasPressed(const Button button) const {
   if ((button == Button::NavNext || button == Button::Right) && remoteInput.button == RemoteButton::Next) return true;
   if ((button == Button::NavPrevious || button == Button::Left) && remoteInput.button == RemoteButton::Previous)
     return true;
-  if (button == Button::Confirm && homeAction == HomeButtonAction::Confirm) return true;
+  if (button == Button::Confirm && homeAction == HomeButtonAction::Confirm &&
+      !(powerNavigation && homeActionIsPowerConfirm()))
+    return true;
   if (button == Button::Back && wasBackGesture()) return true;
-#if FREEINK_CAP_TOUCH
   if (button == Button::Confirm && wasPowerConfirmClick()) return true;
-#endif
   return mapButton(button, &HalGPIO::wasPressed);
 }
 
@@ -477,11 +487,11 @@ bool MappedInputManager::wasReleased(const Button button) const {
   if ((button == Button::NavNext || button == Button::Right) && remoteInput.button == RemoteButton::Next) return true;
   if ((button == Button::NavPrevious || button == Button::Left) && remoteInput.button == RemoteButton::Previous)
     return true;
-  if (button == Button::Confirm && homeAction == HomeButtonAction::Confirm) return true;
+  if (button == Button::Confirm && homeAction == HomeButtonAction::Confirm &&
+      !(powerNavigation && homeActionIsPowerConfirm()))
+    return true;
   if (button == Button::Back && wasBackGesture()) return true;
-#if FREEINK_CAP_TOUCH
   if (button == Button::Confirm && wasPowerConfirmClick()) return true;
-#endif
   return mapButton(button, &HalGPIO::wasReleased);
 }
 

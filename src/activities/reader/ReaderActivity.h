@@ -34,6 +34,8 @@ class ReaderActivity : public Activity {
   virtual bool handleLoadFailure() { return false; }
   virtual std::string getBookTitle() const = 0;
   virtual std::string getBookAuthor() const { return ""; }
+  // Book language (EPUB <dc:language>), used to pick a script font such as Tamil.
+  virtual std::string getBookLanguage() const { return ""; }
   virtual std::string getBookThumbBmpPath() const { return ""; }
   // Whole-book progress for the reader.exit plugin event, reusing the
   // per-reader ScreenshotInfo implementations.
@@ -67,6 +69,7 @@ class ReaderActivity : public Activity {
   bool handleEndOfBookMenu(bool suppressConfirmRelease = false);
   bool handleEndOfBookPageTurn(bool prevTriggered, bool nextTriggered);
   void clearEndOfBookOptionsIfNeeded();
+  bool maybeReturnToNewsAtEnd();
   void disableFastInitialRefresh();
   void notePageTurn(bool forward, bool succeeded);
   void flushReaderSession();

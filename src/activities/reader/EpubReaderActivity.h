@@ -254,6 +254,7 @@ class EpubReaderActivity final : public ReaderActivity {
   // clean re-open of the book.
   void beginLoanTimeSync();
   std::string getBookTitle() const override { return epub ? epub->getTitle() : ""; }
+  std::string getBookLanguage() const override { return epub ? epub->getLanguage() : ""; }
   std::string getBookAuthor() const override { return epub ? epub->getAuthor() : ""; }
   std::string getBookThumbBmpPath() const override { return epub ? epub->getThumbBmpPath() : ""; }
   int getProgressBasisPoints() const override;

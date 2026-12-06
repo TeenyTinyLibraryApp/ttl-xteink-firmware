@@ -3,6 +3,7 @@
 #include <FsHelpers.h>
 #include <GfxRenderer.h>
 #include <HalGPIO.h>
+#include <HalStorage.h>
 #include <I18n.h>
 
 #include "CrossPointSettings.h"
@@ -13,6 +14,8 @@
 #include "activities/Activity.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
+#include "ttl/TtlSyncCore.h"
+#include "ttl/TtlSystemFiles.h"
 #include "util/ButtonNavigator.h"
 #include "util/NextBookFinder.h"
 
@@ -35,9 +38,17 @@ void EndOfBookOptions::loadOnce(const std::string& currentBookPath) {
     return;
   }
   folder = FsHelpers::extractFolderPath(currentBookPath);
-  names = NextBookFinder::findNextBooks(currentBookPath, MAX_SUGGESTIONS);
+  newsMode = ttl::ttlIsNewsBookPath(currentBookPath);
+  if (newsMode) {
+    std::vector<ttl::TtlNewsIndexEntry> entries;
+    ttl::ttlLoadNewsIndex(entries);  // streamed and no-throw (empty on low memory)
+    names = ttl::ttlNewsSources(entries);
+    if (names.size() > MAX_NEWS_SOURCES) names.resize(MAX_NEWS_SOURCES);
+  } else {
+    names = NextBookFinder::findNextBooks(currentBookPath, MAX_SUGGESTIONS);
+  }
   selector.store(0, std::memory_order_relaxed);
-  if (!names.empty()) {
+  if (newsMode || !names.empty()) {
     // One-time app setup on the render task, before the first render/route.
     resetUi();
     app.on(ACTION_ROW, &EndOfBookOptions::onRowEvent, this);
@@ -72,7 +83,15 @@ void EndOfBookOptions::buildRowItems() {
   }
 }
 
-bool EndOfBookOptions::menuActive() const { return isLoaded.load(std::memory_order_acquire) && !names.empty(); }
+bool EndOfBookOptions::menuActive() const {
+  return isLoaded.load(std::memory_order_acquire) && (newsMode || !names.empty());
+}
+
+const std::string& EndOfBookOptions::newsSource(const size_t index) const {
+  static const std::string kEmpty;
+  if (index >= names.size()) return kEmpty;
+  return names[index];
+}
 
 std::string EndOfBookOptions::fullPath(const size_t index) const {
   if (index >= names.size()) {
@@ -101,6 +120,10 @@ EndOfBookOptions::Action EndOfBookOptions::handleMenuInput(const MappedInputMana
   // cppcheck-suppress knownConditionTrueFalse
   if (route && tappedRow >= 0) {
     if (tappedRow < static_cast<int>(names.size())) {
+      if (newsMode) {
+        if (openPath) *openPath = names[static_cast<size_t>(tappedRow)];
+        return Action::OpenNews;
+      }
       if (openPath) {
         *openPath = fullPath(tappedRow);
       }
@@ -115,6 +138,10 @@ EndOfBookOptions::Action EndOfBookOptions::handleMenuInput(const MappedInputMana
   const int selectedIndex = selector.load(std::memory_order_relaxed);
   if (input.wasReleased(MappedInputManager::Button::Confirm)) {
     if (selectedIndex < static_cast<int>(names.size())) {
+      if (newsMode) {
+        if (openPath) *openPath = names[static_cast<size_t>(selectedIndex)];
+        return Action::OpenNews;
+      }
       if (openPath) {
         *openPath = fullPath(selectedIndex);
       }
@@ -185,8 +212,8 @@ void EndOfBookOptions::render(GfxRenderer& renderer, const MappedInputManager& i
   if (!menuActive()) {
     // No suggestions: the historical plain end screen. 3/8 of the screen height matches
     // the previous fixed position on the 480x800 panel and scales to other resolutions.
-    renderer.drawCenteredText(UI_12_FONT_ID, renderer.getScreenHeight() * 3 / 8, tr(STR_END_OF_BOOK), true,
-                              EpdFontFamily::BOLD);
+    renderer.drawCenteredText(UI_12_FONT_ID, renderer.getScreenHeight() * 3 / 8,
+                              newsMode ? "News" : tr(STR_END_OF_BOOK), true, EpdFontFamily::BOLD);
     return;
   }
 
@@ -199,8 +226,9 @@ void EndOfBookOptions::render(GfxRenderer& renderer, const MappedInputManager& i
   const int titleY = safe.y + safe.height / 8;
   const int subtitleY = titleY + renderer.getLineHeight(UI_12_FONT_ID) + metrics.verticalSpacing;
 
-  UITheme::drawCenteredText(renderer, safe, UI_12_FONT_ID, titleY, tr(STR_END_OF_BOOK), true, EpdFontFamily::BOLD);
-  UITheme::drawCenteredText(renderer, safe, UI_10_FONT_ID, subtitleY, tr(STR_EOB_CONTINUE_WITH));
+  UITheme::drawCenteredText(renderer, safe, UI_12_FONT_ID, titleY, newsMode ? "News" : tr(STR_END_OF_BOOK), true,
+                            EpdFontFamily::BOLD);
+  UITheme::drawCenteredText(renderer, safe, UI_10_FONT_ID, subtitleY, newsMode ? "Sources" : tr(STR_EOB_CONTINUE_WITH));
 
   // The list renders through the FreeInkApp so its rows register touch hit
   // rects; renderUi re-derives the device context, picking up any rotation
