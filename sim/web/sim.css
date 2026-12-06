@@ -1,0 +1,18 @@
+body{margin:0;font:14px/1.4 system-ui,sans-serif;background:#ddd;color:#222}
+header{padding:10px 18px}h1{font-size:18px;margin:0 0 4px}
+.sim-note{color:#555;font-size:12px;margin:0}
+main{display:flex;gap:24px;padding:0 18px 18px;align-items:flex-start;flex-wrap:wrap}
+.device{display:grid;grid-template-columns:auto 34px;grid-template-rows:28px auto auto;gap:8px;background:#2b2b2b;border-radius:22px;padding:14px 10px 18px 18px}
+.power-btn{grid-column:2;grid-row:1;text-align:center}
+.screen-wrap{grid-column:1;grid-row:2;position:relative;width:480px;height:800px;background:#e9e7df}
+#canvas{width:480px!important;height:800px!important;display:block;image-rendering:pixelated;filter:sepia(.12) contrast(.9) brightness(.97);outline:none}
+#status{position:absolute;inset:auto 0 0 0;background:#000a;color:#fff;font-size:12px;padding:4px 8px}
+#status:empty{display:none}
+.side-btns{grid-column:2;grid-row:2;display:flex;flex-direction:column;gap:10px;padding-top:120px}
+.front-btns{grid-column:1;grid-row:3;display:flex;justify-content:center;gap:14px}
+.device button{background:#555;color:#eee;border:0;border-radius:8px;min-width:30px;height:30px;font-size:13px;cursor:pointer;user-select:none}
+.front-btns button{min-width:84px}
+.device button:active,.device button.down{background:#999;color:#000}
+aside{max-width:330px}aside h2{font-size:15px;margin:12px 0 4px}
+aside button,.file{display:inline-block;margin:4px 4px 0 0;padding:5px 10px;border:1px solid #888;border-radius:6px;background:#f6f6f6;cursor:pointer;font-size:13px}
+.file input{display:none}
