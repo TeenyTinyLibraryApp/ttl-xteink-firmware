@@ -1,0 +1,19 @@
+{
+  "name": "TtaWasm3",
+  "version": "0.9.0",
+  "description": "wasm3 WebAssembly interpreter, vendored and pinned for Teeny Tiny Apps (TTL layer). Core sources only: no WASI, libc, tracer or uvwasi.",
+  "license": "MIT",
+  "frameworks": "*",
+  "platforms": "*",
+  "build": {
+    "flags": [
+      "-Os",
+      "-w",
+      "-DM3_IN_IRAM",
+      "-Dd_m3HasFloat=0",
+      "-Dd_m3MaxNativeStack=3072",
+      "-Dd_m3VerboseErrorMessages=0",
+      "-Dd_m3LogOutput=0"
+    ]
+  }
+}

@@ -20,6 +20,11 @@ constexpr BuiltinApp kBuiltinApps[] = {
     {"TTL Sync", Wifi, HomeMenuItem::TTL_SYNC, "TtlSync", [](ActivityManager& manager) { manager.goToTtlSync(); },
      nullptr},
     {"Click", Recent, HomeMenuItem::CLICK, "Click", [](ActivityManager& manager) { manager.goToClick(); }, nullptr},
+#if TTA_SPIKE
+    // Temporary T1 dev entry: runs /TTL/System/Apps/click/ through the TTA runner. Removed in T4 (Apps row).
+    {"Click (TTA)", Recent, HomeMenuItem::TTA_DEV, "TtaApp",
+     [](ActivityManager& manager) { manager.goToTtaApp("click"); }, nullptr},
+#endif
 };
 
 static_assert(std::size(kBuiltinApps) == kBuiltinAppCount, "update kBuiltinAppCount in AppRegistry.h");

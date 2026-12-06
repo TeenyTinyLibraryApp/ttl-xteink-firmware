@@ -1705,11 +1705,13 @@ int compareSemVer(const std::string& a, const std::string& b) {
       else
         break;
     }
-    return std::array<unsigned, 3>{parts[0], parts[1], parts[2]};
+    // A "-suffix" pre-release sorts before the same release: 0.7.0-spike < 0.7.0.
+    const unsigned release = index < value.size() && value[index] == '-' ? 0 : 1;
+    return std::array<unsigned, 4>{parts[0], parts[1], parts[2], release};
   };
   const auto left = partsOf(a);
   const auto right = partsOf(b);
-  for (int part = 0; part < 3; ++part) {
+  for (int part = 0; part < 4; ++part) {
     if (left[part] < right[part]) return -1;
     if (left[part] > right[part]) return 1;
   }

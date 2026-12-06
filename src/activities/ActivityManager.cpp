@@ -17,6 +17,9 @@
 #include "OpdsServerStore.h"
 #include "SdCardFontSystem.h"
 #include "activities/apps/ClickActivity.h"
+#if TTA_SPIKE
+#include "tta/TtaAppActivity.h"
+#endif
 #include "apps/AppRegistry.h"
 #include "boot_sleep/BootActivity.h"
 #include "boot_sleep/SleepActivity.h"
@@ -362,6 +365,17 @@ void ActivityManager::goToClick() {
   }
   replaceActivity(std::move(activity));
 }
+
+#if TTA_SPIKE
+void ActivityManager::goToTtaApp(std::string appId) {
+  auto activity = makeUniqueNoThrow<TtaAppActivity>(renderer, mappedInput, std::move(appId));
+  if (!activity) {
+    LOG_ERR("ACT", "OOM: TTA app");
+    return;
+  }
+  replaceActivity(std::move(activity));
+}
+#endif
 
 void ActivityManager::goToNews(std::string sourceName) {
   ttl::TtlNewsResume resume;
