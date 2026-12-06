@@ -55,7 +55,6 @@ class TtlSyncActivity final : public UiListActivity {
   void finishPair(const ttl::TtlPairPollResult& parsed);
   void showPairExpired(const char* message);
   void clearPairSecrets();
-  void drawBigCode(const std::string& code, int baseline) const;
   void maybeFetchDisplay();
   bool tlsHeapOk() const;
   void startUpdateCheck();

@@ -54,6 +54,13 @@ class HomeActivity final : public Activity {
   // Built-in app under the selector when its Home row is split (News), else nullptr.
   const apps::BuiltinApp* selectedSplitApp() const;
   bool splitRight_ = false;  // right half of a split row is selected
+  // Menu rows that fit above the button hints; the window follows the selection when there are more rows.
+  struct MenuWindow {
+    int first;
+    int visible;
+  };
+  Rect menuRect() const;
+  MenuWindow menuWindow(int rowCount, int renderedSelected) const;
   void onFileTransferOpen();
   void onOpdsBrowserOpen();
   void onPluginsOpen();

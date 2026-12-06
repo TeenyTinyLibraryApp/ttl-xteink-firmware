@@ -28,6 +28,7 @@ enum class HomeMenuItem {
   FILE_TRANSFER,
   NEWS,
   TTL_SYNC,
+  CLICK,
   SETTINGS_MENU
 };
 
@@ -105,6 +106,7 @@ class ActivityManager {
   void goToBrowser();
   void goToPlugins();
   void goToTtlSync();
+  void goToClick();
   void goToNews(std::string sourceName = {});
   void goToNews(ttl::TtlNewsResume resume);
   void goToReader(std::string path, bool allowFastInitialRefresh = false);

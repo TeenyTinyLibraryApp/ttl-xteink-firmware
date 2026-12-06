@@ -28,6 +28,7 @@
 #include "components/UITheme.h"
 #include "fontIds.h"
 #include "util/BookProgress.h"
+#include "util/ListWindow.h"
 
 int HomeActivity::menuItemToIndex(const HomeMenuItem item, const HomeMenuItem slot) {
   int i = 0;
@@ -523,18 +524,18 @@ void HomeActivity::loop() {
     return;
   }
 
-  const int menuTop = metrics.homeTopPadding + metrics.homeCoverTileHeight + metrics.homeMenuTopOffset;
-  const int renderedMenuCount =
-      menuCount - (metrics.homeContinueReadingInMenu ? 0 : static_cast<int>(recentBooks.size()));
+  const int menuTop = menuRect().y;
+  const int recentOffset = metrics.homeContinueReadingInMenu ? 0 : static_cast<int>(recentBooks.size());
+  const int renderedMenuCount = menuCount - recentOffset;
+  const MenuWindow window = menuWindow(renderedMenuCount, selectorIndex - recentOffset);
   int menuRow = -1;
   // Row height from the theme, not the metrics table: RoundedRaff draws
   // font-derived rows and the touch grid must match the visuals exactly.
   const int menuRowHeight = GUI.getMenuRowHeight(renderer);
-  const auto menuTouch = mappedInput.rowTouch(menuRow, menuTop, menuRowHeight + metrics.menuSpacing, renderedMenuCount,
-                                              0, INT32_MAX, menuRowHeight);
+  const auto menuTouch = mappedInput.rowTouch(menuRow, menuTop, menuRowHeight + metrics.menuSpacing, window.visible, 0,
+                                              INT32_MAX, menuRowHeight);
   if (menuTouch != MappedInputManager::RowTouch::None) {
-    const int touchedIndex =
-        metrics.homeContinueReadingInMenu ? menuRow : menuRow + static_cast<int>(recentBooks.size());
+    const int touchedIndex = menuRow + window.first + recentOffset;
     if (menuTouch == MappedInputManager::RowTouch::Down) {
       if (selectorIndex != touchedIndex) {
         selectorIndex = touchedIndex;
@@ -553,10 +554,33 @@ void HomeActivity::loop() {
   }
 }
 
+Rect HomeActivity::menuRect() const {
+  const auto& metrics = UITheme::getInstance().getMetrics();
+  const Rect content = UITheme::getInstance().getContentArea(renderer);
+  return Rect{content.x, metrics.homeTopPadding + metrics.homeCoverTileHeight + metrics.homeMenuTopOffset,
+              content.width,
+              renderer.getScreenHeight() - (metrics.headerHeight + metrics.homeTopPadding + metrics.verticalSpacing +
+                                            metrics.homeMenuTopOffset + metrics.buttonHintsHeight)};
+}
+
+HomeActivity::MenuWindow HomeActivity::menuWindow(const int rowCount, const int renderedSelected) const {
+  // Ask the theme where each row lands, so any theme's row height and spacing are honoured.
+  constexpr int kMinWindow = 3;  // a theme that fits fewer rows than this keeps drawing every row
+  const Rect rect = menuRect();
+  const int limit = renderer.getScreenHeight() - UITheme::getInstance().getMetrics().buttonHintsHeight;
+  int visible = 0;
+  while (visible < rowCount) {
+    const Rect row = GUI.buttonMenuRowRect(renderer, rect, visible, 0, rowCount);
+    if (row.y + row.height > limit) break;
+    ++visible;
+  }
+  if (visible < kMinWindow) visible = rowCount;
+  return {listWindowFirst(renderedSelected, rowCount, visible), visible};
+}
+
 void HomeActivity::render(RenderLock&&) {
   const auto& metrics = UITheme::getInstance().getMetrics();
   const auto pageWidth = renderer.getScreenWidth();
-  const auto pageHeight = renderer.getScreenHeight();
   // Content columns clear the bezel insets on rounded panels. The header
   // self-insets in drawHeader, so only the cover/menu need it here.
   const Rect content = UITheme::getInstance().getContentArea(renderer);
@@ -649,23 +673,22 @@ void HomeActivity::render(RenderLock&&) {
   for (const auto& app : builtinApps) addRow(app.label, app.icon);
   addRow(tr(STR_SETTINGS_TITLE), Settings);
 
-  const Rect menuRect{content.x, metrics.homeTopPadding + metrics.homeCoverTileHeight + metrics.homeMenuTopOffset,
-                      content.width,
-                      pageHeight - (metrics.headerHeight + metrics.homeTopPadding + metrics.verticalSpacing +
-                                    metrics.homeMenuTopOffset + metrics.buttonHintsHeight)};
+  const Rect menuArea = menuRect();
   const int renderedSelected =
       metrics.homeContinueReadingInMenu ? selectorIndex : selectorIndex - static_cast<int>(recentBooks.size());
+  const MenuWindow window = menuWindow(static_cast<int>(rowCount), renderedSelected);
+  const int windowSelected = renderedSelected - window.first;
   GUI.drawButtonMenu(
-      renderer, menuRect, static_cast<int>(rowCount), renderedSelected,
-      [&menuItems](int index) { return std::string(menuItems[index]); },
-      [&menuIcons](int index) { return menuIcons[index]; });
+      renderer, menuArea, window.visible, windowSelected,
+      [&menuItems, &window](int index) { return std::string(menuItems[window.first + index]); },
+      [&menuIcons, &window](int index) { return menuIcons[window.first + index]; });
   const int renderedMenuCount = static_cast<int>(rowCount);
   const int renderedBase = metrics.homeContinueReadingInMenu && !recentBooks.empty() ? 1 : 0;
   for (const auto& app : builtinApps) {
     if (!app.split) continue;
-    const int row = renderedBase + menuItemToIndex(app.homeItem, slotItem());
-    if (row < 0 || row >= renderedMenuCount) continue;
-    GUI.drawSplitMenuRow(renderer, menuRect, row, renderedSelected, renderedMenuCount, app.split->leftLabel,
+    const int row = renderedBase + menuItemToIndex(app.homeItem, slotItem()) - window.first;
+    if (row < 0 || row >= window.visible || row + window.first >= renderedMenuCount) continue;
+    GUI.drawSplitMenuRow(renderer, menuArea, row, windowSelected, window.visible, app.split->leftLabel,
                          app.split->rightLabel, !splitRight_, app.split->leftIcon, app.split->rightIcon);
   }
 
