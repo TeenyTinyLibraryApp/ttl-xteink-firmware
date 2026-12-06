@@ -32,6 +32,7 @@
 #include "reader/RemoteTurnGate.h"
 #include "settings/OpdsServerListActivity.h"
 #include "settings/SettingsListActivity.h"
+#include "ttl/TtlNewsActivity.h"
 #include "ttl/TtlSyncActivity.h"
 #include "util/BmpViewerActivity.h"
 #include "util/FrontlightPanelActivity.h"
@@ -117,6 +118,10 @@ void ActivityManager::loop() {
   }
 #endif
   if (mappedInput.consumeSuppressedRelease()) return;
+
+  // Power-as-Confirm is page navigation on the bare reading surface only.
+  mappedInput.setPowerNavigation(isForegroundReader() &&
+                                 !static_cast<ReaderActivity*>(currentActivity.get())->inputOverPage());
 
   if (currentActivity && currentActivity->requiresExclusiveStorageLoop()) {
     currentActivity->loop();
@@ -347,6 +352,21 @@ void ActivityManager::goToTtlSync() {
   replaceActivity(std::move(activity));
 }
 
+void ActivityManager::goToNews(std::string sourceName) {
+  ttl::TtlNewsResume resume;
+  resume.source = std::move(sourceName);
+  goToNews(std::move(resume));
+}
+
+void ActivityManager::goToNews(ttl::TtlNewsResume resume) {
+  auto activity = makeUniqueNoThrow<TtlNewsActivity>(renderer, mappedInput, std::move(resume));
+  if (!activity) {
+    LOG_ERR("ACT", "OOM: News");
+    return;
+  }
+  replaceActivity(std::move(activity));
+}
+
 void ActivityManager::goToReader(std::string path, const bool allowFastInitialRefresh) {
   if (path.empty()) {
     goToFileBrowser("/");
@@ -396,6 +416,8 @@ void ActivityManager::goHome(HomeMenuItem initialMenuItem, bool cleanInitialRefr
       initialMenuItem = HomeMenuItem::FILE_TRANSFER;
     } else if (activityName == "TtlSync") {
       initialMenuItem = HomeMenuItem::TTL_SYNC;
+    } else if (activityName == "TtlNews") {
+      initialMenuItem = HomeMenuItem::NEWS;
     } else if (activityName == "Settings" || activityName == "SettingsList") {
       initialMenuItem = HomeMenuItem::SETTINGS_MENU;
     }

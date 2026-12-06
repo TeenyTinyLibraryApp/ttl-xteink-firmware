@@ -51,6 +51,14 @@ class MappedInputManager {
   // current action remains available for immediate Home cancellation.
   void update(bool deferHomeButtonAction = false) const;
   bool powerSleepClick() const { return powerSleepFrame; }
+  // The reading surface (a page on screen, no menu over it) turns the Power
+  // button into page navigation when it is configured as Confirm. Every menu,
+  // list and overlay keeps Power as Confirm. ActivityManager refreshes this
+  // before each loop pass.
+  void setPowerNavigation(bool enabled) const { powerNavigation = enabled; }
+  bool powerNavigationEnabled() const { return powerNavigation; }
+  // A short Power press that would have been Confirm but is page navigation here.
+  bool wasPowerNavigationClick() const;
   bool wasPowerSingleClick() const {
     return powerSingleClickFrame || (wasReleased(Button::Power) && wasShortPowerReleased());
   }
@@ -177,9 +185,9 @@ class MappedInputManager {
   bool wasBottomEdgeUpSwipe() const;
   // Fetch the pending swipe (if any) and map both endpoints to logical screen coords
   bool decodeSwipe(int& sx, int& sy, int& ex, int& ey) const;
-#if FREEINK_CAP_TOUCH
   bool wasPowerConfirmClick() const;
-#endif
+  bool wasRawPowerConfirmClick() const;
+  bool homeActionIsPowerConfirm() const;
   void rememberTouchHeldTime() const;
   void suppressNextRelease(Button button) const;
 
@@ -189,6 +197,7 @@ class MappedInputManager {
   mutable PowerButtonClickInput powerButtonClickInput;
   mutable bool powerSingleClickFrame = false;
   mutable bool powerSleepFrame = false;
+  mutable bool powerNavigation = false;
   mutable bool deferredPowerSleepFrame = false;
   mutable HomeButtonAction homeAction = HomeButtonAction::Ignore;
   mutable HomeButtonAction deferredHomeAction = HomeButtonAction::Ignore;

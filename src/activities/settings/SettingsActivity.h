@@ -22,6 +22,7 @@ enum class SettingAction {
   KOReaderSync,
   OPDSBrowser,
   Network,
+  DeliverNewspaper,
   Bluetooth,
   ClearCache,
   RefreshLibrary,
@@ -62,7 +63,8 @@ struct SettingInfo {
   bool obfuscated = false;               // Save/load via base64 obfuscation (passwords)
   bool inTextSettings = false;           // Surfaced in the Text Settings screen; hidden from the flat Reader list
 
-  bool webHidden = false;  // Persisted normally, but omitted from the generic Web Settings API
+  bool webHidden = false;          // Persisted normally, but omitted from the generic Web Settings API
+  const char* nameText = nullptr;  // Optional hardcoded label (TTL-specific English rows)
 
   // Direct char[] string fields (for settings stored in CrossPointSettings)
   size_t stringOffset = 0;

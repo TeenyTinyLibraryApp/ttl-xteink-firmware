@@ -25,6 +25,7 @@
 #include "components/icons/listIcons.h"
 #include "components/icons/search32.h"
 #include "fontIds.h"
+#include "ttl/TtlSyncCore.h"
 #include "util/BookCacheUtils.h"
 
 namespace fui = freeink::ui;
@@ -43,7 +44,9 @@ constexpr unsigned long LONG_PRESS_MS = 1000;
 constexpr int RECENT_TAB = 0;
 constexpr int TITLE_TAB = 1;
 constexpr int AUTHOR_TAB = 2;
-constexpr int TAB_SLOTS = AUTHOR_TAB + 1;
+constexpr int FOLDERS_TAB = 3;
+constexpr int TAB_SLOTS = FOLDERS_TAB + 1;
+constexpr const char* FOLDERS_LABEL = "Folders";
 
 constexpr bool isDescending(const library::SortOrder order) {
   return order == library::SortOrder::RecentDesc || order == library::SortOrder::TitleDesc ||
@@ -62,12 +65,14 @@ constexpr library::SortOrder orderForTab(const int tab, const uint8_t descending
   const bool descending = (descendingTabs & (1u << tab)) != 0;
   if (tab == TITLE_TAB) return descending ? library::SortOrder::TitleDesc : library::SortOrder::TitleAsc;
   if (tab == AUTHOR_TAB) return descending ? library::SortOrder::AuthorDesc : library::SortOrder::AuthorAsc;
+  if (tab == FOLDERS_TAB) return library::SortOrder::TitleAsc;
   return descending ? library::SortOrder::RecentDesc : library::SortOrder::RecentAsc;
 }
 
 const char* tabLabelFor(const int tab) {
   if (tab == TITLE_TAB) return tr(STR_LIBRARY_TAB_TITLE);
   if (tab == AUTHOR_TAB) return tr(STR_LIBRARY_TAB_AUTHOR);
+  if (tab == FOLDERS_TAB) return FOLDERS_LABEL;
   return tr(STR_LIBRARY_TAB_RECENT);
 }
 
@@ -75,7 +80,7 @@ const char* tabLabelFor(const int tab) {
 
 LibraryListActivity::LibraryListActivity(GfxRenderer& renderer, MappedInputManager& mappedInput)
     : UiTabListActivity("Library", renderer, mappedInput, true) {
-  // Three short tab labels: a full-slot pill would stretch across a third of
+  // Four short tab labels: a full-slot pill would stretch across a third of
   // the screen, so cap it at the label plus padding (slots stay put).
   tabPillMaxPad = 16;
 }
@@ -244,7 +249,9 @@ void LibraryListActivity::openBookByPath(const std::string& path) {
 }
 
 void LibraryListActivity::activateIndex(const int index) {
-  if (groupsCollapsed) {
+  if (foldersMode()) {
+    activateFolderRow(index);
+  } else if (groupsCollapsed) {
     expandGroup(index);
   } else {
     openSelectedBook();
@@ -255,10 +262,14 @@ void LibraryListActivity::activateIndex(const int index) {
 // an active search is already a flat list the reader narrowed down on purpose
 // ("find it, hold it, delete it"). Unfiltered Title/Author lists keep
 // collapse-to-groups. The Recent shelf always opens the row options menu.
-bool LibraryListActivity::deleteEligible() const { return !groupsCollapsed && (!query.empty() || !groupable()); }
+bool LibraryListActivity::deleteEligible() const {
+  return !groupsCollapsed && !foldersMode() && (!query.empty() || !groupable());
+}
 
 void LibraryListActivity::onRowLongPress(const int index) {
-  if (isRecentSort(sortOrder)) {
+  if (foldersMode()) {
+    activateFolderRow(index);
+  } else if (isRecentSort(sortOrder)) {
     showRecentBookOptions(index);
   } else if (deleteEligible()) {
     promptDeleteBook(index);
@@ -355,6 +366,9 @@ void LibraryListActivity::promptRebuildIndex() {
 
 void LibraryListActivity::resetAfterRebuild() {
   // Sort positions, group starts, and pinned rows all point into the old order.
+  folderModelBuilt = false;
+  openFolder = -1;
+  if (activeTabIndex == FOLDERS_TAB) buildFolderModel();
   applyFilter();
   resolvePinned();
   auto& nav = activeNav();
@@ -501,6 +515,10 @@ void LibraryListActivity::selectTab(const int index, const bool toggleIfActive) 
   // must be rebuilt.
   applyFilter();
   activeTabIndex = index;
+  if (index == FOLDERS_TAB) {
+    openFolder = -1;
+    buildFolderModel();
+  }
   refreshOverlap();
   // Tab changes happen only while the bar owns focus. A tab's remembered row
   // must not pull focus back into the list after the switch.
@@ -519,11 +537,12 @@ int LibraryListActivity::activeTab() const { return activeTabIndex; }
 const char* LibraryListActivity::tabLabel(const int index) const { return tabLabelFor(index); }
 
 fui::TabIndicator LibraryListActivity::tabIndicator(const int index) const {
-  if (index != activeTab()) return fui::TabIndicator::None;
+  if (index != activeTab() || index == FOLDERS_TAB) return fui::TabIndicator::None;
   return isDescending(sortOrder) ? fui::TabIndicator::Down : fui::TabIndicator::Up;
 }
 
 int LibraryListActivity::bookRowCount() const {
+  if (foldersMode()) return folderRowCount();
   if (!query.empty()) return static_cast<int>(filteredCount);
   if (openedOnly()) return pinnedTotal;
   // Pinned books already in the index are skipped below the pins, not doubled;
@@ -552,7 +571,143 @@ int LibraryListActivity::rowFor(const int entry) const {
   return row;
 }
 
-bool LibraryListActivity::groupable() const { return !degraded && !isRecentSort(sortOrder) && bookRowCount() > 0; }
+bool LibraryListActivity::groupable() const {
+  return !degraded && !foldersMode() && !isRecentSort(sortOrder) && bookRowCount() > 0;
+}
+
+// ---- Folders tab -------------------------------------------------------------
+
+bool LibraryListActivity::foldersMode() const { return activeTabIndex == FOLDERS_TAB && query.empty(); }
+
+void LibraryListActivity::buildFolderModel() {
+  folderNames.clear();
+  folderCounts.clear();
+  folderBooks.clear();
+  folderAllBooks.clear();
+  folderAllIndex.clear();
+  folderModelBuilt = true;
+  if (!index.isOpen()) return;
+  const int total = static_cast<int>(index.bookCount());
+  std::vector<int16_t> rawIndex;
+  std::vector<std::string> rawNames;
+  std::string path;
+  std::string folder;
+  for (int row = 0; row < total; row++) {
+    const uint16_t ordinal = index.ordinalForRow(library::SortOrder::TitleAsc, static_cast<uint16_t>(row));
+    library::ClixRecord record{};
+    if (ordinal == 0xFFFF || !index.readRecord(ordinal, record) || !index.readPath(record, path)) continue;
+    if (!ttl::ttlLibraryBookFolder(path, folder)) continue;
+    int16_t slot = -1;
+    if (!folder.empty()) {
+      const auto found = std::find(rawNames.begin(), rawNames.end(), folder);
+      if (found == rawNames.end()) {
+        if (rawNames.size() >= 0x7FFF) continue;
+        rawNames.push_back(folder);
+        slot = static_cast<int16_t>(rawNames.size() - 1);
+      } else {
+        slot = static_cast<int16_t>(found - rawNames.begin());
+      }
+    }
+    folderAllBooks.push_back(ordinal);
+    rawIndex.push_back(slot);
+  }
+  // Folders by name, case-insensitively; books keep title order.
+  std::vector<int16_t> order(rawNames.size());
+  for (size_t i = 0; i < order.size(); i++) order[i] = static_cast<int16_t>(i);
+  std::sort(order.begin(), order.end(), [&rawNames](const int16_t a, const int16_t b) {
+    return library::fold(rawNames[static_cast<size_t>(a)]) < library::fold(rawNames[static_cast<size_t>(b)]);
+  });
+  std::vector<int16_t> remap(rawNames.size());
+  for (size_t i = 0; i < order.size(); i++) {
+    remap[static_cast<size_t>(order[i])] = static_cast<int16_t>(i);
+    folderNames.push_back(rawNames[static_cast<size_t>(order[i])]);
+  }
+  folderCounts.assign(folderNames.size(), 0);
+  folderAllIndex.reserve(rawIndex.size());
+  for (const int16_t slot : rawIndex) {
+    const int16_t mapped = slot < 0 ? static_cast<int16_t>(-1) : remap[static_cast<size_t>(slot)];
+    folderAllIndex.push_back(mapped);
+    if (mapped >= 0) folderCounts[static_cast<size_t>(mapped)]++;
+  }
+  if (openFolder >= static_cast<int>(folderNames.size())) openFolder = -1;
+  // Root: unfiled books after the folder rows. Inside a folder: its books.
+  for (size_t i = 0; i < folderAllBooks.size(); i++) {
+    if (folderAllIndex[i] == openFolder) folderBooks.push_back(folderAllBooks[i]);
+  }
+  LOG_DBG("LIB", "folders: %u folders, %u TTL books", static_cast<unsigned>(folderNames.size()),
+          static_cast<unsigned>(folderAllBooks.size()));
+}
+
+int LibraryListActivity::folderRowCount() const {
+  const int books = static_cast<int>(folderBooks.size());
+  return openFolder < 0 ? static_cast<int>(folderNames.size()) + books : books;
+}
+
+bool LibraryListActivity::folderRowIsFolder(const int entry) const {
+  return openFolder < 0 && entry >= 0 && entry < static_cast<int>(folderNames.size());
+}
+
+uint16_t LibraryListActivity::folderRowOrdinal(const int entry) const {
+  const int book = openFolder < 0 ? entry - static_cast<int>(folderNames.size()) : entry;
+  if (book < 0 || book >= static_cast<int>(folderBooks.size())) return 0xFFFF;
+  return folderBooks[static_cast<size_t>(book)];
+}
+
+bool LibraryListActivity::folderRowText(const int entry, std::string& title, std::string& author,
+                                        std::string* fileName) {
+  if (folderRowIsFolder(entry)) {
+    title = folderNames[static_cast<size_t>(entry)];
+    const unsigned count = folderCounts[static_cast<size_t>(entry)];
+    author = std::to_string(count) + (count == 1 ? " book" : " books");
+    return true;
+  }
+  const uint16_t ordinal = folderRowOrdinal(entry);
+  library::ClixRecord record{};
+  if (ordinal != 0xFFFF && index.readRecord(ordinal, record)) {
+    if (!index.readAuthor(record, author)) author.clear();
+    if (!index.readTitle(record, title) || title.empty()) index.readName(record, title);
+    if (fileName) index.readName(record, *fileName);
+  }
+  if (title.empty()) title = tr(STR_LIBRARY_UNKNOWN_TITLE);
+  return true;
+}
+
+void LibraryListActivity::enterFolder(const int folder) {
+  if (folder < 0 || folder >= static_cast<int>(folderNames.size())) return;
+  openFolderRow = activeNav().selected;
+  openFolder = folder;
+  buildFolderModel();
+  auto& nav = activeNav();
+  nav.selected = folderRowCount() > 0 ? 1 : 0;
+  nav.top = 0;
+  requestUpdate();
+}
+
+void LibraryListActivity::leaveFolder() {
+  openFolder = -1;
+  buildFolderModel();
+  auto& nav = activeNav();
+  nav.selected = std::min(openFolderRow, folderRowCount());
+  nav.top = 0;
+  nav.followOnBuild = true;
+  requestUpdate();
+}
+
+void LibraryListActivity::activateFolderRow(const int entry) {
+  if (entry < 0 || entry >= folderRowCount()) return;
+  if (folderRowIsFolder(entry)) {
+    enterFolder(entry);
+    return;
+  }
+  const uint16_t ordinal = folderRowOrdinal(entry);
+  library::ClixRecord record{};
+  std::string path;
+  if (ordinal == 0xFFFF || !index.readRecord(ordinal, record) || !index.readPath(record, path)) {
+    LOG_ERR("LIB", "cannot resolve folder row %d", entry);
+    return;
+  }
+  openBookByPath(path);
+}
 
 uint32_t LibraryListActivity::titleInitialFor(const int entry) {
   const uint16_t ordinal = index.ordinalForRow(sortOrder, static_cast<uint16_t>(rowFor(entry)));
@@ -697,6 +852,8 @@ void LibraryListActivity::handleBackAction() {
     requestUpdate();
   } else if (groupsCollapsed) {
     restoreExpandedList();
+  } else if (foldersMode() && openFolder >= 0) {
+    leaveFolder();
   } else if (!tabsFocused() && !degraded) {
     // Keep the current list and viewport while returning focus to the tabs.
     nav.selected = 0;
@@ -725,6 +882,7 @@ bool LibraryListActivity::rowTextFor(const int entry, std::string& title, std::s
   title.clear();
   author.clear();
   if (fileName) fileName->clear();
+  if (foldersMode()) return folderRowText(entry, title, author, fileName);
   if (entry < pinnedCount()) {
     const RecentBook* book = storeBook(entry);
     if (!book) return false;
@@ -775,6 +933,8 @@ bool LibraryListActivity::handleButtons() {
   if (mappedInput.wasLongPressed(MappedInputManager::Button::Confirm, LONG_PRESS_MS)) {
     if (tabsFocused()) {
       if (!degraded) toggleSortDirection();
+    } else if (foldersMode()) {
+      if (count > 0) activateFolderRow(selectedEntry());
     } else if (isRecentSort(sortOrder)) {
       showRecentBookOptions(selectedEntry());
     } else if (deleteEligible()) {
@@ -846,8 +1006,8 @@ void LibraryListActivity::navigateButtons() {
 void LibraryListActivity::buildRows(UiScreen& screen) {
   auto& nav = activeNav();
   const int count = listCount();
-  const bool authorGrouped = isAuthorSort(sortOrder);
-  const bool grouped = !isRecentSort(sortOrder);
+  const bool authorGrouped = isAuthorSort(sortOrder) && !foldersMode();
+  const bool grouped = !isRecentSort(sortOrder) && !foldersMode();
 
   fui::ListProps props;
   props.count = static_cast<uint16_t>(count);
@@ -912,7 +1072,11 @@ void LibraryListActivity::buildRows(UiScreen& screen) {
 
     item.label = title.c_str();
     // Group headings stay bare; every book row gets its file-type icon.
-    if (!groupsCollapsed && !rowFile.empty()) item.icon = listIconFor(UITheme::getFileIcon(rowFile), 32);
+    if (foldersMode() && folderRowIsFolder(entry)) {
+      item.icon = listIconFor(UIIcon::Folder, 32);
+    } else if (!groupsCollapsed && !rowFile.empty()) {
+      item.icon = listIconFor(UITheme::getFileIcon(rowFile), 32);
+    }
     item.actionValue = static_cast<int16_t>(entry);
     winItems.push_back(item);
     rows++;
@@ -1054,11 +1218,14 @@ void LibraryListActivity::drawPositionReadout() const {
 
 const char* LibraryListActivity::headerTitle() const {
   if (!headerSearchTitle.empty()) return headerSearchTitle.c_str();
+  if (foldersMode() && openFolder >= 0 && openFolder < static_cast<int>(folderNames.size())) {
+    return folderNames[static_cast<size_t>(openFolder)].c_str();
+  }
   return degraded ? tr(STR_LIBRARY_TITLE_UNSORTED) : tr(STR_LIBRARY);
 }
 
 void LibraryListActivity::drawHoldHelp() const {
-  if (mappedInput.hasTouch() || groupsCollapsed) return;
+  if (mappedInput.hasTouch() || groupsCollapsed || foldersMode()) return;
   const char* help = nullptr;
   if (tabsFocused() && !degraded)
     help = tr(STR_LIBRARY_HOLD_SORT);

@@ -21,6 +21,9 @@
 #include "XtcReaderActivity.h"
 #include "activities/RenderLock.h"
 #include "sync/ReadingSessionLog.h"
+#include "ttl/TtlScriptFont.h"
+#include "ttl/TtlSyncCore.h"
+#include "ttl/TtlSystemFiles.h"
 #include "util/PluginEvents.h"
 
 ReaderActivity::ReaderActivity(const char* name, GfxRenderer& renderer, MappedInputManager& mappedInput,
@@ -85,6 +88,13 @@ void ReaderActivity::onEnter() {
   if (!loadBook()) {
     if (!handleLoadFailure()) finish();
     return;
+  }
+
+  {
+    // Tamil book/article (dc:language "ta" or Tamil title): swap in the installed Tamil SD
+    // family for this session only; any other book restores the saved font.
+    RenderLock lock;
+    ttl::ttlApplyScriptFont(renderer, getBookLanguage(), getBookTitle());
   }
 
   requestUpdate();
@@ -177,6 +187,18 @@ void ReaderActivity::flushReaderSession() {
 }
 
 bool ReaderActivity::handleBackNavigation() {
+  // A news article is opened from the News page, so Back (short or long) returns
+  // there with the next article selected instead of dropping to Home or the file browser.
+  // Like the other Back paths, the reading surface ignores the left-edge Back swipe.
+  if (ttl::ttlIsNewsBookPath(bookPath) && mappedInput.homeButtonAction() != HomeButtonAction::FileBrowser &&
+      !mappedInput.wasBackGesture()) {
+    const bool backTriggered =
+        mappedInput.wasLongPressed(MappedInputManager::Button::Back, ReaderUtils::GO_BACK_OR_HOME_MS) ||
+        mappedInput.wasReleased(MappedInputManager::Button::Back);
+    if (!backTriggered) return false;
+    activityManager.goToNews(ttl::ttlBackFromNewsArticle(bookPath));
+    return true;
+  }
   return ReaderUtils::handleBackNavigation(mappedInput, activityManager, bookPath.c_str(),
                                            {this, [](void* ctx) { static_cast<ReaderActivity*>(ctx)->onGoHome(); }});
 }
@@ -187,6 +209,13 @@ void ReaderActivity::clearEndOfBookOptionsIfNeeded() {
   RenderLock lock(*this);
   endOfBookOptionsReady.store(false, std::memory_order_release);
   endOfBookOptions.reset();
+}
+
+bool ReaderActivity::maybeReturnToNewsAtEnd() {
+  if (!isAtEndOfBook() || !ttl::ttlIsNewsBookPath(bookPath)) return false;
+  const ttl::TtlNewsResume resume = ttl::ttlFinishNewsArticle(bookPath);
+  activityManager.goToNews(resume);
+  return true;
 }
 
 bool ReaderActivity::endOfBookMenuActive() const {
@@ -202,6 +231,9 @@ bool ReaderActivity::handleEndOfBookMenu(const bool suppressConfirmRelease) {
   switch (endOfBookOptions->handleMenuInput(mappedInput, &openPath)) {
     case EndOfBookOptions::Action::OpenBook:
       activityManager.goToReader(openPath);
+      return true;
+    case EndOfBookOptions::Action::OpenNews:
+      activityManager.goToNews(openPath);
       return true;
     case EndOfBookOptions::Action::GoHome:
       onGoHome();
@@ -238,6 +270,7 @@ bool ReaderActivity::handleEndOfBookPageTurn(const bool prevTriggered, const boo
 void ReaderActivity::loop() {
   rememberBookOnceRendered();
   clearEndOfBookOptionsIfNeeded();
+  if (maybeReturnToNewsAtEnd()) return;
   if (handleEndOfBookMenu()) return;
   if (handleFormatInput()) return;
   if (handleBackNavigation()) return;
@@ -256,11 +289,15 @@ void ReaderActivity::loop() {
   const bool changed = skip ? skipPages(prevTriggered ? -10 : 10) : pageTurn(!prevTriggered);
   // A skip is navigation, not reading: it never counts toward session dwell.
   notePageTurn(!skip && !prevTriggered, changed);
+  if (changed && maybeReturnToNewsAtEnd()) return;
   if (changed && (touch.prev || touch.next)) haptic_feedback::touchAction(skip);
   requestUpdate();
 }
 
 void ReaderActivity::render(RenderLock&&) {
+  if (isAtEndOfBook() && ttl::ttlIsNewsBookPath(bookPath)) {
+    return;
+  }
   if (isAtEndOfBook()) {
     if (!endOfBookOptions) {
       endOfBookOptions = makeUniqueNoThrow<EndOfBookOptions>(renderer);

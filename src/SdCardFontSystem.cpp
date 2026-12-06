@@ -279,7 +279,7 @@ void SdCardFontSystem::ensureLoaded(GfxRenderer& renderer, [[maybe_unused]] cons
   }
 
 #if CROSSPOINT_VECTOR_FONTS
-  const char* wantedFamily = SETTINGS.sdFontFamilyName;
+  const char* wantedFamily = SETTINGS.readerFontFamilyName();
   const char* savedUiFamily = SETTINGS.uiFontFamilyName;
   if (!*savedUiFamily || (uiFontRecoveryPending_ && strcmp(savedUiFamily, activeUiFontName_) == 0)) {
     uiFontRecoveryPending_ = false;
@@ -311,7 +311,7 @@ void SdCardFontSystem::ensureLoaded(GfxRenderer& renderer, [[maybe_unused]] cons
 }
 
 void SdCardFontSystem::ensureReaderFontLoaded(GfxRenderer& renderer, const bool registryWasDirty) {
-  const char* wantedFamily = SETTINGS.sdFontFamilyName;
+  const char* wantedFamily = SETTINGS.readerFontFamilyName();
 #if CROSSPOINT_VECTOR_FONTS
   // Vector (.ttf/.otf) family selected: route through the FreeInkFont path and
   // drop any pre-rasterized (.cpfont) font that was loaded.

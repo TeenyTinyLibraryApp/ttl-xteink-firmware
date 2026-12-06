@@ -392,6 +392,15 @@ void forEachBaseSetting(SettingVisitor visit, void* context) {
   // on next WiFi connect, which is useful when crossing time zones.
   emit(SettingInfo::Toggle(StrId::STR_CLOCK_SYNCED, &CrossPointSettings::clockHasBeenSynced, "clockHasBeenSynced",
                            StrId::STR_CUSTOMISE_STATUS_BAR));
+  // TTL News retention: persisted here, edited on the TTL Sync page (not a Settings row).
+  {
+    SettingInfo keepNews = SettingInfo::Value(
+        StrId::STR_NONE_OPT, &CrossPointSettings::ttlNewsKeepDays,
+        {CrossPointSettings::TTL_NEWS_KEEP_DAYS_MIN, CrossPointSettings::TTL_NEWS_KEEP_DAYS_MAX, 1}, "ttlNewsKeepDays");
+    keepNews.nameText = "Keep news on device";
+    keepNews.webHidden = true;
+    emit(std::move(keepNews));
+  }
   if (BoardConfig::hasHomeKey()) {
     for (unsigned i = 0; i < 3; ++i) {
       emit(SettingInfo::StaticEnum(home_button::GESTURE_LABELS[i], home_button::FIELDS[i], home_button::ACTION_LABELS,

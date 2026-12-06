@@ -359,3 +359,46 @@ void LyraTheme::drawButtonMenu(GfxRenderer& renderer, Rect rect, int buttonCount
     renderer.drawText(UI_12_FONT_ID, textX, textY, label, true);
   }
 }
+
+Rect LyraTheme::buttonMenuRowRect(const GfxRenderer&, Rect rect, int index, int, int) const {
+  const int pad = LyraMetrics::values.contentSidePadding;
+  const int rowH = LyraMetrics::values.menuRowHeight;
+  const int y = rect.y + index * (LyraMetrics::values.menuRowHeight + LyraMetrics::values.menuSpacing);
+  return Rect{rect.x + pad, y, rect.width - pad * 2, rowH};
+}
+
+void LyraTheme::drawHomeStyleSelection(GfxRenderer& renderer, Rect rect) const {
+  renderer.fillRoundedRect(rect.x, rect.y, rect.width, rect.height, cornerRadius, Color::LightGray);
+}
+
+bool LyraTheme::homeStyleSelectionInvertsText() const { return false; }
+
+void LyraTheme::drawSplitMenuRow(GfxRenderer& renderer, Rect rect, int index, int selectedIndex, int buttonCount,
+                                 const char* leftLabel, const char* rightLabel, bool leftActive, UIIcon leftIcon,
+                                 UIIcon rightIcon) const {
+  const Rect row = buttonMenuRowRect(renderer, rect, index, selectedIndex, buttonCount);
+  if (row.width <= 0 || row.height <= 0) return;
+  renderer.fillRoundedRect(row.x, row.y, row.width, row.height, cornerRadius, Color::White);
+  const int gap = 6;
+  const int leftW = std::max(20, (row.width - gap) * 58 / 100);
+  const int rightW = std::max(20, row.width - gap - leftW);
+  const bool rowOn = selectedIndex == index;
+  const auto drawHalf = [&](int x, int w, const char* label, UIIcon icon, bool on) {
+    if (on && rowOn) drawHomeStyleSelection(renderer, Rect{x, row.y, w, row.height});
+    const int font = UI_12_FONT_ID;
+    const int lineH = renderer.getLineHeight(font);
+    const int textY = row.y + (row.height - lineH) / 2;
+    int textX = x + 12;
+    const uint8_t* iconBitmap = iconForName(icon);
+    if (iconBitmap != nullptr) {
+      const int iconY = row.y + std::max(0, (row.height - mainMenuIconSize) / 2);
+      renderer.drawIcon(iconBitmap, textX, iconY, mainMenuIconSize);
+      textX += mainMenuIconSize + hPaddingInSelection + 2;
+    }
+    const int maxW = std::max(8, x + w - 6 - textX);
+    const std::string truncated = renderer.truncatedText(font, label, maxW);
+    renderer.drawText(font, textX, textY, truncated.c_str(), true);
+  };
+  drawHalf(row.x, leftW, leftLabel, leftIcon, leftActive);
+  drawHalf(row.x + leftW + gap, rightW, rightLabel, rightIcon, !leftActive);
+}
