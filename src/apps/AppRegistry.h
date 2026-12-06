@@ -1,0 +1,25 @@
+#pragma once
+
+#include <cstddef>
+#include <string>
+
+#include "apps/BuiltinApp.h"
+
+namespace apps {
+
+struct AppList {
+  const BuiltinApp* first;
+  size_t size;
+  const BuiltinApp* begin() const { return first; }
+  const BuiltinApp* end() const { return first + size; }
+};
+
+// Number of built-in apps; lets Home size its row buffers at compile time.
+inline constexpr size_t kBuiltinAppCount = 2;
+
+// Built-in apps in Home order.
+AppList all();
+const BuiltinApp* byHomeItem(HomeMenuItem item);
+const BuiltinApp* byActivityName(const std::string& name);
+
+}  // namespace apps

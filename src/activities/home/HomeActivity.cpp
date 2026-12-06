@@ -15,6 +15,7 @@
 #include <Xtc.h>
 
 #include <algorithm>
+#include <array>
 #include <cstring>
 #include <vector>
 
@@ -23,13 +24,47 @@
 #include "HapticFeedback.h"
 #include "MappedInputManager.h"
 #include "RecentBooksStore.h"
+#include "apps/AppRegistry.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
-#include "ttl/TtlSyncCore.h"
 #include "util/BookProgress.h"
 
+int HomeActivity::menuItemToIndex(const HomeMenuItem item, const HomeMenuItem slot) {
+  int i = 0;
+  if (item == HomeMenuItem::FILE_BROWSER) return i;
+  ++i;
+  if (item == HomeMenuItem::LIBRARY) return i;
+  ++i;
+  if (slot != HomeMenuItem::NONE && item == slot) return i;
+  if (item == HomeMenuItem::PLUGINS) return 0;
+  if (slot != HomeMenuItem::NONE) ++i;
+  // File Transfer also opens the OPDS browser, so it returns there without its slot.
+  if (item == HomeMenuItem::FILE_TRANSFER || item == HomeMenuItem::OPDS_BROWSER) return i;
+  ++i;
+  for (const auto& app : apps::all()) {
+    if (item == app.homeItem) return i;
+    ++i;
+  }
+  if (item == HomeMenuItem::SETTINGS_MENU) return i;
+  return 0;
+}
+
+HomeMenuItem HomeActivity::indexToMenuItem(const int idx, const HomeMenuItem slot) {
+  int i = 0;
+  if (idx == i++) return HomeMenuItem::FILE_BROWSER;
+  if (idx == i++) return HomeMenuItem::LIBRARY;
+  if (slot != HomeMenuItem::NONE && idx == i++) return slot;
+  if (idx == i++) return HomeMenuItem::FILE_TRANSFER;
+  const auto list = apps::all();
+  if (idx >= i && idx < i + static_cast<int>(list.size)) return list.first[idx - i].homeItem;
+  i += static_cast<int>(list.size);
+  if (idx == i) return HomeMenuItem::SETTINGS_MENU;
+  return HomeMenuItem::NONE;
+}
+
 int HomeActivity::getMenuItemCount() const {
-  int count = 6;  // Browse, Library, File transfer, News, TTL Sync, Settings
+  // Browse, Library, File transfer, Settings, plus one row per built-in app
+  int count = 4 + static_cast<int>(apps::all().size);
   if (!recentBooks.empty()) {
     count += recentBooks.size();
   }
@@ -336,7 +371,8 @@ void HomeActivity::loop() {
       return;
     }
     const int menuIndex = selectorIndex - static_cast<int>(recentBooks.size());
-    switch (indexToMenuItem(menuIndex, slotItem())) {
+    const HomeMenuItem item = indexToMenuItem(menuIndex, slotItem());
+    switch (item) {
       case HomeMenuItem::FILE_BROWSER:
         onFileBrowserOpen();
         break;
@@ -352,19 +388,13 @@ void HomeActivity::loop() {
       case HomeMenuItem::FILE_TRANSFER:
         onFileTransferOpen();
         break;
-      case HomeMenuItem::NEWS:
-        if (newsDeliverNow_)
-          onDeliverNewspaper();
-        else
-          onNewsOpen();
-        break;
-      case HomeMenuItem::TTL_SYNC:
-        onTtlSyncOpen();
-        break;
       case HomeMenuItem::SETTINGS_MENU:
         onSettingsOpen();
         break;
       default:
+        if (const apps::BuiltinApp* app = apps::byHomeItem(item)) {
+          (splitRight_ && app->split ? app->split->openRight : app->open)(activityManager);
+        }
         break;
     }
   };
@@ -372,7 +402,7 @@ void HomeActivity::loop() {
   // Cover grid home splits navigation by button group (see below); the flat
   // next/previous cycle is for the classic list home only.
   if (!coverGridUi) {
-    if (isNewsMenuSelected()) {
+    if (selectedSplitApp()) {
       buttonNavigator.onPressAndContinuous({MappedInputManager::Button::Down}, [this, menuCount] {
         selectorIndex = ButtonNavigator::nextIndex(selectorIndex, menuCount);
         requestUpdate();
@@ -382,14 +412,14 @@ void HomeActivity::loop() {
         requestUpdate();
       });
       buttonNavigator.onPress({MappedInputManager::Button::Left}, [this] {
-        if (newsDeliverNow_) {
-          newsDeliverNow_ = false;
+        if (splitRight_) {
+          splitRight_ = false;
           requestUpdate();
         }
       });
       buttonNavigator.onPress({MappedInputManager::Button::Right}, [this] {
-        if (!newsDeliverNow_) {
-          newsDeliverNow_ = true;
+        if (!splitRight_) {
+          splitRight_ = true;
           requestUpdate();
         }
       });
@@ -597,20 +627,27 @@ void HomeActivity::render(RenderLock&&) {
                           std::bind(&HomeActivity::storeCoverBuffer, this), continueReadingProgress);
 
   // Build menu items dynamically
-  std::vector<const char*> menuItems = {tr(STR_BROWSE_FILES), tr(STR_LIBRARY),       tr(STR_FILE_TRANSFER), "News",
-                                        "TTL Sync",           tr(STR_SETTINGS_TITLE)};
-  std::vector<UIIcon> menuIcons = {Folder, Library, Transfer, Book, Wifi, Settings};
-
+  const auto builtinApps = apps::all();
+  // Fixed-size row buffers on the stack: no heap work per render.
+  constexpr size_t kMaxRows = 6 + apps::kBuiltinAppCount;  // Continue, Browse, Library, slot, Transfer, apps, Settings
+  std::array<const char*, kMaxRows> menuItems{};
+  std::array<UIIcon, kMaxRows> menuIcons{};
+  size_t rowCount = 0;
+  const auto addRow = [&](const char* label, const UIIcon icon) {
+    menuItems[rowCount] = label;
+    menuIcons[rowCount] = icon;
+    ++rowCount;
+  };
+  // Insert Continue Reading at the top if enabled in theme
+  if (metrics.homeContinueReadingInMenu && !recentBooks.empty()) addRow(tr(STR_CONTINUE_READING), Book);
+  addRow(tr(STR_BROWSE_FILES), Folder);
+  addRow(tr(STR_LIBRARY), Library);
   if (slotItem() != HomeMenuItem::NONE) {
-    menuItems.insert(menuItems.begin() + 2, hasPlugins ? tr(STR_PLUGINS) : tr(STR_OPDS_BROWSER));
-    menuIcons.insert(menuIcons.begin() + 2, hasPlugins ? Plugins : Book);
+    addRow(hasPlugins ? tr(STR_PLUGINS) : tr(STR_OPDS_BROWSER), hasPlugins ? Plugins : Book);
   }
-
-  if (metrics.homeContinueReadingInMenu && !recentBooks.empty()) {
-    // Insert Continue Reading at the top if enabled in theme
-    menuItems.insert(menuItems.begin(), tr(STR_CONTINUE_READING));
-    menuIcons.insert(menuIcons.begin(), Book);
-  }
+  addRow(tr(STR_FILE_TRANSFER), Transfer);
+  for (const auto& app : builtinApps) addRow(app.label, app.icon);
+  addRow(tr(STR_SETTINGS_TITLE), Settings);
 
   const Rect menuRect{content.x, metrics.homeTopPadding + metrics.homeCoverTileHeight + metrics.homeMenuTopOffset,
                       content.width,
@@ -619,13 +656,17 @@ void HomeActivity::render(RenderLock&&) {
   const int renderedSelected =
       metrics.homeContinueReadingInMenu ? selectorIndex : selectorIndex - static_cast<int>(recentBooks.size());
   GUI.drawButtonMenu(
-      renderer, menuRect, static_cast<int>(menuItems.size()), renderedSelected,
+      renderer, menuRect, static_cast<int>(rowCount), renderedSelected,
       [&menuItems](int index) { return std::string(menuItems[index]); },
       [&menuIcons](int index) { return menuIcons[index]; });
-  const int newsRow = newsRenderedRowIndex(static_cast<int>(menuItems.size()));
-  if (newsRow >= 0) {
-    GUI.drawSplitMenuRow(renderer, menuRect, newsRow, renderedSelected, static_cast<int>(menuItems.size()), "Newspaper",
-                         "Deliver Now", !newsDeliverNow_, Book, Wifi);
+  const int renderedMenuCount = static_cast<int>(rowCount);
+  const int renderedBase = metrics.homeContinueReadingInMenu && !recentBooks.empty() ? 1 : 0;
+  for (const auto& app : builtinApps) {
+    if (!app.split) continue;
+    const int row = renderedBase + menuItemToIndex(app.homeItem, slotItem());
+    if (row < 0 || row >= renderedMenuCount) continue;
+    GUI.drawSplitMenuRow(renderer, menuRect, row, renderedSelected, renderedMenuCount, app.split->leftLabel,
+                         app.split->rightLabel, !splitRight_, app.split->leftIcon, app.split->rightIcon);
   }
 
   const auto labels = mappedInput.mapLabels(recentBooks.empty() ? "" : tr(STR_RESUME), tr(STR_SELECT), tr(STR_DIR_UP),
@@ -650,28 +691,11 @@ void HomeActivity::onLibraryOpen() { activityManager.goToLibrary(); }
 
 void HomeActivity::onSettingsOpen() { activityManager.goToSettings(); }
 
-void HomeActivity::onTtlSyncOpen() { activityManager.goToTtlSync(); }
-
-bool HomeActivity::isNewsMenuSelected() const {
-  if (selectorIndex < static_cast<int>(recentBooks.size())) return false;
+const apps::BuiltinApp* HomeActivity::selectedSplitApp() const {
+  if (selectorIndex < static_cast<int>(recentBooks.size())) return nullptr;
   const int menuIndex = selectorIndex - static_cast<int>(recentBooks.size());
-  return indexToMenuItem(menuIndex, slotItem()) == HomeMenuItem::NEWS;
-}
-
-int HomeActivity::newsRenderedRowIndex(const int renderedMenuCount) const {
-  const auto& metrics = UITheme::getInstance().getMetrics();
-  const int menuIndex = menuItemToIndex(HomeMenuItem::NEWS, slotItem());
-  const int rendered = metrics.homeContinueReadingInMenu && !recentBooks.empty() ? menuIndex + 1 : menuIndex;
-  if (rendered < 0 || rendered >= renderedMenuCount) return -1;
-  return rendered;
-}
-
-void HomeActivity::onNewsOpen() { activityManager.goToNews(); }
-
-void HomeActivity::onDeliverNewspaper() {
-  ttl::TtlNewsResume resume;
-  resume.startRefresh = true;
-  activityManager.goToNews(std::move(resume));
+  const apps::BuiltinApp* app = apps::byHomeItem(indexToMenuItem(menuIndex, slotItem()));
+  return app && app->split ? app : nullptr;
 }
 
 void HomeActivity::onFileTransferOpen() { activityManager.goToFileTransfer(); }
