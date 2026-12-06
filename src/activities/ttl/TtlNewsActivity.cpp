@@ -126,13 +126,9 @@ void TtlNewsActivity::onExit() {
 void TtlNewsActivity::applyNewsScriptFont() {
   // Tamil titles need a Tamil SD family registered as the UI fallback. Swap it in here, before
   // any Wi-Fi/TLS work, so the list and the download screen render Tamil instead of boxes.
-  bool tamil = false;
-  for (const auto& entry : entries_) {
-    if (ttl::ttlNeedsTamilFont(entry.lang, entry.title) || ttl::ttlHasTamilScript(entry.source)) {
-      tamil = true;
-      break;
-    }
-  }
+  const bool tamil = std::any_of(entries_.begin(), entries_.end(), [](const ttl::TtlNewsIndexEntry& entry) {
+    return ttl::ttlNeedsTamilFont(entry.lang, entry.title) || ttl::ttlHasTamilScript(entry.source);
+  });
   if (!tamil) return;  // keep whatever is loaded; the reader restores the saved font for other books
   RenderLock lock;
   ttl::ttlApplyScriptFont(renderer, "ta", "");
@@ -178,28 +174,21 @@ void TtlNewsActivity::rebuildToc() {
 void TtlNewsActivity::applyResume() {
   if (currentLayout() != Layout::Ready) return;
   if (!resume_.source.empty()) {
-    for (size_t i = 0; i < sources_.size(); ++i) {
-      if (sources_[i] == resume_.source) {
-        sourceIndex_ = static_cast<int>(i);
-        break;
-      }
-    }
+    const auto source = std::find_if(sources_.begin(), sources_.end(),
+                                     [this](const std::string& name) { return name == resume_.source; });
+    if (source != sources_.end()) sourceIndex_ = static_cast<int>(source - sources_.begin());
     rebuildToc();
   }
   if (!resume_.articleFilename.empty()) {
-    for (size_t i = 0; i < toc_.size(); ++i) {
-      if (toc_[i].kind == ttl::TtlNewsTocKind::Article && toc_[i].filename == resume_.articleFilename) {
-        focusRow_ = static_cast<int>(i);
-        break;
-      }
-    }
+    const auto article = std::find_if(toc_.begin(), toc_.end(), [this](const ttl::TtlNewsTocRow& row) {
+      return row.kind == ttl::TtlNewsTocKind::Article && row.filename == resume_.articleFilename;
+    });
+    if (article != toc_.end()) focusRow_ = static_cast<int>(article - toc_.begin());
   } else if (!resume_.section.empty()) {
-    for (size_t i = 0; i < toc_.size(); ++i) {
-      if (toc_[i].kind == ttl::TtlNewsTocKind::Article && toc_[i].section == resume_.section) {
-        focusRow_ = static_cast<int>(i);
-        break;
-      }
-    }
+    const auto section = std::find_if(toc_.begin(), toc_.end(), [this](const ttl::TtlNewsTocRow& row) {
+      return row.kind == ttl::TtlNewsTocKind::Article && row.section == resume_.section;
+    });
+    if (section != toc_.end()) focusRow_ = static_cast<int>(section - toc_.begin());
   }
   if (focusRow_ < 0 || focusRow_ >= static_cast<int>(toc_.size()) ||
       toc_[static_cast<size_t>(focusRow_)].kind != ttl::TtlNewsTocKind::Article) {
@@ -728,8 +717,8 @@ void TtlNewsActivity::drawPageDots(const int x, const int y, const int width, co
 }
 
 void TtlNewsActivity::drawFooter() {
-  const char* confirm = currentLayout() == Layout::Ready ? "Open" : "";
-  const auto labels = mappedInput.mapLabels("Back", confirm, currentLayout() == Layout::Ready ? "Up" : "",
+  const char* confirmed = currentLayout() == Layout::Ready ? "Open" : "";
+  const auto labels = mappedInput.mapLabels("Back", confirmed, currentLayout() == Layout::Ready ? "Up" : "",
                                             currentLayout() == Layout::Ready ? "Down" : "");
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
 }

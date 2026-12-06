@@ -5,7 +5,9 @@
 
 #include <Logging.h>
 
+#include <algorithm>
 #include <cstring>
+#include <iterator>
 #include <vector>
 
 #include "CrossPointSettings.h"
@@ -21,7 +23,8 @@ bool ttlApplyScriptFont(GfxRenderer& renderer, const std::string& lang, const st
     std::vector<std::string> names;
     const auto& families = sdFontSystem.registry().getFamilies();
     names.reserve(families.size());
-    for (const auto& family : families) names.push_back(family.name);
+    std::transform(families.begin(), families.end(), std::back_inserter(names),
+                   [](const auto& family) { return family.name; });
     wanted = ttlPickScriptFontFamily(names, lang, sample);
     if (wanted.empty()) LOG_DBG("TTL", "No Tamil SD font installed; keeping the current font");
   }

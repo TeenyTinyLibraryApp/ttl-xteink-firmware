@@ -458,7 +458,6 @@ int pruneNews(const std::vector<std::string>& keep) {
 }
 
 struct SyncTarget {
-  std::string manifestUrl;
   const char* directory = ttl::kBookDirectory;
   bool news = false;
 };
