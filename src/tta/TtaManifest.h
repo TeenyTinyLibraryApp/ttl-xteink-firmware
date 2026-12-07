@@ -20,6 +20,7 @@ enum Permission : uint8_t {
   kPermStore = 1u << 2,     // "store": store_get / store_set
   kPermInRead = 1u << 3,    // "in.read": In/ files
   kPermOutWrite = 1u << 4,  // "out.write": Out/ files
+  kPermView = 1u << 5,      // "view": firmware list view + document open (host API v2)
 };
 
 struct Manifest {

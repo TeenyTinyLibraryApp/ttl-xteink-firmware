@@ -29,9 +29,10 @@ inline constexpr uint8_t kMaxPackageEntries = 4;
 inline constexpr uint32_t kCallBudgetMs = 1000;  // watchdog per export call
 inline constexpr uint32_t kMaxOutFileBytes = 64 * 1024;
 inline constexpr uint8_t kMaxOutFiles = 8;  // so Out/ stays <= 512 KB
-inline constexpr uint16_t kCoreBuild = 1;   // manifest minCore is compared with this
-inline constexpr uint8_t kAbi = 1;          // host API version; manifest abi must be <= this
+inline constexpr uint16_t kCoreBuild = 2;   // manifest minCore is compared with this (2 = host API v2)
+inline constexpr uint8_t kAbi = 2;          // host API version; manifest abi must be <= this
 inline constexpr const char* kAppsRoot = "/TTL/System/Apps/";
+inline constexpr const char* kNewsAppId = "news";     // the News app: sync mirrors the news files into its In/
 inline constexpr const char* kInboxDir = ".inbox";    // Apps/.inbox/*.tta: packages waiting to be installed
 inline constexpr const char* kDownloadDir = ".dl";    // Apps/.dl/<id>.tta: a synced package on its way to the installer
 inline constexpr const char* kSwapJournal = ".swap";  // Apps/.swap: id of the app whose install is in flight
@@ -72,6 +73,27 @@ inline std::string pendingPath(const std::string_view id) {
   std::string path(kAppsRoot);
   path.append(kPendingDir).append("/").append(id);
   return path;
+}
+
+// An app's In/ file opened in the normal reader: "/TTL/System/Apps/<id>/In/<file>" -> {id, file}.
+// Empty views for any other path, so the reader knows where Back goes.
+struct DocRef {
+  std::string_view appId;
+  std::string_view file;
+};
+inline DocRef docOfInPath(std::string_view path) {
+  const std::string_view root(kAppsRoot);
+  if (path.size() <= root.size() || path.compare(0, root.size(), root) != 0) return {};
+  path.remove_prefix(root.size());
+  const size_t slash = path.find('/');
+  if (slash == std::string_view::npos) return {};
+  const std::string_view id = path.substr(0, slash);
+  const std::string_view rest = path.substr(slash + 1);
+  constexpr std::string_view kIn = "In/";
+  if (rest.size() <= kIn.size() || rest.compare(0, kIn.size(), kIn) != 0) return {};
+  const std::string_view file = rest.substr(kIn.size());
+  if (!isSafeAppId(id) || !isSafeFileName(file)) return {};
+  return {id, file};
 }
 
 // Out/ quota: one file <= kMaxOutFileBytes, at most kMaxOutFiles files (a new name counts as one more).

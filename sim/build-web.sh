@@ -15,14 +15,20 @@ mkdir -p "$OUT"
 cp "$B/program.js" "$OUT/ttl-sim.js"
 cp "$B/program.wasm" "$OUT/program.wasm"
 cp sim/web/* "$OUT/"
-# Seed SD image: the TTA Click app as the device would get it.
-python3 - "$ROOT" "$OUT" <<'PY'
+# Seed SD image: the TTA Click app as the device would get it, plus the News view test app
+# (host API v2) with its sample In/ articles.
+SAMPLE="$(mktemp -d)"
+python3 tta-apps/news/make-sample.py "$SAMPLE" >/dev/null
+python3 - "$ROOT" "$OUT" "$SAMPLE" <<'PY'
 import sys, os, zipfile
-root, out = sys.argv[1], sys.argv[2]
-src = os.path.join(root, "tta-apps", "click")
+root, out, sample = sys.argv[1], sys.argv[2], sys.argv[3]
 with zipfile.ZipFile(os.path.join(out, "sd-seed.zip"), "w", zipfile.ZIP_DEFLATED) as z:
-    for n in ("app.json", "app.wasm"):
-        z.write(os.path.join(src, n), "TTL/System/Apps/click/System/" + n)
+    for app in ("click", "news"):
+        src = os.path.join(root, "tta-apps", app)
+        for n in ("app.json", "app.wasm"):
+            z.write(os.path.join(src, n), f"TTL/System/Apps/{app}/System/" + n)
+    for n in sorted(os.listdir(os.path.join(sample, "In"))):
+        z.write(os.path.join(sample, "In", n), "TTL/System/Apps/news/In/" + n)
 with zipfile.ZipFile(out.rstrip("/") + ".zip", "w", zipfile.ZIP_DEFLATED) as z:
     for n in sorted(os.listdir(out)):
         z.write(os.path.join(out, n), "ttl-sim/" + n)

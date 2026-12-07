@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "id": "news",
+  "name": "News",
+  "version": "1.0.0",
+  "build": 1,
+  "summary": "News from your portal",
+  "icon": "Recent",
+  "abi": 2,
+  "minCore": 2,
+  "entry": "app.wasm",
+  "memory": { "linear": 8192, "stack": 2048 },
+  "permissions": ["ui", "input", "store", "view"],
+  "surfaces": { "page": true }
+}
