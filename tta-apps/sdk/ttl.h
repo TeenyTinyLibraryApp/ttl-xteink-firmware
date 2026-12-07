@@ -1,5 +1,5 @@
-// Teeny Tiny Apps SDK, host API v2 (module "ttl"; v1 calls first, v2 "view_*" last). Header for apps built with clang --target=wasm32.
-// Every call takes and returns i32; strings are (pointer, length) in the app's own memory.
+// Teeny Tiny Apps SDK, host API v2 (module "ttl"; v1 calls first, v2 "view_*" last). Header for apps built with clang
+// --target=wasm32. Every call takes and returns i32; strings are (pointer, length) in the app's own memory.
 #pragma once
 #include <stdint.h>
 
