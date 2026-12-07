@@ -28,6 +28,9 @@ enum class HomeMenuItem {
   FILE_TRANSFER,
   NEWS,
   TTL_SYNC,
+#if TTA_ENABLED
+  TTA_APPS,  // Teeny Tiny Apps list (installed apps from the SD registry)
+#endif
   SETTINGS_MENU
 };
 
@@ -105,6 +108,9 @@ class ActivityManager {
   void goToBrowser();
   void goToPlugins();
   void goToTtlSync();
+#if TTA_ENABLED
+  void goToTtaApps();
+#endif
   void goToNews(std::string sourceName = {});
   void goToNews(ttl::TtlNewsResume resume);
   void goToReader(std::string path, bool allowFastInitialRefresh = false);

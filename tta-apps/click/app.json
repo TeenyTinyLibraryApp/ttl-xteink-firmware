@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "id": "click",
+  "name": "Click",
+  "version": "1.0.0",
+  "build": 1,
+  "summary": "Tap counter",
+  "icon": "Recent",
+  "abi": 1,
+  "minCore": 1,
+  "entry": "app.wasm",
+  "memory": { "linear": 16384, "stack": 2048 },
+  "permissions": ["ui", "input", "store"],
+  "surfaces": { "page": true }
+}

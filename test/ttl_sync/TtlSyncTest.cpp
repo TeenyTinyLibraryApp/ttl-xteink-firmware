@@ -21,7 +21,7 @@ std::string repoFile(const std::string& relative) { return readFile(std::string(
 }  // namespace
 
 TEST(TtlVersion, LabelIsTheRelease) {
-  EXPECT_STREQ(ttl::kVersionNumber, "0.4.10");
+  EXPECT_STREQ(ttl::kVersionNumber, "0.7.0");
   EXPECT_EQ(std::string(ttl::kVersionLabel), std::string("TTL ") + ttl::kVersionNumber);
   EXPECT_TRUE(ttl::kFirmwareOtaEnabled);
   EXPECT_STREQ(ttl::kDefaultServerUrl, "https://teenytinylibrary.app");
@@ -40,8 +40,8 @@ TEST(TtlVersion, LabelIsTheRelease) {
 
 TEST(TtlVersion, ReleaseSourcesKeepTheVersion) {
   const std::string ini = repoFile("platformio.ini");
-  EXPECT_NE(ini.find("version = 0.4.10"), std::string::npos);
-  EXPECT_NE(ini.find("-DTTL_VERSION_NUMBER=\\\"0.4.10\\\""), std::string::npos);
+  EXPECT_NE(ini.find("version = 0.7.0"), std::string::npos);
+  EXPECT_NE(ini.find("-DTTL_VERSION_NUMBER=\\\"0.7.0\\\""), std::string::npos);
   EXPECT_NE(ini.find("-DTTL_DISABLE_FIRMWARE_OTA=1"), std::string::npos);
   EXPECT_EQ(ini.find("-DCROSSPOINT_VERSION=\\\"${crosspoint.version}\\\""), std::string::npos);
   EXPECT_NE(ini.find("-DCROSSPOINT_VERSION=\\\"TTL ${crosspoint.version}\\\""), std::string::npos);
@@ -290,6 +290,11 @@ TEST(TtlSemVer, ComparesMajorMinorPatchNumerically) {
   EXPECT_EQ(ttl::compareSemVer("ttl 0.2", "0.2.0"), 0);
   EXPECT_LT(ttl::compareSemVer("0.2.0", "0.2.1"), 0);
   EXPECT_GT(ttl::compareSemVer("1.0.0", "0.9.9"), 0);
+  // A pre-release (spike/test build) sorts before its release, so 0.7.0 still updates a 0.7.0-spike device.
+  EXPECT_LT(ttl::compareSemVer("0.7.0-spike", "0.7.0"), 0);
+  EXPECT_GT(ttl::compareSemVer("0.7.0", "TTL 0.7.0-spike"), 0);
+  EXPECT_GT(ttl::compareSemVer("0.7.0", "0.6.1"), 0);  // the release is offered to a 0.6.1 device
+  EXPECT_EQ(ttl::compareSemVer("0.7.0", "0.7.0"), 0);
 }
 
 TEST(TtlFirmwareManifest, ParsesThePortalObject) {

@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Teeny Tiny Library — X4 simulator</title>
+<!-- SharedArrayBuffer (firmware render task = pthread) needs cross-origin isolation.
+     This service worker adds COOP/COEP on hosts that cannot set headers. -->
+<script src="coi-serviceworker.min.js"></script>
+<link rel="stylesheet" href="sim.css">
+</head>
+<body>
+<header>
+  <h1>Teeny Tiny Library · X4 simulator</h1>
+  <p class="sim-note">Runs the real TTL firmware code compiled for the browser.
+    <b>Simulated:</b> Wi‑Fi / Sync / News download / OTA (offline), battery (fixed), e‑ink refresh (instant, no ghosting), SD card (browser storage).</p>
+</header>
+<main>
+  <div class="device">
+    <div class="power-btn"><button data-key="p" title="Power (P)">⏻</button></div>
+    <div class="screen-wrap">
+      <canvas id="canvas" width="480" height="800" tabindex="-1" oncontextmenu="event.preventDefault()"></canvas>
+      <div id="status">Loading firmware…</div>
+    </div>
+    <div class="side-btns">
+      <button data-key="ArrowUp" title="Page up (↑)">▲</button>
+      <button data-key="ArrowDown" title="Page down (↓)">▼</button>
+    </div>
+    <div class="front-btns">
+      <button data-key="Escape" title="Back (Esc)">Back</button>
+      <button data-key="Enter" title="Confirm (Enter)">OK</button>
+      <button data-key="ArrowLeft" title="Left (←)">◀</button>
+      <button data-key="ArrowRight" title="Right (→)">▶</button>
+    </div>
+  </div>
+  <aside>
+    <h2>Keyboard</h2>
+    <p>Esc = Back · Enter = OK · ←/→ = front buttons · ↑/↓ = side page buttons · P = Power (hold for sleep)</p>
+    <h2>Fake SD card</h2>
+    <p>Stored in this browser (IndexedDB). Load a Teeny Tiny App as a <code>.tta</code> package (goes to the inbox; Apps → Install checks and installs it) or as a .zip (SD layout <code>TTL/System/Apps/&lt;id&gt;/…</code>, or a folder with <code>app.json</code> + <code>app.wasm</code>), then reload.</p>
+    <label class="file">Load .zip / .tta <input type="file" id="zip" accept=".zip,.tta,.sha256" multiple></label>
+    <label class="file">Load app folder <input type="file" id="folder" webkitdirectory></label>
+    <button id="reset-sd">Reset SD card</button>
+    <button id="shot">Save screenshot</button>
+    <p class="sim-note" id="sd-log"></p>
+  </aside>
+</main>
+<script src="sim.js"></script>
+<script async src="ttl-sim.js"></script>
+</body>
+</html>

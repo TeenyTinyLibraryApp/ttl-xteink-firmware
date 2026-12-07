@@ -205,6 +205,71 @@ TtlOtaInstallResult failInstall(const char* message) {
   return result;
 }
 
+// Outcome of one download pass. ShortBody covers a cut-off body and any transport failure: the
+// bytes received do not reach the manifest size, so it is a network problem, not a bad file.
+enum class PassKind { Done, Cancelled, ShortBody, Failed };
+
+struct PassResult {
+  PassKind kind = PassKind::Failed;
+  const char* message = "Could not flash";
+};
+
+PassResult downloadPass(const ttl::TtlFirmwareManifest& manifest, const esp_partition_t* dest, uint8_t* buffer,
+                        const TtlOtaCallbacks& callbacks) {
+  const size_t expected = static_cast<size_t>(manifest.size);
+  SlotWriter writer(dest, expected, manifest.sha256, buffer);
+  bool cancelled = false;
+  int lastBucket = -1;
+  int status = 0;
+  HttpDownloader::FetchOptions options;
+  options.statusOut = &status;
+  const bool httpOk = HttpDownloader::fetchUrl(
+      manifest.downloadUrl,
+      [&](const uint8_t* data, size_t len) {
+        pump(callbacks);
+        if (stopRequested(callbacks)) {
+          cancelled = true;
+          return false;
+        }
+        if (!writer.take(data, len)) return false;
+        const int pct = static_cast<int>((static_cast<uint64_t>(writer.written()) * 100) / expected);
+        const int bucket = pct >= 100 ? 100 : (pct / 5) * 5;
+        if (bucket != lastBucket) {
+          lastBucket = bucket;
+          if (callbacks.onProgress != nullptr) callbacks.onProgress(pct > 100 ? 100 : pct, callbacks.ctx);
+        }
+        return true;
+      },
+      options);
+
+  PassResult result;
+  if (cancelled || stopRequested(callbacks)) {
+    result.kind = PassKind::Cancelled;
+  } else if (writer.error() != nullptr) {
+    result.message = writer.error();
+  } else if (!httpOk || writer.written() != expected) {
+    LOG_ERR("TTL", "OTA download short or failed (%d): %u of %u B", status, static_cast<unsigned>(writer.written()),
+            static_cast<unsigned>(expected));
+    result.kind = PassKind::ShortBody;
+    result.message = "Network error";
+  } else if (!writer.seal()) {
+    result.message = writer.error() != nullptr ? writer.error() : "Could not flash";
+  } else {
+    result.kind = PassKind::Done;
+  }
+  return result;
+}
+
+// Short wait before the single retry. Keeps the UI pumping; false when the user stopped.
+bool pauseBeforeRetry(const TtlOtaCallbacks& callbacks) {
+  for (int i = 0; i < 15; ++i) {
+    pump(callbacks);
+    if (stopRequested(callbacks)) return false;
+    delay(100);
+  }
+  return true;
+}
+
 }  // namespace
 
 TtlOtaCheckResult ttlCheckFirmwareUpdate(const TtlOtaCallbacks& callbacks) {
@@ -309,44 +374,25 @@ TtlOtaInstallResult ttlInstallFirmwareUpdate(const ttl::TtlFirmwareManifest& man
   }
   if (!heapForTls(0)) return failInstall("Low memory");
 
-  SlotWriter writer(dest, expected, manifest.sha256, buffer.get());
-  bool cancelled = false;
-  int lastBucket = -1;
-  int status = 0;
-  HttpDownloader::FetchOptions options;
-  options.statusOut = &status;
-  const bool httpOk = HttpDownloader::fetchUrl(
-      manifest.downloadUrl,
-      [&](const uint8_t* data, size_t len) {
-        pump(callbacks);
-        if (stopRequested(callbacks)) {
-          cancelled = true;
-          return false;
-        }
-        if (!writer.take(data, len)) return false;
-        const int pct = static_cast<int>((static_cast<uint64_t>(writer.written()) * 100) / expected);
-        const int bucket = pct >= 100 ? 100 : (pct / 5) * 5;
-        if (bucket != lastBucket) {
-          lastBucket = bucket;
-          if (callbacks.onProgress != nullptr) callbacks.onProgress(pct > 100 ? 100 : pct, callbacks.ctx);
-        }
-        return true;
-      },
-      options);
-
-  if (cancelled || stopRequested(callbacks)) {
+  PassResult pass = downloadPass(manifest, dest, buffer.get(), callbacks);
+  if (pass.kind == PassKind::ShortBody) {
+    logLine("ota short body, retrying");
+    if (!pauseBeforeRetry(callbacks)) {
+      pass.kind = PassKind::Cancelled;
+    } else if (!heapForTls(0)) {
+      return failInstall("Low memory");
+    } else {
+      pass = downloadPass(manifest, dest, buffer.get(), callbacks);
+    }
+  }
+  if (pass.kind == PassKind::Cancelled) {
     logLine("ota cancelled");
     TtlOtaInstallResult result;
     result.kind = TtlOtaInstallKind::Cancelled;
     result.message = "Stopped";
     return result;
   }
-  if (writer.error() != nullptr) return failInstall(writer.error());
-  if (!httpOk) {
-    LOG_ERR("TTL", "OTA download failed (%d)", status);
-    return failInstall("Network error");
-  }
-  if (!writer.seal()) return failInstall(writer.error() != nullptr ? writer.error() : "Could not flash");
+  if (pass.kind != PassKind::Done) return failInstall(pass.message);
   if (!ota_boot::switchTo(dest)) return failInstall("Could not flash");
 
   LOG_INF("TTL", "OTA complete %s", manifest.version.c_str());

@@ -1,0 +1,1 @@
+Vendored from https://github.com/crosspoint-reader/crosspoint-simulator @ 20ded4de6e6573f03b53f60b88e08b4c1059ce4d (MIT). TTL edits are marked 'TTL-SIM'.

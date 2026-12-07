@@ -102,6 +102,11 @@ class HttpDownloader {
   static bool postBody(const std::string& url, const std::string& body, const char* contentType,
                        const std::vector<Header>& headers, std::string& outResponse, int* statusOut = nullptr);
 
+  // PUT an SD file as the raw body, streamed (the file is never held in RAM). Collects the response
+  // like postBody. Returns true on 2xx; `statusOut` is 0 when no response arrived.
+  static bool putFile(const std::string& url, const std::string& path, const std::vector<Header>& headers,
+                      std::string& outResponse, int* statusOut = nullptr);
+
   /**
    * Download a file to the SD card with optional credentials. `headers` are
    * added to the request (e.g. a Bearer Authorization), alongside any Basic

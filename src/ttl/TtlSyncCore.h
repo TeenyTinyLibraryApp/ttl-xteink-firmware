@@ -16,8 +16,8 @@
 
 namespace ttl {
 
-inline constexpr const char kVersionNumber[] = "0.4.10";
-inline constexpr const char kVersionLabel[] = "TTL 0.4.10";
+inline constexpr const char kVersionNumber[] = "0.7.0";
+inline constexpr const char kVersionLabel[] = "TTL 0.7.0";
 inline constexpr const char kDefaultServerUrl[] = "https://teenytinylibrary.app";
 inline constexpr const char kDeviceModel[] = "xteink-x4";
 inline constexpr const char kBookDirectory[] = "/TTL";

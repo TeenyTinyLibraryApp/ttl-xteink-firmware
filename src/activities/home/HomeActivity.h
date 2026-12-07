@@ -9,6 +9,9 @@
 #include "util/ButtonNavigator.h"
 
 struct Rect;
+namespace apps {
+struct BuiltinApp;
+}
 
 class HomeActivity final : public Activity {
   std::unique_ptr<CoverGridHomeUi> coverGridUi;
@@ -41,49 +44,23 @@ class HomeActivity final : public Activity {
   const HomeMenuItem initialMenuItem;
   const bool cleanInitialRefresh;
 
-  // Convert HomeMenuItem to menu index (used in onEnter)
-  static int menuItemToIndex(HomeMenuItem item, HomeMenuItem slot) {
-    int i = 0;
-    if (item == HomeMenuItem::FILE_BROWSER) return i;
-    ++i;
-    if (item == HomeMenuItem::LIBRARY) return i;
-    ++i;
-    if (slot != HomeMenuItem::NONE && item == slot) return i;
-    if (item == HomeMenuItem::PLUGINS) return 0;
-    if (slot != HomeMenuItem::NONE) ++i;
-    // File Transfer also opens the OPDS browser, so it returns there without its slot.
-    if (item == HomeMenuItem::FILE_TRANSFER || item == HomeMenuItem::OPDS_BROWSER) return i;
-    ++i;
-    if (item == HomeMenuItem::NEWS) return i;
-    ++i;
-    if (item == HomeMenuItem::TTL_SYNC) return i;
-    ++i;
-    if (item == HomeMenuItem::SETTINGS_MENU) return i;
-    return 0;
-  }
-
-  // Convert menu index to HomeMenuItem (used in loop)
-  static HomeMenuItem indexToMenuItem(int idx, HomeMenuItem slot) {
-    int i = 0;
-    if (idx == i++) return HomeMenuItem::FILE_BROWSER;
-    if (idx == i++) return HomeMenuItem::LIBRARY;
-    if (slot != HomeMenuItem::NONE && idx == i++) return slot;
-    if (idx == i++) return HomeMenuItem::FILE_TRANSFER;
-    if (idx == i++) return HomeMenuItem::NEWS;
-    if (idx == i++) return HomeMenuItem::TTL_SYNC;
-    if (idx == i) return HomeMenuItem::SETTINGS_MENU;
-    return HomeMenuItem::NONE;
-  }
+  // Home rows: Browse, Library, [slot], File transfer, built-in apps (AppRegistry), Settings.
+  static int menuItemToIndex(HomeMenuItem item, HomeMenuItem slot);
+  static HomeMenuItem indexToMenuItem(int idx, HomeMenuItem slot);
   void onRecentBookSelected(const std::string& path);
   void onFileBrowserOpen();
   void onLibraryOpen();
   void onSettingsOpen();
-  void onTtlSyncOpen();
-  void onNewsOpen();
-  void onDeliverNewspaper();
-  bool isNewsMenuSelected() const;
-  int newsRenderedRowIndex(int renderedMenuCount) const;
-  bool newsDeliverNow_ = false;
+  // Built-in app under the selector when its Home row is split (News), else nullptr.
+  const apps::BuiltinApp* selectedSplitApp() const;
+  bool splitRight_ = false;  // right half of a split row is selected
+  // Menu rows that fit above the button hints; the window follows the selection when there are more rows.
+  struct MenuWindow {
+    int first;
+    int visible;
+  };
+  Rect menuRect() const;
+  MenuWindow menuWindow(int rowCount, int renderedSelected) const;
   void onFileTransferOpen();
   void onOpdsBrowserOpen();
   void onPluginsOpen();
