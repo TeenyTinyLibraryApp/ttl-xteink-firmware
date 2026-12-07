@@ -24,6 +24,7 @@ struct FakeView final : tta::ListView {
   int docs = 0;
   int32_t source = 0;
   int32_t row = 0;
+  int32_t articles = 9;
 
   void openList(std::string_view name, int32_t s, int32_t r) override {
     index.assign(name);
@@ -41,7 +42,7 @@ struct FakeView final : tta::ListView {
       case tta::kViewRow:
         return row;
       case tta::kViewArticles:
-        return 9;
+        return articles;
       default:
         return 3;
     }
@@ -50,6 +51,7 @@ struct FakeView final : tta::ListView {
 };
 
 std::map<std::string, int32_t> gStore;
+int32_t gReadSize = -1;  // what out_size("read.txt") answers; -1 = no file
 
 tta::HostState& stateOf(const tta::HostCall& call) { return *static_cast<tta::HostState*>(call.user); }
 
@@ -69,6 +71,15 @@ const tta::HostImport kImports[] = {
      [](tta::HostCall& c, const int32_t* a) { return record(c, tta::DrawOp::Header, a[0], a[1]); }, 0},
     {"ui_hints", "i(ii)", 2,
      [](tta::HostCall& c, const int32_t* a) { return record(c, tta::DrawOp::Hints, a[0], a[1]); }, 0},
+    {"ui_text", "i(iiii)", 4,
+     [](tta::HostCall& c, const int32_t* a) { return record(c, tta::DrawOp::Text, a[2], a[3]); }, 0},
+    {"ui_size", "i(i)", 1, [](tta::HostCall&, const int32_t* a) { return a[0] ? 800 : 480; }, 0},
+    {"out_size", "i(ii)", 2,
+     [](tta::HostCall& c, const int32_t* a) {
+       const char* name = c.span(a[0], a[1]);
+       return name && std::string(name, static_cast<size_t>(a[1])) == "read.txt" ? gReadSize : -1;
+     },
+     0},
     {"store_get", "i(iii)", 3,
      [](tta::HostCall& c, const int32_t* a) {
        const char* key = c.span(a[0], a[1]);
@@ -100,12 +111,14 @@ bool loadNewsView(tta::Vm& vm, tta::HostState& state, const uint8_t granted) {
   return vm.load(std::move(code), sizeof(kNewsWasm), kLimits, kImports, std::size(kImports), granted, &state);
 }
 
-constexpr uint8_t kAppPermissions = tta::kPermUi | tta::kPermInput | tta::kPermStore | tta::kPermView;
+constexpr uint8_t kAppPermissions =
+    tta::kPermUi | tta::kPermInput | tta::kPermStore | tta::kPermView | tta::kPermOutWrite;
 
 }  // namespace
 
 TEST(TtaView, NewsViewAppDrivesTheFirmwareList) {
   gStore.clear();
+  gReadSize = -1;
   gStore["src"] = 2;
   gStore["row"] = 5;
   FakeView view;
@@ -139,13 +152,69 @@ TEST(TtaView, NewsViewAppDrivesTheFirmwareList) {
   EXPECT_EQ(view.docs, 1);
 }
 
+TEST(TtaView, NewsMovesOnOnlyAfterAnArticleWasFinished) {
+  gStore.clear();
+  gReadSize = 0;
+  FakeView view;
+  tta::HostState state;
+  state.view = &view;
+  tta::Vm vm;
+  ASSERT_TRUE(loadNewsView(vm, state, kAppPermissions)) << vm.error();
+  ASSERT_TRUE(vm.call(tta::Export::Init));  // first run: no stored size, nothing to advance
+  ASSERT_TRUE(vm.call(tta::Export::Draw));
+  EXPECT_TRUE(view.navs.empty());
+  EXPECT_EQ(gStore["rs"], 0);
+
+  gReadSize = 12;  // the firmware marked an article read at its end, then restarted the app
+  tta::Vm again;
+  ASSERT_TRUE(loadNewsView(again, state, kAppPermissions));
+  ASSERT_TRUE(again.call(tta::Export::Init));
+  ASSERT_TRUE(again.call(tta::Export::Draw));
+  ASSERT_TRUE(again.call(tta::Export::Draw));  // later frames do not move again
+  ASSERT_EQ(view.navs.size(), 1u);
+  EXPECT_EQ(view.navs[0], std::make_pair(static_cast<int>(tta::kViewStep), 1));
+  EXPECT_EQ(gStore["row"], view.row);
+  EXPECT_EQ(gStore["rs"], 12);
+
+  tta::Vm back;  // left an article with Back: the list did not grow, the cursor stays
+  ASSERT_TRUE(loadNewsView(back, state, kAppPermissions));
+  ASSERT_TRUE(back.call(tta::Export::Init));
+  ASSERT_TRUE(back.call(tta::Export::Draw));
+  EXPECT_EQ(view.navs.size(), 1u);
+
+  gReadSize = 4;  // the host pruned old entries: a shrink is not reading
+  tta::Vm pruned;
+  ASSERT_TRUE(loadNewsView(pruned, state, kAppPermissions));
+  ASSERT_TRUE(pruned.call(tta::Export::Init));
+  ASSERT_TRUE(pruned.call(tta::Export::Draw));
+  EXPECT_EQ(view.navs.size(), 1u);
+  EXPECT_EQ(gStore["rs"], 4);
+}
+
+TEST(TtaView, NewsExplainsAnEmptyList) {
+  gStore.clear();
+  FakeView view;
+  view.articles = 0;
+  tta::HostState state;
+  state.view = &view;
+  tta::Vm vm;
+  ASSERT_TRUE(loadNewsView(vm, state, kAppPermissions)) << vm.error();
+  ASSERT_TRUE(vm.call(tta::Export::Init));
+  ASSERT_TRUE(vm.call(tta::Export::Draw));
+  ASSERT_EQ(state.list.size(), 5u);  // header, three lines, hints; no firmware list
+  EXPECT_EQ(state.list[0].op, tta::DrawOp::Header);
+  for (size_t i = 1; i <= 3; ++i) EXPECT_EQ(state.list[i].op, tta::DrawOp::Text);
+  EXPECT_EQ(state.list[4].op, tta::DrawOp::Hints);
+}
+
 TEST(TtaView, ViewImportsNeedThePermission) {
   gStore.clear();
   FakeView view;
   tta::HostState state;
   state.view = &view;
   tta::Vm vm;
-  ASSERT_TRUE(loadNewsView(vm, state, tta::kPermUi | tta::kPermInput | tta::kPermStore)) << vm.error();
+  ASSERT_TRUE(loadNewsView(vm, state, tta::kPermUi | tta::kPermInput | tta::kPermStore | tta::kPermOutWrite))
+      << vm.error();
   EXPECT_FALSE(vm.call(tta::Export::Init));  // view_open is unlinked: the app stops
   EXPECT_TRUE(view.index.empty());
 }
@@ -197,7 +266,7 @@ TEST(TtaView, ShowRecordsOneViewItemAndHonoursTheListCap) {
 TEST(TtaManifest, ViewPermissionAndAbi2) {
   tta::Manifest m;
   ASSERT_TRUE(tta::parseManifest(
-      R"({"schema":1,"id":"news","abi":2,"minCore":2,"permissions":["ui","input","store","view"]})", m));
+      R"({"schema":1,"id":"news","abi":2,"minCore":2,"permissions":["ui","input","store","view","out.write"]})", m));
   EXPECT_EQ(m.permissions, kAppPermissions);
   EXPECT_EQ(tta::appStatus(m, 1000), tta::AppStatus::Ok);
   ASSERT_TRUE(tta::parseManifest(R"({"schema":1,"id":"click","abi":1,"minCore":1,"permissions":["ui"]})", m));
