@@ -50,4 +50,10 @@ int32_t viewShow(HostCall& call, const int32_t*) {
   return stateOf(call).list.add(DrawOp::View, 0, 0, nullptr, 0) ? 0 : -1;
 }
 
+// cppcheck-suppress constParameterReference ; must match HostFn
+int32_t viewRefresh(HostCall& call, const int32_t*) {
+  ListView* view = stateOf(call).view;
+  return view && view->refreshFeed() ? 0 : -1;
+}
+
 }  // namespace tta

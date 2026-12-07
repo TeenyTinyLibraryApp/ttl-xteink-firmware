@@ -125,8 +125,13 @@ bool ttlEnsureSystemFolders() {
          ensureDir(kSystemOutDirectory);
 }
 
+namespace {
+void migrateNewsToApp();
+}  // namespace
+
 void ttlMigrateLegacySystemFiles() {
   if (!ttlEnsureSystemFolders()) return;
+  migrateNewsToApp();
 
   if (Storage.exists(kLegacyNewsIndexPath)) {
     if (!moveOrCopy(kLegacyNewsIndexPath, kNewsIndexPath)) {
@@ -312,42 +317,62 @@ void ttlPruneStoredNewsRead(const std::vector<TtlNewsIndexEntry>& entries) {
   if (pruned != read) ttlSaveNewsRead(pruned);
 }
 
-bool ttlSaveNewsResume(const TtlNewsResume& resume) {
-  return writeSmallText(kNewsCursorPath, ttlFormatNewsResume(resume));
-}
-
-bool ttlLoadNewsResume(TtlNewsResume& resume) {
-  resume = {};
-  std::string text;
-  if (!readSmallText(kNewsCursorPath, text, 1024)) return false;
-  return !text.empty() && ttlParseNewsResume(text, resume);
-}
-
 namespace {
 
-TtlNewsResume leaveNewsArticle(const std::string& bookPath, const bool markRead) {
-  const std::string filename = ttlNewsFilenameFromPath(bookPath);
-  std::vector<TtlNewsIndexEntry> entries;
-  loadIndexEntries(entries);
+// N4 (0.9.0): the built-in Newspaper's files move into the News app's folders, once. Articles are renamed
+// (same card: no copy, no extra space), read marks are merged, and nothing is deleted before its new copy
+// exists, so a cut only repeats the remaining steps on the next boot. The marker is written last.
+void migrateNewsToApp() {
+  if (Storage.exists(kNewsMigratedPath)) return;
+  if (!ensureDir(kNewsDirectory) || !ensureDir(kNewsOutDirectory)) return;
+  bool ok = true;
 
-  std::vector<std::string> read;
-  ttlLoadNewsRead(read);
-  if (markRead) read = ttlMarkNewsRead(std::move(read), filename);
-  read = ttlPruneNewsRead(read, entries);
-  ttlSaveNewsRead(read);
+  std::vector<std::string> names;  // listed first: renaming while iterating a FAT folder can skip entries
+  auto dir = Storage.open(kLegacyNewsDirectory);
+  if (dir && dir.isDirectory()) {
+    char name[128];
+    for (auto file = dir.openNextFile(); file; file = dir.openNextFile()) {
+      file.getName(name, sizeof(name));
+      if (!file.isDirectory() && ttlIsNewsFilename(name)) names.emplace_back(name);
+    }
+  }
+  if (dir) dir.close();
+  for (const auto& name : names) {
+    const std::string from = std::string(kLegacyNewsDirectory) + "/" + name;
+    const std::string to = std::string(kNewsDirectory) + "/" + name;
+    // The N2 mirror may already have put a copy in In/: keep that one.
+    if (Storage.exists(to.c_str()) ? Storage.remove(from.c_str()) : Storage.rename(from.c_str(), to.c_str())) continue;
+    LOG_ERR("TTL", "News move failed: %s", name.c_str());
+    ok = false;
+  }
 
-  TtlNewsResume saved;
-  if (!ttlLoadNewsResume(saved)) saved = {};
-  const TtlNewsResume resume = ttlNewsResumeAfterArticle(entries, read, filename, saved);
-  ttlSaveNewsResume(resume);
-  return resume;
+  // The system index is the newest (the mirror only copied it).
+  if (Storage.exists(kLegacySystemNewsIndexPath) && !Storage.replaceFile(kLegacySystemNewsIndexPath, kNewsIndexPath)) {
+    LOG_ERR("TTL", "News index move failed");
+    ok = false;
+  }
+
+  if (Storage.exists(kLegacyNewsReadPath)) {
+    std::vector<std::string> legacy;
+    std::vector<std::string> read;
+    ttlLoadNewsReadFile(kLegacyNewsReadPath, legacy);
+    ttlLoadNewsRead(read);
+    for (const auto& name : legacy) read = ttlMarkNewsRead(std::move(read), name);
+    if (ttlSaveNewsRead(read)) {
+      Storage.remove(kLegacyNewsReadPath);
+    } else {
+      ok = false;
+    }
+  }
+
+  if (Storage.exists(kLegacyNewsCursorPath)) Storage.remove(kLegacyNewsCursorPath);  // the app keeps its own cursor
+  if (Storage.exists(kLegacyNewsDirectory)) Storage.rmdir(kLegacyNewsDirectory);     // only when empty
+  if (ok && writeSmallText(kNewsMigratedPath, "1\n")) {
+    LOG_INF("TTL", "News moved to the News app: %u articles", static_cast<unsigned>(names.size()));
+  }
 }
 
 }  // namespace
-
-TtlNewsResume ttlFinishNewsArticle(const std::string& bookPath) { return leaveNewsArticle(bookPath, true); }
-
-TtlNewsResume ttlBackFromNewsArticle(const std::string& bookPath) { return leaveNewsArticle(bookPath, false); }
 
 bool ttlLoadNewsExpired(std::vector<std::string>& filenames) {
   filenames.clear();

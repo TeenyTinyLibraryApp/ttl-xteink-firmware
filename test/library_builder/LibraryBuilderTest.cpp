@@ -72,6 +72,7 @@ TEST(LibraryBookFileTest, RejectsOtherFilesAndHiddenNames) {
 
 TEST(LibraryBookFileTest, SkipsTtlNewsAndSystemButKeepsTtlBooks) {
   EXPECT_FALSE(isLibraryBookFile("/TTL/News/news-abc.epub"));
+  EXPECT_FALSE(isLibraryBookFile("/TTL/System/Apps/news/In/news-abc.epub"));
   EXPECT_FALSE(isLibraryBookFile("/ttl/news/news-abc.epub"));
   EXPECT_FALSE(isLibraryBookFile("/TTL/System/In/notes.txt"));
   EXPECT_TRUE(isLibraryBookFile("/TTL/Books/book.epub"));

@@ -21,7 +21,7 @@ std::string repoFile(const std::string& relative) { return readFile(std::string(
 }  // namespace
 
 TEST(TtlVersion, LabelIsTheRelease) {
-  EXPECT_STREQ(ttl::kVersionNumber, "0.8.1");
+  EXPECT_STREQ(ttl::kVersionNumber, "0.9.0");
   EXPECT_EQ(std::string(ttl::kVersionLabel), std::string("TTL ") + ttl::kVersionNumber);
   EXPECT_TRUE(ttl::kFirmwareOtaEnabled);
   EXPECT_STREQ(ttl::kDefaultServerUrl, "https://teenytinylibrary.app");
@@ -40,8 +40,8 @@ TEST(TtlVersion, LabelIsTheRelease) {
 
 TEST(TtlVersion, ReleaseSourcesKeepTheVersion) {
   const std::string ini = repoFile("platformio.ini");
-  EXPECT_NE(ini.find("version = 0.8.1"), std::string::npos);
-  EXPECT_NE(ini.find("-DTTL_VERSION_NUMBER=\\\"0.8.1\\\""), std::string::npos);
+  EXPECT_NE(ini.find("version = 0.9.0"), std::string::npos);
+  EXPECT_NE(ini.find("-DTTL_VERSION_NUMBER=\\\"0.9.0\\\""), std::string::npos);
   EXPECT_NE(ini.find("-DTTL_DISABLE_FIRMWARE_OTA=1"), std::string::npos);
   EXPECT_EQ(ini.find("-DCROSSPOINT_VERSION=\\\"${crosspoint.version}\\\""), std::string::npos);
   EXPECT_NE(ini.find("-DCROSSPOINT_VERSION=\\\"TTL ${crosspoint.version}\\\""), std::string::npos);
@@ -80,8 +80,10 @@ TEST(TtlNews, UsesTheManifestShapedNewsList) {
             "https://teenytinylibrary.app/api/device/news?format=tsv");
   EXPECT_EQ(ttl::ttlNewsArticleUrl("https://teenytinylibrary.app", "d12c1ad18a58481a00dc"),
             "https://teenytinylibrary.app/api/device/news/d12c1ad18a58481a00dc");
-  EXPECT_STREQ(ttl::kNewsDirectory, "/TTL/News");
-  EXPECT_STREQ(ttl::kNewsIndexPath, "/TTL/System/In/news-index.tsv");
+  EXPECT_STREQ(ttl::kNewsDirectory, "/TTL/System/Apps/news/In");
+  EXPECT_STREQ(ttl::kNewsIndexPath, "/TTL/System/Apps/news/In/news-index.tsv");
+  EXPECT_STREQ(ttl::kLegacyNewsDirectory, "/TTL/News");
+  EXPECT_STREQ(ttl::kLegacySystemNewsIndexPath, "/TTL/System/In/news-index.tsv");
   EXPECT_STREQ(ttl::kLegacyNewsIndexPath, "/TTL/News/index.tsv");
 }
 
@@ -172,7 +174,10 @@ TEST(TtlNews, BuildsAndParsesTheHeadlineIndex) {
   ASSERT_EQ(sections.size(), 2u);
   EXPECT_EQ(sections[0], "India");
   EXPECT_EQ(sections[1], "Sport");
-  EXPECT_TRUE(ttl::ttlIsNewsBookPath("/TTL/News/news-a.epub"));
+  EXPECT_TRUE(ttl::ttlIsNewsBookPath("/TTL/System/Apps/news/In/news-a.epub"));
+  EXPECT_FALSE(ttl::ttlIsNewsBookPath("/TTL/News/news-a.epub"));  // moved at boot in 0.9.0
+  EXPECT_FALSE(ttl::ttlIsNewsBookPath("/TTL/System/Apps/news/Input/news-a.epub"));
+  EXPECT_FALSE(ttl::ttlIsNewsBookPath("/TTL/System/Apps/news/In/"));
   EXPECT_FALSE(ttl::ttlIsNewsBookPath("/TTL/Dune.epub"));
 }
 
@@ -458,8 +463,9 @@ TEST(TtlLog, SummaryAndLinesStaySingleLine) {
 }
 
 TEST(TtlNewsRead, MarksLoadsAndPrunesCompletedFilenames) {
-  EXPECT_STREQ(ttl::kNewsReadPath, "/TTL/System/In/news-read.txt");
-  EXPECT_STREQ(ttl::kNewsCursorPath, "/TTL/System/In/news-cursor.txt");
+  EXPECT_STREQ(ttl::kNewsReadPath, "/TTL/System/Apps/news/Out/read.txt");
+  EXPECT_STREQ(ttl::kLegacyNewsReadPath, "/TTL/System/In/news-read.txt");
+  EXPECT_STREQ(ttl::kLegacyNewsCursorPath, "/TTL/System/In/news-cursor.txt");
   EXPECT_EQ(ttl::ttlNewsFilenameFromPath("/TTL/News/news-abc.epub"), "news-abc.epub");
   EXPECT_EQ(ttl::ttlNewsFilenameFromPath("news-abc.epub"), "news-abc.epub");
 
@@ -797,22 +803,16 @@ TEST(TtlNewsRetention, ExpiredNamesStayOffTheDeviceOnlyWhileThePortalListsThem) 
 
 TEST(TtlNewsWiring, ReaderBackSweepAndButtonsFollowTheContract) {
   const std::string reader = repoFile("src/activities/reader/ReaderActivity.cpp");
-  EXPECT_NE(reader.find("ttl::ttlBackFromNewsArticle(bookPath)"), std::string::npos);
+  EXPECT_EQ(reader.find("goToNews"), std::string::npos);  // News articles take the list-view app path
+  EXPECT_NE(reader.find("tta::markDocRead(appId, doc.file)"), std::string::npos);
   EXPECT_NE(reader.find("returnToList(false)"), std::string::npos);  // Back leaves an article unread
   EXPECT_NE(reader.find("opensFromList() && mappedInput.homeButtonAction()"), std::string::npos);
 
-  const std::string news = repoFile("src/activities/ttl/TtlNewsActivity.cpp");
-  EXPECT_NE(news.find("wasLongPressed(MappedInputManager::Button::Left, kSourceHoldMs)"), std::string::npos);
-  EXPECT_NE(news.find("wasLongPressed(MappedInputManager::Button::Right, kSourceHoldMs)"), std::string::npos);
-  EXPECT_NE(news.find("ttlSweepNewsRetention(SETTINGS.ttlNewsKeepDays, false)"), std::string::npos);
-  // The list itself (tabs, TOC, page dots, stepping) is the shared NewsListView.
+  // The list itself (tabs, TOC, page dots, stepping) is the shared NewsListView, driven by the News app.
   const std::string view = repoFile("src/components/NewsListView.cpp");
   EXPECT_NE(view.find("drawPageDots("), std::string::npos);
-  // Short Left/Right step articles; they no longer switch source.
-  const size_t release = news.find("wasReleased(MappedInputManager::Button::Left)");
-  ASSERT_NE(release, std::string::npos);
-  EXPECT_NE(news.find("navigate(&NewsListView::step, -1)", release), std::string::npos);
-  EXPECT_LT(news.find("wasLongPressed(MappedInputManager::Button::Left"), release);
+  const std::string app = repoFile("src/tta/TtaAppActivity.cpp");
+  EXPECT_NE(app.find("kLongPressMs = 500"), std::string::npos);  // same hold as the built-in list had
 
   const std::string session = repoFile("src/ttl/TtlSyncSession.cpp");
   EXPECT_NE(session.find("ttlSweepNewsRetention(SETTINGS.ttlNewsKeepDays, true)"), std::string::npos);
@@ -998,7 +998,7 @@ TEST(TtlV048Wiring, SettingsMovedAndFoldersWired) {
   EXPECT_EQ(settings.find("deliver.nameText = \"Deliver Newspaper Now\""), std::string::npos);
   EXPECT_EQ(settings.find("ttlNewsKeepDays) return SettingsSection::Network"), std::string::npos);
   const std::string sync = repoFile("src/activities/ttl/TtlSyncActivity.cpp");
-  EXPECT_NE(sync.find("\"Deliver Newspaper Now\""), std::string::npos);
+  EXPECT_EQ(sync.find("\"Deliver Newspaper Now\""), std::string::npos);  // N4: Deliver Now is on Home and in News
   EXPECT_NE(sync.find("\"Keep news on device\""), std::string::npos);
   const std::string session = repoFile("src/ttl/TtlSyncSession.cpp");
   EXPECT_NE(session.find("ttl::ttlBookDestPath(book)"), std::string::npos);
@@ -1066,18 +1066,6 @@ TEST(TtlNewsIndex049, CrashFixStreamsTheIndexAndSkipsTheSecondSweep) {
   const std::string core = repoFile("src/ttl/TtlSyncCore.cpp");
   EXPECT_NE(core.find("catch (const std::bad_alloc&)"), std::string::npos);
 
-  const std::string news = repoFile("src/activities/ttl/TtlNewsActivity.cpp");
-  EXPECT_EQ(news.find("readFileToString"), std::string::npos);
-  const size_t run = news.find("void TtlNewsActivity::runRefresh()");
-  ASSERT_NE(run, std::string::npos);
-  const size_t sync = news.find("ttlRunNewsSync(callbacks)", run);
-  const size_t reload = news.find("loadIndex(/*sweepRetention=*/false)", run);
-  ASSERT_NE(sync, std::string::npos);
-  ASSERT_NE(reload, std::string::npos);
-  // The result (with its item list) lives in a block that closes before the reload.
-  const size_t blockEnd = news.find("  }\n", sync);
-  EXPECT_LT(blockEnd, reload);
-
   const std::string session = repoFile("src/ttl/TtlSyncSession.cpp");
   EXPECT_NE(session.find("ttl::ttlLoadNewsIndex(written)"), std::string::npos);
   const std::string endOfBook = repoFile("src/activities/reader/EndOfBookOptions.cpp");
@@ -1137,9 +1125,9 @@ TEST(TtlHeadline049, ShortTitlesGetBiggerTiersNeverBelowBase) {
   for (int i = 0; i < 30; ++i) tamil += "\xE0\xAE\xA4";
   EXPECT_EQ(ttl::ttlHeadlineTier(tamil), 0);
 
-  const std::string news = repoFile("src/activities/ttl/TtlNewsActivity.cpp");
-  EXPECT_NE(news.find("drawDownloadHeadline("), std::string::npos);
-  EXPECT_NE(news.find("ttl::ttlHeadlineTier(statusTitle_)"), std::string::npos);
+  const std::string news = repoFile("src/components/NewsDownloadView.cpp");
+  EXPECT_NE(news.find("void drawNewsDownload("), std::string::npos);
+  EXPECT_NE(news.find("ttl::ttlHeadlineTier(status.title)"), std::string::npos);
   // The smallest headline face is the previous loading-screen font.
   const size_t fonts = news.find("kHeadlineFonts[] = {");
   ASSERT_NE(fonts, std::string::npos);
@@ -1212,32 +1200,38 @@ TEST(TtlNewsLogo0410, ScreenStreamsBmpOnlyAndLogosComeAfterArticles) {
   ASSERT_NE(loopEnd, std::string::npos);
   EXPECT_LT(session.find("logLine(\"saved \" + label);"), loopEnd);
   EXPECT_NE(session.find("logos skipped: low memory"), std::string::npos);
-  const std::string screen = repoFile("src/activities/ttl/TtlNewsActivity.cpp");
+  const std::string screen = repoFile("src/components/NewsDownloadView.cpp");
   EXPECT_NE(screen.find("Bitmap bitmap(file);"), std::string::npos);
   EXPECT_EQ(screen.find("Png"), std::string::npos);
   EXPECT_EQ(screen.find("Jpeg"), std::string::npos);
-  const size_t headline = screen.find("void TtlNewsActivity::drawDownloadHeadline(");
-  const size_t badge = screen.find("void TtlNewsActivity::drawBadge(");
-  ASSERT_NE(headline, std::string::npos);
-  ASSERT_LT(headline, badge);
-  EXPECT_EQ(screen.substr(headline, badge - headline).find("drawLine("), std::string::npos);  // no rule under the name
-  EXPECT_NE(screen.find("\"Newspaper\", count[0] ? count : nullptr"), std::string::npos);
+  EXPECT_EQ(screen.find("drawLine("), std::string::npos);  // no rule under the name
+  const std::string sync = repoFile("src/activities/ttl/TtlSyncActivity.cpp");
+  EXPECT_NE(sync.find("count[0] ? count : nullptr"), std::string::npos);
+  EXPECT_NE(sync.find("drawNewsDownload(renderer"), std::string::npos);
 }
 
-TEST(TtlNewsMirrorN2, BothSyncEntryPointsMirrorIntoTheNewsApp) {
+TEST(TtlNewsN4, OneStoreAndAOneTimeGuardedMove) {
   const std::string session = repoFile("src/ttl/TtlSyncSession.cpp");
-  const size_t news = session.find("TtlSyncRunResult ttlRunNewsSync(");
-  ASSERT_NE(news, std::string::npos);
-  EXPECT_NE(session.find("ttlMirrorNewsToApp();", news), std::string::npos);  // Deliver Now / news sync
-  const size_t books = session.find("TtlSyncRunResult ttlRunSync(");
-  const size_t mirror = session.find("ttlMirrorNewsToApp();", books);
-  ASSERT_NE(mirror, std::string::npos);
-  EXPECT_LT(mirror, news);  // TTL Sync: after the app leg
-  EXPECT_LT(session.find("ttlRunAppSync(callbacks, token)"), mirror);
-  const std::string mirrorSource = repoFile("src/ttl/TtlNewsMirror.cpp");
-  // Only an installed app, only through the atomic copy, index last, stale files after.
-  EXPECT_NE(mirrorSource.find("\"app.json\""), std::string::npos);
-  EXPECT_NE(mirrorSource.find("ttlCopyFileAtomic(ttl::kNewsIndexPath"), std::string::npos);
-  EXPECT_LT(mirrorSource.find("plan.copy"), mirrorSource.find("ttlCopyFileAtomic(ttl::kNewsIndexPath"));
-  EXPECT_LT(mirrorSource.find("ttlCopyFileAtomic(ttl::kNewsIndexPath"), mirrorSource.find("plan.remove"));
+  EXPECT_EQ(session.find("ttlMirrorNewsToApp"), std::string::npos);  // no dual-write
+  EXPECT_FALSE(std::ifstream(std::string(TTL_REPO_ROOT) + "/src/activities/ttl/TtlNewsActivity.cpp").good());
+  const std::string files = repoFile("src/ttl/TtlSystemFiles.cpp");
+  const size_t move = files.find("void migrateNewsToApp() {");
+  ASSERT_NE(move, std::string::npos);
+  const size_t guard = files.find("if (Storage.exists(kNewsMigratedPath)) return;", move);
+  const size_t rename = files.find("Storage.rename(from.c_str(), to.c_str())", move);
+  const size_t merge = files.find("ttlMarkNewsRead(std::move(read), name)", move);
+  const size_t marker = files.find("writeSmallText(kNewsMigratedPath", move);
+  ASSERT_NE(guard, std::string::npos);
+  EXPECT_LT(guard, rename);
+  EXPECT_LT(rename, merge);
+  EXPECT_LT(merge, marker);  // the marker is the last step
+  EXPECT_NE(files.find("if (ok && writeSmallText(kNewsMigratedPath"), std::string::npos);
+  EXPECT_NE(files.find("migrateNewsToApp();\n", files.find("void ttlMigrateLegacySystemFiles() {")), std::string::npos);
+  const std::string sync = repoFile("src/activities/ttl/TtlSyncActivity.cpp");
+  EXPECT_EQ(sync.find("Deliver Newspaper Now"), std::string::npos);  // one Deliver Now: Home and the app
+  EXPECT_NE(sync.find("silentRestartToNews()"), std::string::npos);
+  const std::string installer = repoFile("src/tta/TtaInstaller.cpp");
+  EXPECT_EQ(installer.find("kInstallHeapBytes"), std::string::npos);
+  EXPECT_NE(installer.find("ttlHeapHasRoom(size + kInflateStateBytes)"), std::string::npos);
+  EXPECT_NE(repoFile("src/ttl/TtlAppSync.cpp").find("text += \" \" + heapHint()"), std::string::npos);
 }

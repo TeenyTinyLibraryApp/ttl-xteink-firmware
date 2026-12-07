@@ -4,19 +4,14 @@
 #include <iterator>
 #include <utility>
 
-#include "ttl/TtlSyncCore.h"
-
 namespace apps {
 namespace {
 
-constexpr HomeSplit kNewsSplit{"Newspaper", "Deliver Now", Book, Wifi, [](ActivityManager& manager) {
-                                 ttl::TtlNewsResume resume;
-                                 resume.startRefresh = true;
-                                 manager.goToNews(std::move(resume));
-                               }};
+constexpr HomeSplit kNewsSplit{"Newspaper", "Deliver Now", Book, Wifi,
+                               [](ActivityManager& manager) { manager.goToNewsDelivery(); }};
 
 constexpr BuiltinApp kBuiltinApps[] = {
-    {"News", Book, HomeMenuItem::NEWS, "TtlNews", [](ActivityManager& manager) { manager.goToNews(); }, &kNewsSplit},
+    {"News", Book, HomeMenuItem::NEWS, "TtlNews", [](ActivityManager& manager) { manager.goToNewsApp(); }, &kNewsSplit},
     {"TTL Sync", Wifi, HomeMenuItem::TTL_SYNC, "TtlSync", [](ActivityManager& manager) { manager.goToTtlSync(); },
      nullptr},
 #if TTA_ENABLED

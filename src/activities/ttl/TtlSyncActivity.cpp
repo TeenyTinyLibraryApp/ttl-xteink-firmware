@@ -4,6 +4,7 @@
 #include "TtlSyncActivity.h"
 
 #include <Arduino.h>
+#include <FontCacheManager.h>
 #include <HalStorage.h>
 #include <I18n.h>
 #include <Logging.h>
@@ -37,14 +38,22 @@ namespace {
 constexpr const char* kPairInstruction = "Go to teenytinylibrary.app/pair";
 }  // namespace
 
-TtlSyncActivity::TtlSyncActivity(GfxRenderer& renderer, MappedInputManager& mappedInput)
-    : UiListActivity("TtlSync", renderer, mappedInput) {
+TtlSyncActivity::TtlSyncActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, const TtlNewsStart newsStart)
+    : UiListActivity("TtlSync", renderer, mappedInput), newsStart_(newsStart) {
   for (int i = 0; i < kMaxRows; ++i) rowItems_[i].actionValue = static_cast<int16_t>(i);
 }
 
 void TtlSyncActivity::onEnter() {
   maybeFetchDisplay();
   UiListActivity::onEnter();
+  if (newsStart_ == TtlNewsStart::None) return;
+  // Deliver Now: a run the user started gets a fresh set of automatic low-memory resumes.
+  if (newsStart_ == TtlNewsStart::Deliver) ttl::ttlResetNewsRetry();
+  if (!TTL_STORE.hasToken()) {
+    showResult(false, false, "Pair with code");
+    return;
+  }
+  connectThen(NetJob::News);
 }
 
 int TtlSyncActivity::listCount() const {
@@ -54,8 +63,7 @@ int TtlSyncActivity::listCount() const {
 
 TtlSyncActivity::Row TtlSyncActivity::rowAt(const int index) const {
   static constexpr Row kLoggedOut[] = {Row::Pair, Row::Sync, Row::Server, Row::SignOut, Row::Update};
-  static constexpr Row kLoggedIn[] = {Row::Sync,   Row::News,    Row::KeepNews, Row::Upload,
-                                      Row::Server, Row::SignOut, Row::Update};
+  static constexpr Row kLoggedIn[] = {Row::Sync, Row::KeepNews, Row::Upload, Row::Server, Row::SignOut, Row::Update};
   if (TTL_STORE.hasToken()) {
     if (index < 0 || index >= kLoggedInRows) return Row::Sync;
     return kLoggedIn[index];
@@ -70,8 +78,6 @@ const char* TtlSyncActivity::rowLabel(const Row row) {
       return "Pair with code";
     case Row::Sync:
       return "Sync";
-    case Row::News:
-      return "Deliver Newspaper Now";
     case Row::KeepNews:
       return "Keep news on device";
     case Row::Upload:
@@ -98,7 +104,6 @@ std::string TtlSyncActivity::rowValue(const Row row) const {
       const unsigned days = ttl::ttlClampNewsKeepDays(SETTINGS.ttlNewsKeepDays);
       return std::to_string(days) + (days == 1 ? " day" : " days");
     }
-    case Row::News:
     case Row::Upload:
       return "";
     case Row::Pair:
@@ -336,9 +341,6 @@ void TtlSyncActivity::activateIndex(const int index) {
     case Row::Sync:
       startSync();
       return;
-    case Row::News:
-      startNews();
-      return;
     case Row::KeepNews: {
       // Confirm steps 1..7 days and wraps; the sweep runs when News opens and after each delivery.
       const int days = ttl::ttlClampNewsKeepDays(SETTINGS.ttlNewsKeepDays);
@@ -574,12 +576,6 @@ void TtlSyncActivity::startSync() {
   connectThen(NetJob::Sync);
 }
 
-void TtlSyncActivity::startNews() {
-  ttl::TtlNewsResume resume;
-  resume.startRefresh = true;
-  activityManager.goToNews(std::move(resume));
-}
-
 void TtlSyncActivity::startUploadSystemFiles() {
   if (!TTL_STORE.hasToken()) {
     showResult(false, false, "Pair with code");
@@ -644,6 +640,7 @@ void TtlSyncActivity::runSync(const bool news) {
     screen_ = Screen::Busy;
     busyJob_ = BusyJob::Sync;
     newsRun_ = news;
+    download_ = {};
     phase_ = TtlSyncPhase::Manifest;
     index_ = 0;
     bookTotal_ = 0;
@@ -667,8 +664,14 @@ void TtlSyncActivity::runSync(const bool news) {
       self->index_ = status.index;
       self->bookTotal_ = status.total;
       self->statusTitle_ = status.title;
+      self->download_ = {status.source, status.lang, status.logoId, status.title};
     }
     self->requestUpdateAndWait();
+  };
+  callbacks.releaseMemory = [](void* ctx) {
+    auto* self = static_cast<TtlSyncActivity*>(ctx);
+    RenderLock lock(*self);
+    if (auto* fcm = self->renderer.getFontCacheManager()) fcm->releaseSdFontCaches();
   };
   callbacks.onProgress = [](const size_t got, const size_t expected, void* ctx) {
     auto* self = static_cast<TtlSyncActivity*>(ctx);
@@ -699,6 +702,12 @@ void TtlSyncActivity::runSync(const bool news) {
   if (goHomeRequested_) {
     onGoHome(HomeMenuItem::TTL_SYNC);
     return;
+  }
+  // Deliver Now done (or stopped on low memory): restart on a fresh heap into the News app, or the resume.
+  if (news && wifiUsed_ && !result.cancelled && (result.ok || Storage.exists(ttl::kNewsRetryPath))) {
+    WiFi.disconnect(false);
+    delay(30);
+    silentRestartToNews();
   }
   if (!result.cancelled && !result.items.empty()) {
     // News lists every current article; a book sync lists only the books it just saved.
@@ -835,6 +844,19 @@ void TtlSyncActivity::render(RenderLock&& lock) {
   const int centerY = (pageHeight - lineHeight) / 2;
   const int side = metrics.contentSidePadding;
   renderer.clearScreen();
+  if (screen_ == Screen::Busy && newsRun_ && !download_.source.empty()) {
+    // Deliver Now, one article at a time: "x / y" in the top bar, source and headline below.
+    char count[24] = "";
+    if (bookTotal_ > 0) std::snprintf(count, sizeof(count), "%d / %d", index_, bookTotal_);
+    GUI.drawHeader(renderer, Rect{0, metrics.topPadding, pageWidth, metrics.headerHeight}, "Newspaper",
+                   count[0] ? count : nullptr);
+    const int top = metrics.topPadding + metrics.headerHeight;
+    drawNewsDownload(renderer, 0, top, pageWidth, std::max(1, pageHeight - top - metrics.buttonHintsHeight), download_);
+    const auto labels = mappedInput.mapLabels(tr(STR_CANCEL), "", "", "");
+    GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
+    renderer.displayBuffer();
+    return;
+  }
   drawChrome();
 
   if (screen_ == Screen::Busy) {

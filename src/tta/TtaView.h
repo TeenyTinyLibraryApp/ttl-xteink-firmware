@@ -25,13 +25,15 @@ class ListView {
   virtual void navigate(ViewNav kind, int32_t direction) = 0;  // direction -1 or +1
   virtual int32_t query(ViewQuery which) const = 0;
   virtual void openDocument() = 0;  // the focused article in the normal reader (deferred)
+  virtual bool refreshFeed() = 0;   // Deliver Now for the app's feed (deferred); false = the app has none
 };
 
 // The imports (TtaHost.cpp links them into the table). All return -1 on bad arguments.
-int32_t viewOpen(HostCall& call, const int32_t* args);  // (name, len, source, row)
-int32_t viewNav(HostCall& call, const int32_t* args);   // (kind, direction)
-int32_t viewGet(HostCall& call, const int32_t* args);   // (which)
-int32_t viewDoc(HostCall& call, const int32_t* args);   // ()
-int32_t viewShow(HostCall& call, const int32_t* args);  // () records the list on screen
+int32_t viewOpen(HostCall& call, const int32_t* args);     // (name, len, source, row)
+int32_t viewNav(HostCall& call, const int32_t* args);      // (kind, direction)
+int32_t viewGet(HostCall& call, const int32_t* args);      // (which)
+int32_t viewDoc(HostCall& call, const int32_t* args);      // ()
+int32_t viewShow(HostCall& call, const int32_t* args);     // () records the list on screen
+int32_t viewRefresh(HostCall& call, const int32_t* args);  // () core 3: Deliver Now (News only)
 
 }  // namespace tta

@@ -768,8 +768,8 @@ bool ttlIsNewsFilename(const std::string& name) {
 }
 
 bool ttlIsNewsBookPath(const std::string& path) {
-  static constexpr char kPrefix[] = "/TTL/News/";
-  return path.compare(0, sizeof(kPrefix) - 1, kPrefix) == 0;
+  constexpr size_t dirLen = sizeof(kNewsDirectory) - 1;
+  return path.size() > dirLen + 1 && path.compare(0, dirLen, kNewsDirectory) == 0 && path[dirLen] == '/';
 }
 
 std::string ttlSanitizeTsvField(const std::string& value) {

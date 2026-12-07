@@ -6,6 +6,7 @@
 #include <FsHelpers.h>
 #include <HalDisplay.h>
 #include <HalPowerManager.h>
+#include <HalStorage.h>
 #include <Memory.h>
 #include <VectorFontSupport.h>
 
@@ -19,6 +20,7 @@
 #if TTA_ENABLED
 #include "tta/TtaAppActivity.h"
 #include "tta/TtaAppsActivity.h"
+#include "tta/TtaLimits.h"
 #endif
 #include "apps/AppRegistry.h"
 #include "boot_sleep/BootActivity.h"
@@ -37,7 +39,6 @@
 #include "reader/RemoteTurnGate.h"
 #include "settings/OpdsServerListActivity.h"
 #include "settings/SettingsListActivity.h"
-#include "ttl/TtlNewsActivity.h"
 #include "ttl/TtlSyncActivity.h"
 #include "util/BmpViewerActivity.h"
 #include "util/FrontlightPanelActivity.h"
@@ -377,16 +378,24 @@ void ActivityManager::goToTtaApp(std::string appId) {
 }
 #endif
 
-void ActivityManager::goToNews(std::string sourceName) {
-  ttl::TtlNewsResume resume;
-  resume.source = std::move(sourceName);
-  goToNews(std::move(resume));
+void ActivityManager::goToNewsApp() {
+#if TTA_ENABLED
+  // The News app; without it, the Apps screen where it can be installed.
+  if (Storage.exists(tta::appPath(tta::kNewsAppId, "System", "app.json").c_str())) {
+    goToTtaApp(tta::kNewsAppId);
+  } else {
+    goToTtaApps();
+  }
+#else
+  goHome();
+#endif
 }
 
-void ActivityManager::goToNews(ttl::TtlNewsResume resume) {
-  auto activity = makeUniqueNoThrow<TtlNewsActivity>(renderer, mappedInput, std::move(resume));
+void ActivityManager::goToNewsDelivery(const bool resume) {
+  auto activity =
+      makeUniqueNoThrow<TtlSyncActivity>(renderer, mappedInput, resume ? TtlNewsStart::Resume : TtlNewsStart::Deliver);
   if (!activity) {
-    LOG_ERR("ACT", "OOM: News");
+    LOG_ERR("ACT", "OOM: Deliver Now");
     return;
   }
   replaceActivity(std::move(activity));

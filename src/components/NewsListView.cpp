@@ -149,43 +149,6 @@ int NewsListView::articleRowHeight(const std::string& title, const int textWidth
   return count * lineH + 20;
 }
 
-void NewsListView::applyResume(const ttl::TtlNewsResume& resume_) {
-  if (empty()) return;
-  if (!resume_.source.empty()) {
-    const auto source = std::find_if(sources_.begin(), sources_.end(),
-                                     [&resume_](const std::string& name) { return name == resume_.source; });
-    if (source != sources_.end()) sourceIndex_ = static_cast<int>(source - sources_.begin());
-    rebuildToc();
-  }
-  if (!resume_.articleFilename.empty()) {
-    const auto article = std::find_if(toc_.begin(), toc_.end(), [&resume_](const ttl::TtlNewsTocRow& row) {
-      return row.kind == ttl::TtlNewsTocKind::Article && row.filename == resume_.articleFilename;
-    });
-    if (article != toc_.end()) focusRow_ = static_cast<int>(article - toc_.begin());
-  } else if (!resume_.section.empty()) {
-    const auto section = std::find_if(toc_.begin(), toc_.end(), [&resume_](const ttl::TtlNewsTocRow& row) {
-      return row.kind == ttl::TtlNewsTocKind::Article && row.section == resume_.section;
-    });
-    if (section != toc_.end()) focusRow_ = static_cast<int>(section - toc_.begin());
-  }
-  if (focusRow_ < 0 || focusRow_ >= static_cast<int>(toc_.size()) ||
-      toc_[static_cast<size_t>(focusRow_)].kind != ttl::TtlNewsTocKind::Article) {
-    focusRow_ = firstArticleRow(toc_);
-  }
-}
-
-ttl::TtlNewsResume NewsListView::cursor() const {
-  ttl::TtlNewsResume cursor;
-  if (!sources_.empty() && sourceIndex_ >= 0 && sourceIndex_ < static_cast<int>(sources_.size())) {
-    cursor.source = sources_[static_cast<size_t>(sourceIndex_)];
-  }
-  if (const auto* entry = focusedEntry()) {
-    cursor.section = entry->section;
-    cursor.articleFilename = entry->filename;
-  }
-  return cursor;
-}
-
 void NewsListView::setCursor(const int source, const int row) {
   if (empty()) return;
   setSourceIndex(source);

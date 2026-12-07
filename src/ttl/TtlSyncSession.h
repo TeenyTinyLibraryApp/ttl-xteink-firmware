@@ -10,6 +10,9 @@
 
 enum class TtlSyncPhase { Manifest, Download };
 
+// How TTL Sync opens: its menu, Deliver Now (user), or a capped low-memory auto-resume of it.
+enum class TtlNewsStart : uint8_t { None, Deliver, Resume };
+
 struct TtlSyncStatus {
   TtlSyncPhase phase = TtlSyncPhase::Manifest;
   int index = 0;

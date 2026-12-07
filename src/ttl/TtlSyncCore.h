@@ -16,8 +16,8 @@
 
 namespace ttl {
 
-inline constexpr const char kVersionNumber[] = "0.8.1";
-inline constexpr const char kVersionLabel[] = "TTL 0.8.1";
+inline constexpr const char kVersionNumber[] = "0.9.0";
+inline constexpr const char kVersionLabel[] = "TTL 0.9.0";
 inline constexpr const char kDefaultServerUrl[] = "https://teenytinylibrary.app";
 inline constexpr const char kDeviceModel[] = "xteink-x4";
 inline constexpr const char kBookDirectory[] = "/TTL";
@@ -34,13 +34,21 @@ inline constexpr const char kLegacyCrashReportPath[] = "/crash_report.txt";
 inline constexpr const char kOutStatePath[] = "/TTL/System/In/out-state.txt";
 inline constexpr size_t kMaxSyncLogBytes = 12 * 1024;
 inline constexpr size_t kMaxCrashReportBytes = 8 * 1024;
-// Live news articles (one tiny EPUB each). Files the server no longer lists are deleted.
-inline constexpr const char kNewsDirectory[] = "/TTL/News";
-inline constexpr const char kNewsIndexPath[] = "/TTL/System/In/news-index.tsv";
+// Live news articles (one tiny EPUB each) and their index sit in the News app's In/ (N4, 0.9.0); files
+// the server no longer lists are deleted. Must equal tta::appPath(tta::kNewsAppId, "In") (unit-tested).
+inline constexpr const char kNewsDirectory[] = "/TTL/System/Apps/news/In";
+inline constexpr const char kNewsIndexPath[] = "/TTL/System/Apps/news/In/news-index.tsv";
+inline constexpr const char kNewsOutDirectory[] = "/TTL/System/Apps/news/Out";
 inline constexpr const char kNewsManifestPath[] = "/TTL/System/In/news-manifest.tsv";
 inline constexpr const char kLegacyNewsIndexPath[] = "/TTL/News/index.tsv";
-inline constexpr const char kNewsReadPath[] = "/TTL/System/In/news-read.txt";
-inline constexpr const char kNewsCursorPath[] = "/TTL/System/In/news-cursor.txt";
+// The app's read list (tta::kReadListFile): the reader marks articles read here, sync prunes it.
+inline constexpr const char kNewsReadPath[] = "/TTL/System/Apps/news/Out/read.txt";
+// The built-in Newspaper's files before 0.9.0, moved once at boot (kNewsMigratedPath marks it done).
+inline constexpr const char kLegacyNewsDirectory[] = "/TTL/News";
+inline constexpr const char kLegacySystemNewsIndexPath[] = "/TTL/System/In/news-index.tsv";
+inline constexpr const char kLegacyNewsReadPath[] = "/TTL/System/In/news-read.txt";
+inline constexpr const char kLegacyNewsCursorPath[] = "/TTL/System/In/news-cursor.txt";
+inline constexpr const char kNewsMigratedPath[] = "/TTL/System/In/news-n4.done";
 inline constexpr const char kNewsRetryPath[] = "/TTL/System/In/news-retry.txt";
 inline constexpr const char kNewsSeenPath[] = "/TTL/System/In/news-seen.tsv";
 inline constexpr const char kNewsExpiredPath[] = "/TTL/System/In/news-expired.txt";
@@ -86,7 +94,6 @@ struct TtlNewsResume {
   std::string source;
   std::string section;
   std::string articleFilename;
-  bool startRefresh = false;
 };
 
 enum class TtlNewsTocKind : uint8_t { Section, Article };

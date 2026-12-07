@@ -30,8 +30,6 @@ class NewsListView {
   // Tamil titles need a Tamil SD family registered as the UI fallback; call once after load(),
   // with the RenderLock held (it swaps the renderer's fallback font).
   void applyScriptFont() const;
-  void applyResume(const ttl::TtlNewsResume& resume);
-  ttl::TtlNewsResume cursor() const;
   // Restores a (source, row) cursor by number; out-of-range values clamp to the first article.
   void setCursor(int source, int row);
 

@@ -28,7 +28,10 @@ namespace tta {
 namespace {
 
 constexpr size_t kChunkBytes = 512;
-constexpr uint32_t kInstallHeapBytes = 40 * 1024;  // zip inflate window + buffers
+// Inflate needs its state (~11 KB) plus the output when a member is read in one go, or the state plus a
+// 32 KB window when it is streamed. Modules under 32 KB (every app so far) take the one-shot path.
+constexpr uint32_t kInflateStateBytes = 12 * 1024;
+constexpr uint32_t kInflateWindowBytes = 32 * 1024;
 constexpr uint8_t kMaxInboxFiles = 8;
 constexpr const char* kPackageExt = ".tta";
 
@@ -149,6 +152,19 @@ class ModuleSink final : public Print {
   bool writeFailed_ = false;
 };
 
+enum class Inflated : uint8_t { Ok, Bad, NoMemory };
+
+// The module into the sink: one-shot when the heap has room for it, else streamed through the window.
+Inflated inflateModule(ZipFile& zip, const std::string& name, const size_t size, ModuleSink& sink) {
+  if (size < kInflateWindowBytes && ttl::ttlHeapHasRoom(size + kInflateStateBytes)) {
+    size_t got = 0;
+    const std::unique_ptr<uint8_t, decltype(&free)> data(zip.readFileToMemory(name.c_str(), &got), &free);
+    return data && got == size && sink.write(data.get(), size) == size ? Inflated::Ok : Inflated::Bad;
+  }
+  if (!ttl::ttlHeapHasRoom(kInflateWindowBytes)) return Inflated::NoMemory;
+  return zip.readFileToStream(name.c_str(), sink, kChunkBytes) ? Inflated::Ok : Inflated::Bad;
+}
+
 // sha256 of a whole file, read in small chunks.
 bool hashFile(const std::string& path, uint8_t (&digest)[32]) {
   HalFile file;
@@ -212,14 +228,14 @@ InstallResult installPackage(const InstallRequest& request) {
     if (!Storage.openFileForRead("TTA", request.path, file) || file.size() == 0) return fail(InstallError::NotFound);
     if (file.size() > kMaxPackageBytes) return fail(InstallError::TooBig);
   }
-  if (!ttl::ttlHeapHasRoom(kInstallHeapBytes)) return fail(InstallError::NoMemory);
   uint8_t digest[32];
   if (!hashFile(request.path, digest)) return fail(InstallError::NotFound);
   if (const InstallError error = checkPackageSha(request.expectedSha256, digest); error != InstallError::None) {
     return fail(error);
   }
 
-  // 2. The manifest, read from the zip into memory.
+  // 2. The manifest, read from the zip into memory (one-shot inflate).
+  if (!ttl::ttlHeapHasRoom(kInflateStateBytes)) return fail(InstallError::NoMemory);
   const std::string packagePath(request.path);  // ZipFile keeps a reference
   ZipFile zip(packagePath);
   Members members;
@@ -287,11 +303,12 @@ InstallResult installPackage(const InstallRequest& request) {
     return abortWith(InstallError::WriteFailed);
   }
   ModuleSink sink(module, kMaxModuleBytes);
-  const bool streamed = zip.readFileToStream(entryName.c_str(), sink, kChunkBytes);
+  const Inflated inflated = inflateModule(zip, entryName, moduleSize, sink);
   const bool closed = module.close();
+  if (inflated == Inflated::NoMemory) return abortWith(InstallError::NoMemory);
   if (sink.tooBig()) return abortWith(InstallError::TooBig);
   if (sink.writeFailed() || !closed) return abortWith(InstallError::WriteFailed);
-  if (!streamed) return abortWith(InstallError::BadPackage);
+  if (inflated != Inflated::Ok) return abortWith(InstallError::BadPackage);
   uint8_t moduleDigest[32];
   sink.finish(moduleDigest);
   if (const InstallError error = checkModule(manifest, static_cast<uint32_t>(jsonBytes), sink.bytes(), sink.head(),
