@@ -6,12 +6,14 @@
 #include <vector>
 
 #include "activities/Activity.h"
+#include "tta/TtaInstaller.h"
 #include "tta/TtaRegistry.h"
 #include "util/ButtonNavigator.h"
 
 // Apps: the installed Teeny Tiny Apps from the registry scan (no hard-coded rows). Confirm opens
-// the selected app, Right removes it (after a confirmation; Out is parked in .pending). The list is
-// freed while an app runs and rescanned when it returns, so the VM gets that RAM.
+// the selected app, Right removes it (after a confirmation; Out is parked in .pending), Left installs
+// the .tta packages waiting in the SD inbox (only when there are some; nothing installs by itself).
+// The list is freed while an app runs or installs and rescanned afterwards, so the VM gets that RAM.
 class TtaAppsActivity final : public Activity {
  public:
   TtaAppsActivity(GfxRenderer& renderer, MappedInputManager& mappedInput)
@@ -25,8 +27,11 @@ class TtaAppsActivity final : public Activity {
   void rescan();
   void open();
   void confirmRemove();
+  void installInbox();
 
   std::vector<tta::AppEntry> apps_;
   ButtonNavigator buttonNavigator_;
+  std::string status_;  // result of the last install
   int selected_ = 0;
+  uint8_t inbox_ = 0;  // .tta files waiting in the inbox
 };

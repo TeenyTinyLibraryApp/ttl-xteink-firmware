@@ -3,8 +3,8 @@
 #include <cstddef>
 #include <string>
 
-#ifndef TTA_SPIKE
-#define TTA_SPIKE 0
+#ifndef TTA_ENABLED
+#define TTA_ENABLED 0
 #endif
 
 #include "apps/BuiltinApp.h"
@@ -19,7 +19,7 @@ struct AppList {
 };
 
 // Number of built-in apps; lets Home size its row buffers at compile time.
-inline constexpr size_t kBuiltinAppCount = TTA_SPIKE ? 4 : 3;
+inline constexpr size_t kBuiltinAppCount = TTA_ENABLED ? 4 : 3;
 
 // Built-in apps in Home order.
 AppList all();

@@ -16,31 +16,6 @@
 namespace tta {
 namespace {
 
-// Whole small file into a new buffer; false when missing, empty, too big or short.
-bool readFile(const std::string& path, const uint32_t maxBytes, std::unique_ptr<uint8_t[]>& data, uint32_t& size) {
-  HalFile file;
-  if (!Storage.openFileForRead("TTA", path, file)) return false;
-  const size_t length = file.size();
-  if (length == 0 || length > maxBytes) return false;
-  data = makeUniqueNoThrow<uint8_t[]>(length);
-  if (!data || file.read(data.get(), length) != static_cast<int>(length)) return false;
-  size = static_cast<uint32_t>(length);
-  return true;
-}
-
-// Calls visit(entry, name, context) for each entry of a directory; stops when visit returns false.
-// A plain function pointer (not a template) so every caller shares one copy of the loop.
-using EntryVisitor = bool (*)(HalFile& entry, std::string_view name, void* context);
-void forEachEntry(const std::string& path, const EntryVisitor visit, void* context) {
-  HalFile dir = Storage.open(path.c_str());
-  if (!dir || !dir.isDirectory()) return;
-  char name[64];
-  for (HalFile entry = dir.openNextFile(); entry; entry = dir.openNextFile()) {
-    entry.getName(name, sizeof(name));
-    if (!visit(entry, std::string_view(name), context)) return;
-  }
-}
-
 uint32_t systemBytes(const std::string& id) {
   uint32_t total = 0;
   forEachEntry(
@@ -53,14 +28,6 @@ uint32_t systemBytes(const std::string& id) {
   return total;
 }
 
-bool readManifest(const std::string& id, Manifest& manifest) {
-  std::unique_ptr<uint8_t[]> data;
-  uint32_t size = 0;
-  return readFile(appPath(id, "System", "app.json"), kMaxManifestBytes, data, size) &&
-         parseManifest(std::string_view(reinterpret_cast<const char*>(data.get()), size), manifest) &&
-         manifest.id == id;
-}
-
 template <size_t N>
 void copyText(char (&out)[N], const std::string& text) {
   const size_t n = std::min(text.size(), N - 1);
@@ -69,6 +36,36 @@ void copyText(char (&out)[N], const std::string& text) {
 }
 
 }  // namespace
+
+bool readFile(const std::string& path, const uint32_t maxBytes, std::unique_ptr<uint8_t[]>& data, uint32_t& size) {
+  HalFile file;
+  if (!Storage.openFileForRead("TTA", path, file)) return false;
+  const size_t length = file.size();
+  if (length == 0 || length > maxBytes) return false;
+  data = makeUniqueNoThrow<uint8_t[]>(length);
+  if (!data || file.read(data.get(), length) != static_cast<int>(length)) return false;
+  size = static_cast<uint32_t>(length);
+  return true;
+}
+
+// A plain function pointer (not a template) so every caller shares one copy of the loop.
+void forEachEntry(const std::string& path, const EntryVisitor visit, void* context) {
+  HalFile dir = Storage.open(path.c_str());
+  if (!dir || !dir.isDirectory()) return;
+  char name[64];
+  for (HalFile entry = dir.openNextFile(); entry; entry = dir.openNextFile()) {
+    entry.getName(name, sizeof(name));
+    if (!visit(entry, std::string_view(name), context)) return;
+  }
+}
+
+bool readManifest(const std::string& id, Manifest& manifest) {
+  std::unique_ptr<uint8_t[]> data;
+  uint32_t size = 0;
+  return readFile(appPath(id, "System", "app.json"), kMaxManifestBytes, data, size) &&
+         parseManifest(std::string_view(reinterpret_cast<const char*>(data.get()), size), manifest) &&
+         manifest.id == id;
+}
 
 std::vector<AppEntry> scanApps() {
   std::vector<AppEntry> apps;
@@ -87,6 +84,7 @@ std::vector<AppEntry> scanApps() {
         copyText(app.id, id);
         copyText(app.name, manifest.name);
         copyText(app.icon, manifest.icon);
+        copyText(app.version, manifest.version);
         app.status = appStatus(manifest, systemBytes(id));
         // Sorted insert by name (16 rows at most: cheaper in flash than std::sort).
         const auto at = std::find_if(list.begin(), list.end(),

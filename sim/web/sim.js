@@ -99,13 +99,25 @@ for (const b of document.querySelectorAll('[data-key]')) {
   b.addEventListener('pointerleave', up);
 }
 // Scripted presses for tests / demos: await ttlSim.press('Enter')
-window.ttlSim = { press: (key, ms = 120) => new Promise((r) => { sendKey('keydown', key); setTimeout(() => { sendKey('keyup', key); r(); }, ms); }) };
+window.ttlSim = { persist, press: (key, ms = 120) => new Promise((r) => { sendKey('keydown', key); setTimeout(() => { sendKey('keyup', key); r(); }, ms); }) };
 
 // --- SD tools ---
+// .tta packages (and their .sha256 sidecars) go to the SD inbox; on the device screen Apps -> Install
+// then verifies and installs them, exactly as for a card. Other zips are unpacked onto the SD.
 document.getElementById('zip').addEventListener('change', async (e) => {
-  const f = e.target.files[0]; if (!f) return;
-  try { sdLog(`Installed ${await installFiles(await unzip(await f.arrayBuffer()))} files. Reload the page to restart the device.`); }
-  catch (err) { sdLog('Load failed: ' + err.message); }
+  const files = [...e.target.files]; if (!files.length) return;
+  try {
+    for (const f of files) {
+      const data = new Uint8Array(await f.arrayBuffer());
+      if (/\.tta(\.sha256)?$/i.test(f.name)) {
+        writeFile(`${SD}/TTL/System/Apps/.inbox/${f.name}`, data);
+        await persist();
+        sdLog(`${f.name} is in the inbox. Open Apps and press Install.`);
+      } else {
+        sdLog(`Installed ${await installFiles(await unzip(data.buffer))} files. Reload the page to restart the device.`);
+      }
+    }
+  } catch (err) { sdLog('Load failed: ' + err.message); }
 });
 document.getElementById('folder').addEventListener('change', async (e) => {
   const files = await Promise.all([...e.target.files].map(async (f) => ({ name: f.webkitRelativePath, data: new Uint8Array(await f.arrayBuffer()) })));

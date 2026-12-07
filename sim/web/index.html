@@ -37,8 +37,8 @@
     <h2>Keyboard</h2>
     <p>Esc = Back · Enter = OK · ←/→ = front buttons · ↑/↓ = side page buttons · P = Power (hold for sleep)</p>
     <h2>Fake SD card</h2>
-    <p>Stored in this browser (IndexedDB). Load a Teeny Tiny App as a .zip (SD layout <code>TTL/System/Apps/&lt;id&gt;/…</code>, or a folder with <code>app.json</code> + <code>app.wasm</code>), then reload.</p>
-    <label class="file">Load .zip <input type="file" id="zip" accept=".zip"></label>
+    <p>Stored in this browser (IndexedDB). Load a Teeny Tiny App as a <code>.tta</code> package (goes to the inbox; Apps → Install checks and installs it) or as a .zip (SD layout <code>TTL/System/Apps/&lt;id&gt;/…</code>, or a folder with <code>app.json</code> + <code>app.wasm</code>), then reload.</p>
+    <label class="file">Load .zip / .tta <input type="file" id="zip" accept=".zip,.tta,.sha256" multiple></label>
     <label class="file">Load app folder <input type="file" id="folder" webkitdirectory></label>
     <button id="reset-sd">Reset SD card</button>
     <button id="shot">Save screenshot</button>

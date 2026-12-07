@@ -54,6 +54,20 @@ bool pageOnly(const JsonVariantConst surfaces) {
 
 }  // namespace
 
+bool parseHexDigest(const std::string_view hex, uint8_t (&out)[32]) {
+  if (hex.size() != 64) return false;
+  for (size_t i = 0; i < 64; ++i) {
+    const char c = hex[i];
+    const int digit = (c >= '0' && c <= '9')   ? c - '0'
+                      : (c >= 'a' && c <= 'f') ? c - 'a' + 10
+                      : (c >= 'A' && c <= 'F') ? c - 'A' + 10
+                                               : -1;
+    if (digit < 0) return false;
+    out[i / 2] = static_cast<uint8_t>(i % 2 == 0 ? digit << 4 : out[i / 2] | digit);
+  }
+  return true;
+}
+
 bool parseManifest(const std::string_view json, Manifest& out) {
   JsonDocument doc;
   if (json.size() > kMaxManifestBytes || deserializeJson(doc, json.data(), json.size())) return false;
@@ -74,6 +88,10 @@ bool parseManifest(const std::string_view json, Manifest& out) {
       abi > UINT8_MAX || !parsePermissions(doc["permissions"], manifest.permissions) || !pageOnly(doc["surfaces"])) {
     return false;
   }
+  if (!doc["sha256"].isNull() && !doc["sha256"].is<const char*>()) return false;
+  const char* moduleSha = doc["sha256"] | "";
+  manifest.hasModuleSha = moduleSha[0] != '\0';
+  if (manifest.hasModuleSha && !parseHexDigest(moduleSha, manifest.moduleSha)) return false;
   manifest.build = static_cast<uint32_t>(build);
   manifest.minCore = static_cast<uint16_t>(minCore);
   manifest.abi = static_cast<uint8_t>(abi);

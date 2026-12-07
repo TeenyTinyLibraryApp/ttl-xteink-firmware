@@ -33,12 +33,16 @@ struct Manifest {
   uint16_t minCore = 0;
   uint8_t abi = 1;
   uint8_t permissions = 0;
+  bool hasModuleSha = false;
+  uint8_t moduleSha[32] = {};  // optional "sha256": hash of the entry module
   VmLimits limits{};
 };
 
 enum class AppStatus : uint8_t { Ok, NeedsUpdate, TooBig };
 
 bool parseManifest(std::string_view json, Manifest& out);
+// 64 lowercase or uppercase hex digits -> 32 bytes.
+bool parseHexDigest(std::string_view hex, uint8_t (&out)[32]);
 // Whether an installed app may run on this core. systemBytes = size of everything in System/.
 AppStatus appStatus(const Manifest& manifest, uint32_t systemBytes);
 

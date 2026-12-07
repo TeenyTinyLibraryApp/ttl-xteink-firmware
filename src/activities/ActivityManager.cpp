@@ -17,7 +17,7 @@
 #include "OpdsServerStore.h"
 #include "SdCardFontSystem.h"
 #include "activities/apps/ClickActivity.h"
-#if TTA_SPIKE
+#if TTA_ENABLED
 #include "tta/TtaAppsActivity.h"
 #endif
 #include "apps/AppRegistry.h"
@@ -366,7 +366,7 @@ void ActivityManager::goToClick() {
   replaceActivity(std::move(activity));
 }
 
-#if TTA_SPIKE
+#if TTA_ENABLED
 void ActivityManager::goToTtaApps() {
   auto activity = makeUniqueNoThrow<TtaAppsActivity>(renderer, mappedInput);
   if (!activity) {

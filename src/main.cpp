@@ -63,6 +63,9 @@
 #include "sync/SyncEngine.h"
 #include "ttl/TtlSyncStore.h"
 #include "ttl/TtlSystemFiles.h"
+#if TTA_ENABLED
+#include "tta/TtaInstaller.h"
+#endif
 #include "util/ButtonNavigator.h"
 #include "util/PluginEvents.h"
 #include "util/ScreenshotUtil.h"
@@ -776,6 +779,9 @@ void setup() {
 
   HalSystem::checkPanic();
   ttl::ttlMigrateLegacySystemFiles();
+#if TTA_ENABLED
+  tta::recoverInstall();  // finish or undo an app install that lost power (one stat when idle)
+#endif
 
   APP_STATE.loadFromFile();
   const bool isSleepWake = wakeupReason == HalGPIO::WakeupReason::PowerButton;

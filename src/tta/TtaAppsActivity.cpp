@@ -37,6 +37,7 @@ UIIcon iconFor(const char* name) {
 
 std::string rowLabel(const tta::AppEntry& app) {
   std::string label(app.name);
+  label.append(" ").append(app.version);
   if (app.status == tta::AppStatus::NeedsUpdate) label += " (needs update)";
   if (app.status == tta::AppStatus::TooBig) label += " (too big)";
   return label;
@@ -53,6 +54,7 @@ void TtaAppsActivity::rescan() {
   {
     RenderLock lock(*this);
     apps_ = tta::scanApps();
+    inbox_ = tta::inboxCount();
     selected_ = std::min(selected_, std::max(0, static_cast<int>(apps_.size()) - 1));
   }
   requestUpdate();
@@ -71,6 +73,17 @@ void TtaAppsActivity::open() {
     std::vector<tta::AppEntry>().swap(apps_);  // give the list's heap to the VM
   }
   startActivityForResult(std::move(activity), [this](const ActivityResult&) { rescan(); });
+}
+
+void TtaAppsActivity::installInbox() {
+  {
+    RenderLock lock(*this);
+    std::vector<tta::AppEntry>().swap(apps_);  // the installer needs the heap
+    status_ = "Installing...";
+  }
+  const tta::InboxReport report = tta::installInbox();
+  status_ = report.message;
+  rescan();
 }
 
 void TtaAppsActivity::confirmRemove() {
@@ -92,6 +105,10 @@ void TtaAppsActivity::confirmRemove() {
 void TtaAppsActivity::loop() {
   if (mappedInput.wasHomeGesture() || mappedInput.wasReleased(MappedInputManager::Button::Back)) {
     onGoHome();
+    return;
+  }
+  if (inbox_ > 0 && mappedInput.wasReleased(MappedInputManager::Button::Left)) {
+    installInbox();
     return;
   }
   const int count = static_cast<int>(apps_.size());
@@ -121,6 +138,9 @@ void TtaAppsActivity::render(RenderLock&&) {
   const int count = static_cast<int>(apps_.size());
   if (count == 0) {
     renderer.drawText(UI_10_FONT_ID, metrics.contentSidePadding, top + 40, "No apps installed.");
+    if (inbox_ > 0) {
+      renderer.drawText(UI_10_FONT_ID, metrics.contentSidePadding, top + 80, "Press Install for the waiting .tta.");
+    }
   } else {
     const Rect area{0, top, width, renderer.getScreenHeight() - top - metrics.buttonHintsHeight};
     const int rowsFit =
@@ -132,7 +152,14 @@ void TtaAppsActivity::render(RenderLock&&) {
         [this, first](const int i) { return rowLabel(apps_[static_cast<size_t>(first + i)]); },
         [this, first](const int i) { return iconFor(apps_[static_cast<size_t>(first + i)].icon); });
   }
-  const auto labels = mappedInput.mapLabels(tr(STR_BACK), count ? "Open" : "", "", count ? "Remove" : "");
+  if (!status_.empty()) {
+    const int statusY = renderer.getScreenHeight() - metrics.buttonHintsHeight - 30;
+    renderer.drawText(
+        SMALL_FONT_ID, metrics.contentSidePadding, statusY,
+        renderer.truncatedText(SMALL_FONT_ID, status_.c_str(), width - 2 * metrics.contentSidePadding).c_str());
+  }
+  const auto labels =
+      mappedInput.mapLabels(tr(STR_BACK), count ? "Open" : "", inbox_ > 0 ? "Install" : "", count ? "Remove" : "");
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
   renderer.displayBuffer(HalDisplay::FAST_REFRESH);
 }

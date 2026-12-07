@@ -19,7 +19,15 @@ for (const s of steps) {
   if (s.wait) { await page.waitForTimeout(s.wait); continue; }
   // {"eval": "js expression"}: result printed as EVAL <label>: <json> (e.g. fake-SD listings).
   if (s.eval) { console.log(`EVAL ${s.label || ''}: ${JSON.stringify(await page.evaluate(s.eval))}`); continue; }
-  // {"upload": "/path/app.zip"}: the page's "Load .zip" input (installs onto the fake SD).
+  // {"reload": true}: flush the fake SD to IndexedDB, then reboot the page (a power cycle).
+  if (s.reload) {
+    await page.evaluate(() => window.ttlSim.persist());
+    await page.reload();
+    try { await page.waitForFunction(() => window.ttlSim && window.ttlSim.ready, null, { timeout: 60000 }); } catch (e) { logs.push('BOOT TIMEOUT after reload'); }
+    await page.waitForTimeout(s.after || 4000);
+    continue;
+  }
+  // {"upload": "/path/x.zip" | [paths]}: the page's "Load .zip / .tta" input (a .tta lands in the SD inbox).
   if (s.upload) { await page.setInputFiles('#zip', s.upload); await page.waitForTimeout(s.after || 1500); continue; }
   await page.click(`button[data-key="${s.key}"]`, { delay: s.hold || 120 });
   await page.waitForTimeout(s.after || 900);

@@ -29,7 +29,7 @@ enum class HomeMenuItem {
   NEWS,
   TTL_SYNC,
   CLICK,
-#if TTA_SPIKE
+#if TTA_ENABLED
   TTA_APPS,  // Teeny Tiny Apps list (installed apps from the SD registry)
 #endif
   SETTINGS_MENU
@@ -110,7 +110,7 @@ class ActivityManager {
   void goToPlugins();
   void goToTtlSync();
   void goToClick();
-#if TTA_SPIKE
+#if TTA_ENABLED
   void goToTtaApps();
 #endif
   void goToNews(std::string sourceName = {});

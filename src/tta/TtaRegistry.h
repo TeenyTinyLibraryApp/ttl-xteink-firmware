@@ -3,9 +3,12 @@
 
 #pragma once
 
+#include <HalStorage.h>
+
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "tta/TtaManifest.h"
@@ -19,8 +22,18 @@ struct AppEntry {
   char id[25];
   char name[33];
   char icon[13];
+  char version[16];
   AppStatus status;
 };
+
+// Storage helpers shared with the installer: one directory loop for every caller. visit() returns
+// false to stop. `entry` is open for the duration of the call.
+using EntryVisitor = bool (*)(HalFile& entry, std::string_view name, void* context);
+void forEachEntry(const std::string& path, EntryVisitor visit, void* context);
+// Whole small file into a new buffer; false when missing, empty, too big or short.
+bool readFile(const std::string& path, uint32_t maxBytes, std::unique_ptr<uint8_t[]>& data, uint32_t& size);
+// System/app.json of an installed app, validated; its id must equal the folder name.
+bool readManifest(const std::string& id, Manifest& manifest);
 
 // Folders with a valid System/app.json whose id matches the folder, by name, at most kMaxApps.
 std::vector<AppEntry> scanApps();

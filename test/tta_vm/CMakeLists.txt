@@ -13,8 +13,11 @@ target_compile_options(tta_wasm3 PRIVATE -w)
 
 add_executable(TtaVmTest
   TtaVmTest.cpp
+  TtaInstallTest.cpp
   ${REPO_ROOT}/src/tta/TtaVm.cpp
   ${REPO_ROOT}/src/tta/TtaManifest.cpp
+  ${REPO_ROOT}/src/tta/TtaSwap.cpp
+  ${REPO_ROOT}/src/tta/TtaPackage.cpp
 )
 target_include_directories(TtaVmTest PRIVATE ${REPO_ROOT}/src)
 target_include_directories(TtaVmTest SYSTEM PRIVATE ${arduinojson_SOURCE_DIR}/src)
