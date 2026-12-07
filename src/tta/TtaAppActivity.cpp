@@ -261,7 +261,7 @@ void TtaAppActivity::render(RenderLock&&) {
           list_->draw(0, contentY, width, contentH);
         } else {
           NewsListView::drawCenteredMessage(renderer, 0, contentY, width, contentH,
-                                            "No articles in this app's In folder");
+                                            "No news yet. Use Deliver Now on Home.");
         }
         break;
       }

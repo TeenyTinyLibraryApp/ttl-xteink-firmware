@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Writes the sample In/ folder for the newsview app: news-index.tsv plus small EPUBs.
+"""Writes the sample In/ folder for the news app: news-index.tsv plus small EPUBs.
 
   make-sample.py <outdir>   -> <outdir>/In/{news-index.tsv, *.epub}
 

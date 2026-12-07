@@ -95,9 +95,9 @@ const tta::HostImport kImports[] = {
 constexpr tta::VmLimits kLimits{8 * 1024, 2 * 1024};
 
 bool loadNewsView(tta::Vm& vm, tta::HostState& state, const uint8_t granted) {
-  auto code = std::make_unique<uint8_t[]>(sizeof(kNewsviewWasm));
-  std::memcpy(code.get(), kNewsviewWasm, sizeof(kNewsviewWasm));
-  return vm.load(std::move(code), sizeof(kNewsviewWasm), kLimits, kImports, std::size(kImports), granted, &state);
+  auto code = std::make_unique<uint8_t[]>(sizeof(kNewsWasm));
+  std::memcpy(code.get(), kNewsWasm, sizeof(kNewsWasm));
+  return vm.load(std::move(code), sizeof(kNewsWasm), kLimits, kImports, std::size(kImports), granted, &state);
 }
 
 constexpr uint8_t kAppPermissions = tta::kPermUi | tta::kPermInput | tta::kPermStore | tta::kPermView;
@@ -197,7 +197,7 @@ TEST(TtaView, ShowRecordsOneViewItemAndHonoursTheListCap) {
 TEST(TtaManifest, ViewPermissionAndAbi2) {
   tta::Manifest m;
   ASSERT_TRUE(tta::parseManifest(
-      R"({"schema":1,"id":"newsview","abi":2,"minCore":2,"permissions":["ui","input","store","view"]})", m));
+      R"({"schema":1,"id":"news","abi":2,"minCore":2,"permissions":["ui","input","store","view"]})", m));
   EXPECT_EQ(m.permissions, kAppPermissions);
   EXPECT_EQ(tta::appStatus(m, 1000), tta::AppStatus::Ok);
   ASSERT_TRUE(tta::parseManifest(R"({"schema":1,"id":"click","abi":1,"minCore":1,"permissions":["ui"]})", m));
@@ -206,12 +206,12 @@ TEST(TtaManifest, ViewPermissionAndAbi2) {
 }
 
 TEST(TtaLimits, DocumentPathsBelongToTheirApp) {
-  const auto doc = tta::docOfInPath("/TTL/System/Apps/newsview/In/ta-01.epub");
-  EXPECT_EQ(doc.appId, "newsview");
+  const auto doc = tta::docOfInPath("/TTL/System/Apps/news/In/ta-01.epub");
+  EXPECT_EQ(doc.appId, "news");
   EXPECT_EQ(doc.file, "ta-01.epub");
-  EXPECT_TRUE(tta::docOfInPath("/TTL/System/Apps/newsview/Out/read.txt").appId.empty());
-  EXPECT_TRUE(tta::docOfInPath("/TTL/System/Apps/newsview/In/").appId.empty());
-  EXPECT_TRUE(tta::docOfInPath("/TTL/System/Apps/newsview/In/a/b.epub").appId.empty());
+  EXPECT_TRUE(tta::docOfInPath("/TTL/System/Apps/news/Out/read.txt").appId.empty());
+  EXPECT_TRUE(tta::docOfInPath("/TTL/System/Apps/news/In/").appId.empty());
+  EXPECT_TRUE(tta::docOfInPath("/TTL/System/Apps/news/In/a/b.epub").appId.empty());
   EXPECT_TRUE(tta::docOfInPath("/TTL/System/Apps/.pending/In/x.epub").appId.empty());
   EXPECT_TRUE(tta::docOfInPath("/TTL/System/Apps/Bad_Id/In/x.epub").appId.empty());
   EXPECT_TRUE(tta::docOfInPath("/TTL/News/x.epub").appId.empty());

@@ -20,6 +20,8 @@ struct TtlSystemOutFile {
 
 bool ttlEnsureSystemFolders();
 void ttlMigrateLegacySystemFiles();
+// Copies src to dest through dest + ".tmp", so a power cut never leaves a half file under dest.
+bool ttlCopyFileAtomic(const char* src, const char* dest);
 bool ttlMarkSystemFileDirty(const char* filename);
 bool ttlMarkSystemFileUploaded(const char* filename);
 bool ttlSystemFileIsUploaded(const char* filename);

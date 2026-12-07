@@ -152,6 +152,14 @@ void ttlMigrateLegacySystemFiles() {
   }
 }
 
+bool ttlCopyFileAtomic(const char* src, const char* dest) {
+  const std::string tmp = std::string(dest) + ".tmp";
+  if (!copyAll(src, tmp.c_str())) return false;
+  if (Storage.replaceFile(tmp.c_str(), dest)) return true;
+  Storage.remove(tmp.c_str());
+  return false;
+}
+
 bool ttlMarkSystemFileDirty(const char* filename) {
   if (filename == nullptr || filename[0] == '\0') return false;
   if (!ttlEnsureSystemFolders()) return false;

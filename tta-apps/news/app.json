@@ -1,10 +1,10 @@
 {
   "schema": 1,
-  "id": "newsview",
-  "name": "News view",
+  "id": "news",
+  "name": "News",
   "version": "1.0.0",
   "build": 1,
-  "summary": "List view test (ABI 2)",
+  "summary": "News from your portal",
   "icon": "Recent",
   "abi": 2,
   "minCore": 2,

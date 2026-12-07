@@ -141,3 +141,21 @@ TEST(TtaSyncPlan, BuildsPortalUrlsFromTheConfiguredServerOnly) {
   EXPECT_EQ(tta::appReportUrl(server), server + "/api/device/apps/report");
   EXPECT_EQ(tta::downloadPath("click"), "/TTL/System/Apps/.dl/click.tta");
 }
+
+TEST(TtaSyncPlan, NewsMirrorCopiesMissingAndChangedAndDropsStale) {
+  const std::vector<tta::SizedFile> wanted = {{"news-a.epub", 10}, {"news-b.epub", 20}, {"news-c.epub", 30}};
+  const std::vector<tta::SizedFile> present = {{"news-b.epub", 20}, {"news-c.epub", 5}, {"news-old.epub", 7}};
+  const auto plan = tta::planNewsMirror(wanted, present);
+  EXPECT_EQ(plan.copy, (std::vector<std::string>{"news-a.epub", "news-c.epub"}));
+  EXPECT_EQ(plan.remove, (std::vector<std::string>{"news-old.epub"}));
+  const auto same = tta::planNewsMirror(wanted, wanted);
+  EXPECT_TRUE(same.copy.empty());
+  EXPECT_TRUE(same.remove.empty());
+  EXPECT_EQ(tta::planNewsMirror({}, present).remove.size(), 3u);
+  EXPECT_EQ(tta::planNewsMirror(wanted, {}).copy.size(), 3u);
+}
+
+TEST(TtaSyncPlan, NewsAppIdIsASafeFolderNameAndMatchesThePackedApp) {
+  EXPECT_TRUE(tta::isSafeAppId(tta::kNewsAppId));
+  EXPECT_EQ(tta::appPath(tta::kNewsAppId, "In", "news-index.tsv"), "/TTL/System/Apps/news/In/news-index.tsv");
+}
