@@ -18,65 +18,21 @@
 
 #include "CrossPointSettings.h"
 #include "network/HttpDownloader.h"
+#include "ttl/TtlAppSync.h"
 #include "ttl/TtlSyncCore.h"
 #include "ttl/TtlSyncLog.h"
+#include "ttl/TtlSyncNet.h"
 #include "ttl/TtlSyncStore.h"
 #include "ttl/TtlSystemFiles.h"
 #include "util/BookRelocate.h"
 
 namespace {
 
+using namespace ttlsync;
+
 constexpr size_t kNewsLineCap = 1024;
 constexpr char kNewsManifestTmp[] = "/TTL/System/In/news-manifest.tmp";
 constexpr char kNewsIndexTmp[] = "/TTL/System/In/news-index.tmp";
-
-void logLine(const std::string& message) {
-  std::string clean = message;
-  std::replace_if(clean.begin(), clean.end(), [](const char c) { return c == '\n' || c == '\r'; }, ' ');
-  ttlAppendSyncLog(clean);
-}
-
-void notify(const TtlSyncCallbacks& callbacks, TtlSyncPhase phase, int index, int total, const std::string& title,
-            const char* source = "", const char* lang = "", const char* logoId = "") {
-  if (callbacks.onStatus == nullptr) return;
-  TtlSyncStatus status;
-  status.phase = phase;
-  status.index = index;
-  status.total = total;
-  status.title = title;
-  status.source = source != nullptr ? source : "";
-  status.lang = lang != nullptr ? lang : "";
-  status.logoId = logoId != nullptr ? logoId : "";
-  callbacks.onStatus(status, callbacks.ctx);
-}
-
-bool stopRequested(const TtlSyncCallbacks& callbacks) { return callbacks.cancel != nullptr && *callbacks.cancel; }
-
-void pump(const TtlSyncCallbacks& callbacks) {
-  if (callbacks.pump != nullptr) callbacks.pump(callbacks.ctx);
-}
-
-bool heapReady() {
-  return ESP.getFreeHeap() >= HttpDownloader::MIN_TLS_FREE_HEAP &&
-         ESP.getMaxAllocHeap() >= HttpDownloader::MIN_TLS_MAX_ALLOC;
-}
-
-std::string heapHint() {
-  char buf[48];
-  std::snprintf(buf, sizeof(buf), "free=%u max=%u", static_cast<unsigned>(ESP.getFreeHeap()),
-                static_cast<unsigned>(ESP.getMaxAllocHeap()));
-  return buf;
-}
-
-bool waitForHeap(const TtlSyncCallbacks& callbacks) {
-  if (heapReady()) return true;
-  for (int i = 0; i < 6; ++i) {
-    delay(200);
-    pump(callbacks);
-    if (heapReady()) return true;
-  }
-  return false;
-}
 
 // News-only floor (kNewsMinFreeHeap): lower than the shared TLS floor that OTA and book sync keep.
 bool newsHeapReady() { return ttl::ttlNewsHeapReady(ESP.getFreeHeap(), ESP.getMaxAllocHeap()); }
@@ -123,35 +79,6 @@ TtlSyncRunResult finish(bool ok, bool cancelled, int saved, int skipped, int fai
   result.failed = failed;
   result.message = message;
   return result;
-}
-
-enum class ManifestFetch { Ok, Unauthorized, Failed };
-
-ManifestFetch fetchManifest(const std::string& url, const std::string& token, std::string& payload, int& status) {
-  payload.clear();
-  status = 0;
-  bool overflow = false;
-  HttpDownloader::FetchOptions options;
-  options.bearer = token;
-  options.accept = "application/json";
-  options.captureErrorBody = true;
-  options.statusOut = &status;
-  options.headers.emplace_back("X-Firmware-Version", ttl::kVersionNumber);
-  const bool httpOk = HttpDownloader::fetchUrl(
-      url,
-      [&](const uint8_t* data, size_t len) {
-        if (payload.size() + len > ttl::kMaxManifestBytes) {
-          overflow = true;
-          return false;
-        }
-        payload.append(reinterpret_cast<const char*>(data), len);
-        return true;
-      },
-      options);
-  if (overflow) return ManifestFetch::Failed;
-  if (status == 401) return ManifestFetch::Unauthorized;
-  if (!httpOk) return ManifestFetch::Failed;
-  return ManifestFetch::Ok;
 }
 
 bool readLine(HalFile& file, char* line, size_t cap) {
@@ -467,7 +394,27 @@ TtlSyncRunResult runNewsSync(const TtlSyncCallbacks& callbacks);
 
 }  // namespace
 
-TtlSyncRunResult ttlRunSync(const TtlSyncCallbacks& callbacks) { return runBookSync(callbacks); }
+TtlSyncRunResult ttlRunSync(const TtlSyncCallbacks& callbacks) {
+  TtlSyncRunResult result = runBookSync(callbacks);
+#if TTA_ENABLED
+  const std::string token = TTL_STORE.token();  // empty after a 401 or before pairing: nothing to sync
+  if (result.cancelled || token.empty()) return result;
+  const TtlAppSyncResult apps = ttlRunAppSync(callbacks, token);
+  if (apps.unauthorized) {
+    TTL_STORE.setToken("");
+    if (!TTL_STORE.saveToFile()) LOG_ERR("TTL", "Could not clear device token");
+    result.ok = false;
+    result.message = "Pair with code";
+    return result;
+  }
+  result.cancelled = apps.cancelled;
+  result.failed += apps.failed;
+  result.ok = result.ok && apps.failed == 0 && !apps.cancelled;
+  if (!apps.message.empty()) result.message += (result.message.empty() ? "" : ", ") + apps.message;
+  if (apps.failed > 0) result.message += (result.message.empty() ? "" : ", ") + std::string("app error");
+#endif
+  return result;
+}
 
 TtlSyncRunResult ttlRunNewsSync(const TtlSyncCallbacks& callbacks) { return runNewsSync(callbacks); }
 
@@ -807,7 +754,8 @@ TtlSyncRunResult runBookSync(const TtlSyncCallbacks& callbacks) {
 
   std::string payload;
   int status = 0;
-  const ManifestFetch fetched = fetchManifest(ttl::ttlManifestUrl(TTL_STORE.serverUrl()), token, payload, status);
+  const ManifestFetch fetched =
+      fetchManifest(ttl::ttlManifestUrl(TTL_STORE.serverUrl()), token, payload, status, ttl::kMaxManifestBytes);
   if (fetched == ManifestFetch::Unauthorized) {
     TTL_STORE.setToken("");
     if (!TTL_STORE.saveToFile()) LOG_ERR("TTL", "Could not clear device token");

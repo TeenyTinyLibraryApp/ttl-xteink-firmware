@@ -16,6 +16,10 @@
 #include "HapticFeedback.h"
 #include "OpdsServerStore.h"
 #include "SdCardFontSystem.h"
+#if TTA_ENABLED
+#include "tta/TtaAppsActivity.h"
+#endif
+#include "apps/AppRegistry.h"
 #include "boot_sleep/BootActivity.h"
 #include "boot_sleep/SleepActivity.h"
 #include "browser/OpdsBookBrowserActivity.h"
@@ -352,6 +356,17 @@ void ActivityManager::goToTtlSync() {
   replaceActivity(std::move(activity));
 }
 
+#if TTA_ENABLED
+void ActivityManager::goToTtaApps() {
+  auto activity = makeUniqueNoThrow<TtaAppsActivity>(renderer, mappedInput);
+  if (!activity) {
+    LOG_ERR("ACT", "OOM: TTA apps");
+    return;
+  }
+  replaceActivity(std::move(activity));
+}
+#endif
+
 void ActivityManager::goToNews(std::string sourceName) {
   ttl::TtlNewsResume resume;
   resume.source = std::move(sourceName);
@@ -414,10 +429,8 @@ void ActivityManager::goHome(HomeMenuItem initialMenuItem, bool cleanInitialRefr
       initialMenuItem = HomeMenuItem::OPDS_BROWSER;
     } else if (activityName == "CrossPointWebServer") {
       initialMenuItem = HomeMenuItem::FILE_TRANSFER;
-    } else if (activityName == "TtlSync") {
-      initialMenuItem = HomeMenuItem::TTL_SYNC;
-    } else if (activityName == "TtlNews") {
-      initialMenuItem = HomeMenuItem::NEWS;
+    } else if (const apps::BuiltinApp* app = apps::byActivityName(activityName)) {
+      initialMenuItem = app->homeItem;
     } else if (activityName == "Settings" || activityName == "SettingsList") {
       initialMenuItem = HomeMenuItem::SETTINGS_MENU;
     }
