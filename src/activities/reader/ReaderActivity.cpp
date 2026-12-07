@@ -191,7 +191,6 @@ void ReaderActivity::flushReaderSession() {
 }
 
 bool ReaderActivity::opensFromList() const {
-  if (ttl::ttlIsNewsBookPath(bookPath)) return true;
 #if TTA_ENABLED
   return !tta::docOfInPath(bookPath).appId.empty();
 #else
@@ -200,12 +199,8 @@ bool ReaderActivity::opensFromList() const {
 }
 
 void ReaderActivity::returnToList(const bool finished) {
-  if (ttl::ttlIsNewsBookPath(bookPath)) {
-    activityManager.goToNews(finished ? ttl::ttlFinishNewsArticle(bookPath) : ttl::ttlBackFromNewsArticle(bookPath));
-    return;
-  }
 #if TTA_ENABLED
-  // A list-view app's document: finishing marks it read in the app's Out/, Back leaves it unread.
+  // A list-view app's document (News articles too): finishing marks it read in the app's Out/, Back leaves it unread.
   const tta::DocRef doc = tta::docOfInPath(bookPath);
   const std::string appId(doc.appId);
   if (finished) tta::markDocRead(appId, doc.file);
@@ -260,7 +255,7 @@ bool ReaderActivity::handleEndOfBookMenu(const bool suppressConfirmRelease) {
       activityManager.goToReader(openPath);
       return true;
     case EndOfBookOptions::Action::OpenNews:
-      activityManager.goToNews(openPath);
+      returnToList(true);  // finished: marked read, back to the News app (it keeps its own cursor)
       return true;
     case EndOfBookOptions::Action::GoHome:
       onGoHome();

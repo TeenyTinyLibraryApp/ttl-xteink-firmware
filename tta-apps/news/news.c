@@ -1,7 +1,8 @@
 // News: Teeny Tiny Apps news reader (host API v2). The article list (sources, sections, read badges,
 // pages, wrap, fonts) and its drawing are the firmware's; this app maps buttons to view calls, keeps the
 // cursor, moves on after an article was finished, and explains an empty list. Confirm opens the
-// article in the normal reader; the firmware marks it read at its end (Out/read.txt).
+// article in the normal reader; the firmware marks it read at its end (Out/read.txt). Long-press
+// Confirm (or Confirm on an empty list) runs Deliver Now (view_refresh, core 3).
 #include "../sdk/ttl.h"
 
 #define READ_LIST TTL_STR("read.txt")
@@ -27,8 +28,12 @@ TTL_EXPORT(tta_init) void tta_init(void) {
 TTL_EXPORT(tta_on_button) void tta_on_button(int32_t id, int32_t kind) {
   const int32_t isLong = kind == TTL_LONG;
   switch (id) {
-    case TTL_BTN_CONFIRM:
-      ttl_view_doc();
+    case TTL_BTN_CONFIRM:  // long press, or any press on an empty list: Deliver Now
+      if (isLong || ttl_view_get(TTL_VIEW_ARTICLES) <= 0) {
+        ttl_view_refresh();
+      } else {
+        ttl_view_doc();
+      }
       return;
     case TTL_BTN_LEFT:
     case TTL_BTN_RIGHT:
@@ -45,7 +50,7 @@ TTL_EXPORT(tta_on_button) void tta_on_button(int32_t id, int32_t kind) {
 }
 
 static void drawEmpty(void) {
-  static const char* const lines[] = {"No news yet.", "Pair in TTL Sync, then", "use Deliver Now on Home."};
+  static const char* const lines[] = {"No news yet.", "Pair in TTL Sync, then", "press Deliver."};
   const int32_t top = ttl_ui_size(TTL_HEIGHT) / 2 - 60;
   for (int32_t i = 0; i < 3; ++i) {
     int32_t n = 0;
@@ -71,6 +76,6 @@ TTL_EXPORT(tta_on_draw) void tta_on_draw(void) {
     ttl_ui_hints(TTL_STR("Back\nOpen\nUp\nDown"));
   } else {
     drawEmpty();
-    ttl_ui_hints(TTL_STR("Back\n\n\n"));
+    ttl_ui_hints(TTL_STR("Back\nDeliver\n\n"));
   }
 }

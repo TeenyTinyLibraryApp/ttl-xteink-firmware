@@ -48,5 +48,8 @@ TTL_IMPORT(view_get) int32_t ttl_view_get(int32_t which);
 // the end marks the article read (Out/read.txt, written by the firmware).
 TTL_IMPORT(view_doc) int32_t ttl_view_doc(void);
 TTL_IMPORT(view_show) int32_t ttl_view_show(void);
+// Core 3: Deliver Now for the app's feed (News only). Served after the call returns; the device
+// restarts into the app when it is done. -1 when this app has no feed.
+TTL_IMPORT(view_refresh) int32_t ttl_view_refresh(void);
 
 #define TTL_STR(s) (s), (int32_t)(sizeof(s) - 1)

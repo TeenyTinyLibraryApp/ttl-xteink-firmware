@@ -176,6 +176,7 @@ constexpr HostImport kImports[] = {
     {"view_get", "i(i)", 1, viewGet, kPermView},
     {"view_doc", "i()", 0, viewDoc, kPermView},
     {"view_show", "i()", 0, viewShow, kPermView},
+    {"view_refresh", "i()", 0, viewRefresh, kPermView},  // core 3
 };
 
 }  // namespace

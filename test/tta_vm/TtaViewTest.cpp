@@ -7,11 +7,13 @@
 #include <vector>
 
 #include "TtaFixtures.h"
+#include "tta/TtaDocs.h"
 #include "tta/TtaHost.h"
 #include "tta/TtaLimits.h"
 #include "tta/TtaManifest.h"
 #include "tta/TtaView.h"
 #include "tta/TtaVm.h"
+#include "ttl/TtlSyncCore.h"
 
 namespace {
 
@@ -48,6 +50,11 @@ struct FakeView final : tta::ListView {
     }
   }
   void openDocument() override { ++docs; }
+  bool refreshFeed() override {
+    ++refreshes;
+    return true;
+  }
+  int refreshes = 0;
 };
 
 std::map<std::string, int32_t> gStore;
@@ -101,6 +108,7 @@ const tta::HostImport kImports[] = {
     {"view_get", "i(i)", 1, tta::viewGet, tta::kPermView},
     {"view_doc", "i()", 0, tta::viewDoc, tta::kPermView},
     {"view_show", "i()", 0, tta::viewShow, tta::kPermView},
+    {"view_refresh", "i()", 0, tta::viewRefresh, tta::kPermView},
 };
 
 constexpr tta::VmLimits kLimits{8 * 1024, 2 * 1024};
@@ -149,6 +157,10 @@ TEST(TtaView, NewsViewAppDrivesTheFirmwareList) {
   EXPECT_EQ(gStore["src"], view.source);
 
   ASSERT_TRUE(vm.call(tta::Export::Button, 1, 0));  // Confirm
+  EXPECT_EQ(view.docs, 1);
+  EXPECT_EQ(view.refreshes, 0);
+  ASSERT_TRUE(vm.call(tta::Export::Button, 1, 1));  // long Confirm: Deliver Now
+  EXPECT_EQ(view.refreshes, 1);
   EXPECT_EQ(view.docs, 1);
 }
 
@@ -205,6 +217,18 @@ TEST(TtaView, NewsExplainsAnEmptyList) {
   EXPECT_EQ(state.list[0].op, tta::DrawOp::Header);
   for (size_t i = 1; i <= 3; ++i) EXPECT_EQ(state.list[i].op, tta::DrawOp::Text);
   EXPECT_EQ(state.list[4].op, tta::DrawOp::Hints);
+  ASSERT_TRUE(vm.call(tta::Export::Button, 1, 0));  // Confirm on an empty list: Deliver Now
+  EXPECT_EQ(view.refreshes, 1);
+  EXPECT_EQ(view.docs, 0);
+}
+
+TEST(TtaView, NewsFilesAreTheNewsAppsFolders) {
+  EXPECT_EQ(tta::appPath(tta::kNewsAppId, "In"), ttl::kNewsDirectory);
+  EXPECT_EQ(tta::appPath(tta::kNewsAppId, "In", "news-index.tsv"), ttl::kNewsIndexPath);
+  EXPECT_EQ(tta::appPath(tta::kNewsAppId, "Out"), ttl::kNewsOutDirectory);
+  EXPECT_EQ(tta::appPath(tta::kNewsAppId, "Out", tta::kReadListFile), ttl::kNewsReadPath);
+  const auto doc = tta::docOfInPath(std::string(ttl::kNewsDirectory) + "/news-a.epub");
+  EXPECT_EQ(doc.appId, "news");  // the reader hands a finished article back to the app
 }
 
 TEST(TtaView, ViewImportsNeedThePermission) {

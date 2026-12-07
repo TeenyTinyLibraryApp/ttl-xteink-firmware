@@ -29,8 +29,8 @@
 
 namespace {
 
-constexpr unsigned long kLongPressMs = 1000;
-constexpr uint32_t kSaveIdleMs = 2000;  // one SD write per burst of taps
+constexpr unsigned long kLongPressMs = 500;  // same hold as the built-in lists
+constexpr uint32_t kSaveIdleMs = 2000;       // one SD write per burst of taps
 constexpr uint32_t kHeapReserveBytes = 24 * 1024;
 
 uint32_t clockMs() { return millis(); }
@@ -109,6 +109,7 @@ void TtaAppActivity::stop(const char* reason) {
 
 void TtaAppActivity::runFrame(const int32_t button, const int32_t kind) {
   bool openDoc = false;
+  bool refresh = false;
   {
     RenderLock lock(*this);  // the render task reads host_.list, list_ and error_
     bool ok = button == 0 || vm_.call(tta::Export::Button, button, kind);
@@ -121,10 +122,22 @@ void TtaAppActivity::runFrame(const int32_t button, const int32_t kind) {
     ok = ok && vm_.call(tta::Export::Draw);
     if (!ok && error_.empty()) stop(vm_.error());
     openDoc = ok && docRequested_;
+    refresh = ok && refreshRequested_;
     docRequested_ = false;
+    refreshRequested_ = false;
+  }
+  if (refresh) {
+    activityManager.goToNewsDelivery();  // after the run the device restarts into this app
+    return;
   }
   requestUpdate();
   if (openDoc) showDocument();
+}
+
+bool TtaAppActivity::refreshFeed() {
+  if (appId_ != tta::kNewsAppId) return false;
+  refreshRequested_ = true;
+  return true;
 }
 
 void TtaAppActivity::openList(const std::string_view index, const int32_t source, const int32_t row) {
@@ -210,7 +223,9 @@ void TtaAppActivity::prepareForSleep() { flushValues(host_); }
 void TtaAppActivity::loop() {
   if (mappedInput.wasHomeGesture() || mappedInput.wasReleased(MappedInputManager::Button::Back) ||
       host_.exitRequested) {
-    if (fromDoc_) {
+    if (fromDoc_ && appId_ == tta::kNewsAppId) {
+      onGoHome(HomeMenuItem::NEWS);  // News is a Home row
+    } else if (fromDoc_) {
       activityManager.goToTtaApps();  // the Apps list is not on the stack after the reader
     } else {
       finish();  // back to the Apps list

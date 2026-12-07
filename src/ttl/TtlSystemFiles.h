@@ -19,6 +19,8 @@ struct TtlSystemOutFile {
 };
 
 bool ttlEnsureSystemFolders();
+// Boot: moves old file locations into place (incl. the one-time N4 move of the built-in Newspaper's
+// articles, index and read marks into the News app's In/ and Out/).
 void ttlMigrateLegacySystemFiles();
 // Copies src to dest through dest + ".tmp", so a power cut never leaves a half file under dest.
 bool ttlCopyFileAtomic(const char* src, const char* dest);
@@ -32,15 +34,6 @@ bool ttlLoadNewsRead(std::vector<std::string>& filenames);
 bool ttlLoadNewsReadFile(const char* path, std::vector<std::string>& filenames);
 bool ttlSaveNewsRead(const std::vector<std::string>& filenames);
 void ttlPruneStoredNewsRead(const std::vector<TtlNewsIndexEntry>& entries);
-bool ttlSaveNewsResume(const TtlNewsResume& resume);
-bool ttlLoadNewsResume(TtlNewsResume& resume);
-
-// Mark the article completed, prune stale names, and pick the next News cursor.
-TtlNewsResume ttlFinishNewsArticle(const std::string& bookPath);
-
-// The reader's Back button: same cursor logic, but the article stays unread.
-TtlNewsResume ttlBackFromNewsArticle(const std::string& bookPath);
-
 // Articles the retention sweep deleted that the portal may still list (news-expired.txt).
 bool ttlLoadNewsExpired(std::vector<std::string>& filenames);
 bool ttlSaveNewsExpired(const std::vector<std::string>& filenames);
