@@ -85,6 +85,7 @@ std::vector<AppEntry> scanApps() {
         copyText(app.name, manifest.name);
         copyText(app.icon, manifest.icon);
         copyText(app.version, manifest.version);
+        app.build = manifest.build;
         app.status = appStatus(manifest, systemBytes(id));
         // Sorted insert by name (16 rows at most: cheaper in flash than std::sort).
         const auto at = std::find_if(list.begin(), list.end(),

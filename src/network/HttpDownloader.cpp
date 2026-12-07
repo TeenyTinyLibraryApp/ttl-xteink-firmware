@@ -209,6 +209,43 @@ bool HttpDownloader::postBody(const std::string& url, const std::string& body, c
   return postCollected(url, body, contentType, nullptr, &headers, outResponse, statusOut);
 }
 
+namespace {
+
+size_t readFileBody(void* context, const size_t offset, uint8_t* data, const size_t length) {
+  auto& file = *static_cast<HalFile*>(context);
+  return file.seekSet(offset) && file.read(data, length) == static_cast<int>(length) ? length : 0;
+}
+
+}  // namespace
+
+bool HttpDownloader::putFile(const std::string& url, const std::string& path, const std::vector<Header>& headers,
+                             std::string& outResponse, int* statusOut) {
+  WifiPowerSaveGuard psGuard;
+  outResponse.clear();
+  if (statusOut) *statusOut = 0;
+  HalFile file;
+  if (!Storage.openFileForRead("HTTP", path.c_str(), file)) return false;
+  const size_t size = file.fileSize();
+  freeink::SecureHttpClient http;
+  if (!http.begin(url)) {
+    g_lastStatus = 0;
+    return false;
+  }
+  applyCommonClientSetup(http);
+  http.addHeader("Content-Type", "application/octet-stream");
+  for (const auto& header : headers) http.addHeader(header.first.c_str(), header.second.c_str());
+  LOG_DBG("HTTP", "wolfSSL PUT: %s (%u bytes)", url.c_str(), static_cast<unsigned>(size));
+  const int status =
+      http.sendRequestStream("PUT", size, readFileBody, &file, [&outResponse](const uint8_t* data, size_t len) {
+        const size_t room = MAX_RESPONSE_BYTES - std::min(outResponse.size(), MAX_RESPONSE_BYTES);
+        outResponse.append(reinterpret_cast<const char*>(data), std::min(len, room));
+        return true;
+      });
+  g_lastStatus = status > 0 ? status : 0;
+  if (statusOut) *statusOut = g_lastStatus;
+  return status >= 200 && status < 300;
+}
+
 HttpDownloader::DownloadError HttpDownloader::postToFile(const std::string& url, const std::string& body,
                                                          const std::string& contentType, const std::string& destPath,
                                                          ProgressCallback progress, const bool* cancelFlag) {

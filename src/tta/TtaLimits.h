@@ -32,8 +32,9 @@ inline constexpr uint8_t kMaxOutFiles = 8;  // so Out/ stays <= 512 KB
 inline constexpr uint16_t kCoreBuild = 1;   // manifest minCore is compared with this
 inline constexpr uint8_t kAbi = 1;          // host API version; manifest abi must be <= this
 inline constexpr const char* kAppsRoot = "/TTL/System/Apps/";
-inline constexpr const char* kInboxDir = ".inbox";      // Apps/.inbox/*.tta: packages waiting to be installed
-inline constexpr const char* kSwapJournal = ".swap";    // Apps/.swap: id of the app whose install is in flight
+inline constexpr const char* kInboxDir = ".inbox";    // Apps/.inbox/*.tta: packages waiting to be installed
+inline constexpr const char* kDownloadDir = ".dl";    // Apps/.dl/<id>.tta: a synced package on its way to the installer
+inline constexpr const char* kSwapJournal = ".swap";  // Apps/.swap: id of the app whose install is in flight
 inline constexpr const char* kPendingDir = ".pending";  // Apps/.pending/<id>/Out after an uninstall
 
 // 0 means "not requested". The result is rounded up to 256 bytes and kept inside [lo, hi].

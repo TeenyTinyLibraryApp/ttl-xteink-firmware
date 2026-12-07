@@ -23,6 +23,7 @@ struct AppEntry {
   char name[33];
   char icon[13];
   char version[16];
+  uint32_t build;
   AppStatus status;
 };
 
