@@ -21,7 +21,7 @@ std::string repoFile(const std::string& relative) { return readFile(std::string(
 }  // namespace
 
 TEST(TtlVersion, LabelIsTheRelease) {
-  EXPECT_STREQ(ttl::kVersionNumber, "0.7.0");
+  EXPECT_STREQ(ttl::kVersionNumber, "0.8.0");
   EXPECT_EQ(std::string(ttl::kVersionLabel), std::string("TTL ") + ttl::kVersionNumber);
   EXPECT_TRUE(ttl::kFirmwareOtaEnabled);
   EXPECT_STREQ(ttl::kDefaultServerUrl, "https://teenytinylibrary.app");
@@ -40,8 +40,8 @@ TEST(TtlVersion, LabelIsTheRelease) {
 
 TEST(TtlVersion, ReleaseSourcesKeepTheVersion) {
   const std::string ini = repoFile("platformio.ini");
-  EXPECT_NE(ini.find("version = 0.7.0"), std::string::npos);
-  EXPECT_NE(ini.find("-DTTL_VERSION_NUMBER=\\\"0.7.0\\\""), std::string::npos);
+  EXPECT_NE(ini.find("version = 0.8.0"), std::string::npos);
+  EXPECT_NE(ini.find("-DTTL_VERSION_NUMBER=\\\"0.8.0\\\""), std::string::npos);
   EXPECT_NE(ini.find("-DTTL_DISABLE_FIRMWARE_OTA=1"), std::string::npos);
   EXPECT_EQ(ini.find("-DCROSSPOINT_VERSION=\\\"${crosspoint.version}\\\""), std::string::npos);
   EXPECT_NE(ini.find("-DCROSSPOINT_VERSION=\\\"TTL ${crosspoint.version}\\\""), std::string::npos);
@@ -797,18 +797,21 @@ TEST(TtlNewsRetention, ExpiredNamesStayOffTheDeviceOnlyWhileThePortalListsThem) 
 
 TEST(TtlNewsWiring, ReaderBackSweepAndButtonsFollowTheContract) {
   const std::string reader = repoFile("src/activities/reader/ReaderActivity.cpp");
-  EXPECT_NE(reader.find("activityManager.goToNews(ttl::ttlBackFromNewsArticle(bookPath))"), std::string::npos);
-  EXPECT_NE(reader.find("ttl::ttlIsNewsBookPath(bookPath) && mappedInput.homeButtonAction()"), std::string::npos);
+  EXPECT_NE(reader.find("ttl::ttlBackFromNewsArticle(bookPath)"), std::string::npos);
+  EXPECT_NE(reader.find("returnToList(false)"), std::string::npos);  // Back leaves an article unread
+  EXPECT_NE(reader.find("opensFromList() && mappedInput.homeButtonAction()"), std::string::npos);
 
   const std::string news = repoFile("src/activities/ttl/TtlNewsActivity.cpp");
   EXPECT_NE(news.find("wasLongPressed(MappedInputManager::Button::Left, kSourceHoldMs)"), std::string::npos);
   EXPECT_NE(news.find("wasLongPressed(MappedInputManager::Button::Right, kSourceHoldMs)"), std::string::npos);
   EXPECT_NE(news.find("ttlSweepNewsRetention(SETTINGS.ttlNewsKeepDays, false)"), std::string::npos);
-  EXPECT_NE(news.find("drawPageDots("), std::string::npos);
+  // The list itself (tabs, TOC, page dots, stepping) is the shared NewsListView.
+  const std::string view = repoFile("src/components/NewsListView.cpp");
+  EXPECT_NE(view.find("drawPageDots("), std::string::npos);
   // Short Left/Right step articles; they no longer switch source.
   const size_t release = news.find("wasReleased(MappedInputManager::Button::Left)");
   ASSERT_NE(release, std::string::npos);
-  EXPECT_NE(news.find("stepArticle(-1)", release), std::string::npos);
+  EXPECT_NE(news.find("navigate(&NewsListView::step, -1)", release), std::string::npos);
   EXPECT_LT(news.find("wasLongPressed(MappedInputManager::Button::Left"), release);
 
   const std::string session = repoFile("src/ttl/TtlSyncSession.cpp");
@@ -1003,7 +1006,7 @@ TEST(TtlV048Wiring, SettingsMovedAndFoldersWired) {
   EXPECT_NE(session.find("library::markLibraryIndexDirty()"), std::string::npos);
   const std::string library = repoFile("src/activities/library/LibraryListActivity.cpp");
   EXPECT_NE(library.find("FOLDERS_TAB"), std::string::npos);
-  const std::string news = repoFile("src/activities/ttl/TtlNewsActivity.cpp");
+  const std::string news = repoFile("src/components/NewsListView.cpp");
   EXPECT_NE(news.find("ttlNewsStepArticleInPage"), std::string::npos);
   EXPECT_NE(news.find("ttlNewsLongStep"), std::string::npos);
 }

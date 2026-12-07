@@ -15,7 +15,9 @@ add_executable(TtaVmTest
   TtaVmTest.cpp
   TtaInstallTest.cpp
   TtaSyncTest.cpp
+  TtaViewTest.cpp
   ${REPO_ROOT}/src/tta/TtaVm.cpp
+  ${REPO_ROOT}/src/tta/TtaHostView.cpp
   ${REPO_ROOT}/src/tta/TtaManifest.cpp
   ${REPO_ROOT}/src/tta/TtaSwap.cpp
   ${REPO_ROOT}/src/tta/TtaPackage.cpp

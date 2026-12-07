@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "activities/Activity.h"
+#include "components/NewsListView.h"
 #include "ttl/TtlSyncCore.h"
 #include "ttl/TtlSyncSession.h"
 
@@ -33,47 +34,22 @@ class TtlNewsActivity final : public Activity {
 
   Layout currentLayout() const;
   void loadIndex(bool sweepRetention = true);
-  void applyNewsScriptFont();
-  void applyResume();
-  void rebuildToc();
-  void setSourceIndex(int index);
-  void stepArticle(int direction);
-  void longStep(int direction);
-  std::vector<ttl::TtlNewsPage> currentPages() const;
-  void hopSection(int direction);
+  void navigate(void (NewsListView::*move)(int), int direction);
   void confirm();
   void startRefresh();
   void runRefresh();
   bool wifiConnected() const;
   void openFocusedArticle();
-  void saveCursor() const;
-  int articleRowHeight(const std::string& title, int textWidth) const;
-  int focusedArticleIndex() const;
 
   void drawHeaderBar(int width, int barY, int barH);
-  void drawSourceTabs(int x, int y, int width, int height);
-  void drawToc(int x, int y, int width, int height);
-  void drawPageDots(int x, int y, int width, int height, int pageCount, int activePage);
-  void drawCenteredMessage(int x, int y, int width, int height, const char* message);
   void drawDownloadHeadline(int x, int y, int width, int height);
   // Source logo (1-bit BMP streamed from SD, never PNG/JPG); returns the drawn width, 0 when missing.
   int drawSourceLogo(const std::string& logoId, int x, int y, int size) const;
   void releaseListMemory();
   void drawFooter();
-  void drawBadge(int cx, int cy, int number, bool completed, bool invert);
 
   ttl::TtlNewsResume resume_;
-  std::vector<ttl::TtlNewsIndexEntry> entries_;
-  std::vector<std::string> sources_;
-  std::vector<ttl::TtlNewsIndexEntry> articles_;
-  std::vector<ttl::TtlNewsTocRow> toc_;
-  // Page split of toc_ from the last render (row heights need the renderer);
-  // pagesSource_ is the source it was computed for (-1 = none yet).
-  std::vector<ttl::TtlNewsPage> pages_;
-  int pagesSource_ = -1;
-  std::vector<std::string> read_;
-  int sourceIndex_ = 0;
-  int focusRow_ = 0;
+  NewsListView list_;
   bool busy_ = false;
   bool cancelRequested_ = false;
   bool goHomeRequested_ = false;

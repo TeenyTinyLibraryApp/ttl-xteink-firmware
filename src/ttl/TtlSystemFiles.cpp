@@ -228,12 +228,14 @@ bool ttlHeapHasRoom(const size_t bytes) {
 #endif
 }
 
-bool ttlLoadNewsIndex(std::vector<TtlNewsIndexEntry>& entries) {
+bool ttlLoadNewsIndex(std::vector<TtlNewsIndexEntry>& entries) { return ttlLoadNewsIndexFile(kNewsIndexPath, entries); }
+
+bool ttlLoadNewsIndexFile(const char* path, std::vector<TtlNewsIndexEntry>& entries) {
   // Streamed line by line with bounded buffers: never holds the whole index as one string.
   entries.clear();
-  if (!Storage.exists(kNewsIndexPath)) return true;
+  if (!Storage.exists(path)) return true;
   HalFile file;
-  if (!Storage.openFileForRead("TTL", kNewsIndexPath, file)) return false;
+  if (!Storage.openFileForRead("TTL", path, file)) return false;
   constexpr size_t kLineCap = 1024;
   constexpr size_t kMaxEntries = 400;
   constexpr size_t kMinFreeBlock = 4096;
@@ -282,10 +284,12 @@ bool ttlLoadNewsIndex(std::vector<TtlNewsIndexEntry>& entries) {
   return ok;
 }
 
-bool ttlLoadNewsRead(std::vector<std::string>& filenames) {
+bool ttlLoadNewsRead(std::vector<std::string>& filenames) { return ttlLoadNewsReadFile(kNewsReadPath, filenames); }
+
+bool ttlLoadNewsReadFile(const char* path, std::vector<std::string>& filenames) {
   filenames.clear();
   std::string text;
-  if (!readSmallText(kNewsReadPath, text, 4096)) return false;
+  if (!readSmallText(path, text, 4096)) return false;
   return ttlParseNewsRead(text, filenames);
 }
 

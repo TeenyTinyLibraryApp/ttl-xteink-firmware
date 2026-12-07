@@ -298,9 +298,11 @@ TEST(TtaManifest, StatusGatesCoreAndSize) {
   EXPECT_EQ(tta::appStatus(m, 1000), tta::AppStatus::Ok);
   EXPECT_EQ(tta::appStatus(m, tta::kMaxAppBytes), tta::AppStatus::Ok);
   EXPECT_EQ(tta::appStatus(m, tta::kMaxAppBytes + 1), tta::AppStatus::TooBig);
-  ASSERT_TRUE(tta::parseManifest(R"({"schema":1,"id":"a","minCore":2})", m));
+  ASSERT_TRUE(tta::parseManifest(R"({"schema":1,"id":"a","minCore":3})", m));
   EXPECT_EQ(tta::appStatus(m, 1000), tta::AppStatus::NeedsUpdate);
-  ASSERT_TRUE(tta::parseManifest(R"({"schema":1,"id":"a","abi":2})", m));
+  ASSERT_TRUE(tta::parseManifest(R"({"schema":1,"id":"a","abi":2,"minCore":2})", m));  // host API v2 (this build)
+  EXPECT_EQ(tta::appStatus(m, 1000), tta::AppStatus::Ok);
+  ASSERT_TRUE(tta::parseManifest(R"({"schema":1,"id":"a","abi":3})", m));
   EXPECT_EQ(tta::appStatus(m, 1000), tta::AppStatus::NeedsUpdate);
 }
 

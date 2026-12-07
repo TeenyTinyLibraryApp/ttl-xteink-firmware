@@ -110,6 +110,7 @@ class ActivityManager {
   void goToTtlSync();
 #if TTA_ENABLED
   void goToTtaApps();
+  void goToTtaApp(std::string appId);  // back from a document the app opened
 #endif
   void goToNews(std::string sourceName = {});
   void goToNews(ttl::TtlNewsResume resume);
