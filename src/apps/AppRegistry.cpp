@@ -21,9 +21,9 @@ constexpr BuiltinApp kBuiltinApps[] = {
      nullptr},
     {"Click", Recent, HomeMenuItem::CLICK, "Click", [](ActivityManager& manager) { manager.goToClick(); }, nullptr},
 #if TTA_SPIKE
-    // Temporary T1 dev entry: runs /TTL/System/Apps/click/ through the TTA runner. Removed in T4 (Apps row).
-    {"Click (TTA)", Recent, HomeMenuItem::TTA_DEV, "TtaApp",
-     [](ActivityManager& manager) { manager.goToTtaApp("click"); }, nullptr},
+    // Teeny Tiny Apps: one row; the Apps screen lists what the registry finds on the SD card.
+    {"Apps", Blocks, HomeMenuItem::TTA_APPS, "TtaApps", [](ActivityManager& manager) { manager.goToTtaApps(); },
+     nullptr},
 #endif
 };
 

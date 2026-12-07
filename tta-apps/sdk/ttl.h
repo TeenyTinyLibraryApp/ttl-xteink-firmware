@@ -1,4 +1,4 @@
-// Teeny Tiny Apps SDK, host API v1 (module "ttl"). Header for apps built with clang --target=wasm32.
+// Teeny Tiny Apps SDK, host API v1 (T3) (module "ttl"). Header for apps built with clang --target=wasm32.
 // Every call takes and returns i32; strings are (pointer, length) in the app's own memory.
 #pragma once
 #include <stdint.h>
@@ -22,5 +22,14 @@ TTL_IMPORT(store_set) int32_t ttl_store_set(const char* key, int32_t len, int32_
 TTL_IMPORT(now_ms) int32_t ttl_now_ms(void);
 TTL_IMPORT(log) int32_t ttl_log(const char* text, int32_t len);
 TTL_IMPORT(exit) int32_t ttl_exit(void);
+// Files in the app's own folder only; names are [A-Za-z0-9._-]{1,48}. -1 = missing, bad name or quota.
+// In/ is read-only (permission "in.read"); Out/ is read/write (permission "out.write"; <= 64 KB a file, <= 8 files).
+TTL_IMPORT(in_size) int32_t ttl_in_size(const char* name, int32_t len);
+TTL_IMPORT(in_read) int32_t ttl_in_read(const char* name, int32_t len, int32_t offset, void* buf, int32_t size);
+TTL_IMPORT(out_size) int32_t ttl_out_size(const char* name, int32_t len);
+TTL_IMPORT(out_read) int32_t ttl_out_read(const char* name, int32_t len, int32_t offset, void* buf, int32_t size);
+TTL_IMPORT(out_write)
+int32_t ttl_out_write(const char* name, int32_t len, const void* data, int32_t size, int32_t append);
+TTL_IMPORT(out_remove) int32_t ttl_out_remove(const char* name, int32_t len);
 
 #define TTL_STR(s) (s), (int32_t)(sizeof(s) - 1)

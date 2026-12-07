@@ -12,3 +12,14 @@ TTL_EXPORT(spin) int32_t spin(int32_t n) {
   return acc;
 }
 TTL_EXPORT(boom) void boom(void) { __builtin_trap(); }
+// Endless loop with no calls: only the watchdog (loop back-edge yield) can stop it.
+TTL_EXPORT(hang) int32_t hang(int32_t n) {
+  volatile int32_t i = 0;
+  while (n) ++i;
+  return i;
+}
+TTL_EXPORT(insize) int32_t insize(void) { return ttl_in_size(TTL_STR("data.txt")); }
+TTL_EXPORT(inread) int32_t inread(int32_t offset) {
+  char buf[4];
+  return ttl_in_read(TTL_STR("data.txt"), offset, buf, (int32_t)sizeof(buf));
+}

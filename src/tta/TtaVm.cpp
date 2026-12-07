@@ -21,6 +21,8 @@ static_assert(std::size(kExportArgc) == static_cast<size_t>(Export::Count), "one
 
 IM3Runtime asRuntime(void* runtime) { return static_cast<IM3Runtime>(runtime); }
 
+ClockFn gClock = nullptr;
+
 // One trampoline for every import: unpacks i32 args, calls the table row, packs the i32 result.
 m3ApiRawFunction(hostTrampoline) {
   const auto* import = static_cast<const HostImport*>(_ctx->userdata);
@@ -35,12 +37,12 @@ m3ApiRawFunction(hostTrampoline) {
 
 }  // namespace
 
-const char* HostCall::span(const int32_t ptr, const int32_t len) {
+uint8_t* HostCall::bytes(const int32_t ptr, const int32_t len) {
   if (ptr < 0 || len < 0 || static_cast<uint64_t>(ptr) + static_cast<uint64_t>(len) > memorySize) {
     trap = true;
     return nullptr;
   }
-  return reinterpret_cast<const char*>(memory + ptr);
+  return memory + ptr;
 }
 
 bool Vm::fail(const char* error) {
@@ -50,9 +52,10 @@ bool Vm::fail(const char* error) {
 }
 
 bool Vm::load(std::unique_ptr<uint8_t[]> code, const uint32_t size, const VmLimits& limits, const HostImport* imports,
-              const size_t importCount, void* user) {
+              const size_t importCount, const uint8_t granted, void* user) {
   reset();
   error_ = nullptr;
+  callBudgetMs_ = limits.callBudgetMs;
   code_ = std::move(code);
   IM3Environment environment = m3_NewEnvironment();
   if (!environment) return fail("out of memory");
@@ -73,6 +76,7 @@ bool Vm::load(std::unique_ptr<uint8_t[]> code, const uint32_t size, const VmLimi
   for (size_t i = 0; i < importCount; ++i) {
     const HostImport& import = imports[i];
     if (import.argc > kMaxImportArgs) return fail("bad import table");
+    if (import.permission != 0 && (import.permission & granted) == 0) continue;  // denied: stays unlinked
     result = m3_LinkRawFunctionEx(module, kModule, import.name, import.signature, &hostTrampoline, &import);
     if (result && result != m3Err_functionLookupFailed) return fail(result);  // unused imports are fine
   }
@@ -88,7 +92,9 @@ bool Vm::invoke(void* function, const int32_t* args, const uint32_t argc, int32_
   if (m3_GetArgCount(fn) != argc) return fail("bad export signature");
   const void* argPtrs[kMaxImportArgs] = {};
   for (uint32_t i = 0; i < argc && i < kMaxImportArgs; ++i) argPtrs[i] = &args[i];
+  tta_m3_SetDeadline(gClock, callBudgetMs_);
   M3Result status = m3_Call(fn, argc, argPtrs);
+  tta_m3_SetDeadline(nullptr, 0);
   if (status) return fail(status);
   if (result && m3_GetRetCount(fn) == 1) {
     const void* retPtrs[] = {result};
@@ -113,6 +119,8 @@ bool Vm::call(const char* name, const int32_t* args, const uint32_t argc, int32_
   if (status) return fail(status);
   return invoke(function, args, argc, result);
 }
+
+void Vm::setClock(const ClockFn clock) { gClock = clock; }
 
 uint32_t Vm::memorySize() const { return runtime_ ? tta_m3_MemoryLength(asRuntime(runtime_)) : 0; }
 

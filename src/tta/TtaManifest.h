@@ -3,23 +3,43 @@
 
 #pragma once
 
+#include <cstdint>
 #include <string>
 #include <string_view>
 
 #include "tta/TtaVm.h"
 
-// app.json (schema 1) -> validated, clamped values (pure, host-tested). T1 reads only what the
-// runner needs; surfaces, permissions and settings arrive in T3.
+// app.json (schema 1) -> validated, clamped values (pure, host-tested). Unknown fields are ignored;
+// unknown permissions and non-page surfaces are rejected (MVP: surfaces.page only).
 namespace tta {
+
+// Permission bits (manifest "permissions"); also the HostImport::permission column.
+enum Permission : uint8_t {
+  kPermUi = 1u << 0,        // "ui"
+  kPermInput = 1u << 1,     // "input": buttons reach tta_on_button
+  kPermStore = 1u << 2,     // "store": store_get / store_set
+  kPermInRead = 1u << 3,    // "in.read": In/ files
+  kPermOutWrite = 1u << 4,  // "out.write": Out/ files
+};
 
 struct Manifest {
   std::string id;
   std::string name;
   std::string version;
+  std::string summary;  // "summary" (or "description"): one device line
+  std::string icon;     // built-in icon name, e.g. "Recent"
   std::string entry;
-  VmLimits limits;
+  uint32_t build = 0;
+  uint16_t minCore = 0;
+  uint8_t abi = 1;
+  uint8_t permissions = 0;
+  VmLimits limits{};
 };
 
+enum class AppStatus : uint8_t { Ok, NeedsUpdate, TooBig };
+
 bool parseManifest(std::string_view json, Manifest& out);
+// Whether an installed app may run on this core. systemBytes = size of everything in System/.
+AppStatus appStatus(const Manifest& manifest, uint32_t systemBytes);
 
 }  // namespace tta

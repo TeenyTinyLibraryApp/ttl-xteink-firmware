@@ -30,7 +30,7 @@ enum class HomeMenuItem {
   TTL_SYNC,
   CLICK,
 #if TTA_SPIKE
-  TTA_DEV,  // T1 spike entry: Click as a downloadable app
+  TTA_APPS,  // Teeny Tiny Apps list (installed apps from the SD registry)
 #endif
   SETTINGS_MENU
 };
@@ -111,7 +111,7 @@ class ActivityManager {
   void goToTtlSync();
   void goToClick();
 #if TTA_SPIKE
-  void goToTtaApp(std::string appId);
+  void goToTtaApps();
 #endif
   void goToNews(std::string sourceName = {});
   void goToNews(ttl::TtlNewsResume resume);

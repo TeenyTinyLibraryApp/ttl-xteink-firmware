@@ -18,7 +18,7 @@
 #include "SdCardFontSystem.h"
 #include "activities/apps/ClickActivity.h"
 #if TTA_SPIKE
-#include "tta/TtaAppActivity.h"
+#include "tta/TtaAppsActivity.h"
 #endif
 #include "apps/AppRegistry.h"
 #include "boot_sleep/BootActivity.h"
@@ -367,10 +367,10 @@ void ActivityManager::goToClick() {
 }
 
 #if TTA_SPIKE
-void ActivityManager::goToTtaApp(std::string appId) {
-  auto activity = makeUniqueNoThrow<TtaAppActivity>(renderer, mappedInput, std::move(appId));
+void ActivityManager::goToTtaApps() {
+  auto activity = makeUniqueNoThrow<TtaAppsActivity>(renderer, mappedInput);
   if (!activity) {
-    LOG_ERR("ACT", "OOM: TTA app");
+    LOG_ERR("ACT", "OOM: TTA apps");
     return;
   }
   replaceActivity(std::move(activity));

@@ -1633,6 +1633,9 @@ d_m3Op  (ContinueLoop)
     // has the potential to increase its native-stack usage. (don't forget ContinueLoopIf too.)
 
     void * loopId = immediate (void *);
+    // TTL patch: watchdog check on every loop back-edge (see tta_wasm3_ext.h).
+    m3ret_t possible_trap = m3_Yield ();
+    if (M3_UNLIKELY(possible_trap)) return possible_trap;
     return loopId;
 }
 
@@ -1644,6 +1647,9 @@ d_m3Op  (ContinueLoopIf)
 
     if (condition)
     {
+        // TTL patch: watchdog check on every loop back-edge (see tta_wasm3_ext.h).
+        m3ret_t possible_trap = m3_Yield ();
+        if (M3_UNLIKELY(possible_trap)) return possible_trap;
         return loopId;
     }
     else nextOp ();

@@ -17,11 +17,20 @@ inline constexpr uint32_t kMaxManifestBytes = 4 * 1024;  // app.json
 inline constexpr uint32_t kMinLinearBytes = 4 * 1024;
 inline constexpr uint32_t kMaxLinearBytes = 32 * 1024;
 inline constexpr uint32_t kDefaultLinearBytes = 16 * 1024;
-inline constexpr uint32_t kMinStackBytes = 1024;  // wasm3 value stack (the app's C stack is in linear memory)
-inline constexpr uint32_t kMaxStackBytes = 8 * 1024;
+inline constexpr uint32_t kMinStackBytes = 1024;      // wasm3 value stack (the app's C stack is in linear memory)
+inline constexpr uint32_t kMaxStackBytes = 3 * 1024;  // per export call
 inline constexpr uint32_t kDefaultStackBytes = 2 * 1024;
 inline constexpr uint32_t kVmOverheadBytes = 12 * 1024;  // wasm3 environment, runtime and code pages (estimate)
+inline constexpr uint32_t kMaxVmBytes = 64 * 1024;       // module + linear + stack + overhead
+inline constexpr uint32_t kMaxAppBytes = 64 * 1024;      // everything in System/ (app.json, app.wasm, icon)
+inline constexpr uint8_t kMaxApps = 16;
+inline constexpr uint32_t kCallBudgetMs = 1000;  // watchdog per export call
+inline constexpr uint32_t kMaxOutFileBytes = 64 * 1024;
+inline constexpr uint8_t kMaxOutFiles = 8;  // so Out/ stays <= 512 KB
+inline constexpr uint16_t kCoreBuild = 1;   // manifest minCore is compared with this
+inline constexpr uint8_t kAbi = 1;          // host API version; manifest abi must be <= this
 inline constexpr const char* kAppsRoot = "/TTL/System/Apps/";
+inline constexpr const char* kPendingDir = ".pending";  // Apps/.pending/<id>/Out after an uninstall
 
 // 0 means "not requested". The result is rounded up to 256 bytes and kept inside [lo, hi].
 constexpr uint32_t clampBytes(const uint32_t requested, const uint32_t lo, const uint32_t hi, const uint32_t fallback) {
@@ -51,6 +60,18 @@ inline std::string appPath(const std::string_view id, const std::string_view par
   path.append(id).append("/").append(part);
   if (!name.empty()) path.append("/").append(name);
   return path;
+}
+
+// "/TTL/System/Apps/.pending/<id>": Out/ parked here by an uninstall until a sync uploads it.
+inline std::string pendingPath(const std::string_view id) {
+  std::string path(kAppsRoot);
+  path.append(kPendingDir).append("/").append(id);
+  return path;
+}
+
+// Out/ quota: one file <= kMaxOutFileBytes, at most kMaxOutFiles files (a new name counts as one more).
+constexpr bool outWriteFits(const uint32_t newSize, const bool fileExists, const uint8_t fileCount) {
+  return newSize <= kMaxOutFileBytes && (fileExists || fileCount < kMaxOutFiles);
 }
 
 }  // namespace tta

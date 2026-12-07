@@ -13,7 +13,8 @@
 
 // X4 implementation of the Teeny Tiny Apps host API v1 ("ttl" imports). One instance per running
 // app, passed to the VM as its user pointer. Draw calls go to `list`; values are cached here and
-// written to the app's Out/state.json by flushValues() (main loop only).
+// written to the app's Out/state.json by flushValues() (main loop only). File calls reach only
+// /TTL/System/Apps/<appId>/In (read) and /Out (read/write); every name passes isSafeFileName.
 namespace tta {
 
 struct HostState {
@@ -25,6 +26,7 @@ struct HostState {
   static constexpr size_t kMaxValues = 4;
 
   DisplayList list;
+  std::string appId;
   std::string statePath;  // /TTL/System/Apps/<id>/Out/state.json
   int16_t width = 0;
   int16_t height = 0;

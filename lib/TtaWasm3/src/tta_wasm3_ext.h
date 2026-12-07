@@ -14,6 +14,14 @@ void tta_m3_SetMemoryLimit(IM3Runtime runtime, uint32_t bytes);
 // Current backed linear-memory length in bytes (0 when the module has no memory).
 uint32_t tta_m3_MemoryLength(IM3Runtime runtime);
 
+// Call watchdog (one VM at a time). wasm3 calls m3_Yield on every function call; the TTL patch in
+// m3_exec.h (ContinueLoop, ContinueLoopIf) also calls it on every loop back-edge. Every 1024 yields
+// the clock is read and the call traps with tta_m3Err_timeout once `budgetMs` has passed.
+// clock == NULL or budgetMs == 0 disarms.
+typedef uint32_t (*tta_m3_clock_fn)(void);
+void tta_m3_SetDeadline(tta_m3_clock_fn clock, uint32_t budgetMs);
+extern const char* const tta_m3Err_timeout;
+
 #ifdef __cplusplus
 }
 #endif

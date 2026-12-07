@@ -1,5 +1,5 @@
-// Click: Teeny Tiny Apps test app #1 (T1 spike). Confirm adds 1, a long Confirm or Left clears.
-// Back is handled by the host (it calls tta_on_exit, then returns to Home). The host saves values.
+// Click: Teeny Tiny Apps test app #1. Confirm adds 1, a long Confirm or Left clears.
+// Back is handled by the host (it calls tta_on_exit, then returns to the Apps list). The host saves values.
 #include "../sdk/ttl.h"
 
 #define MAX_COUNT 99999u
@@ -37,7 +37,7 @@ TTL_EXPORT(tta_on_button) void tta_on_button(int32_t id, int32_t kind) {
 TTL_EXPORT(tta_on_draw) void tta_on_draw(void) {
   char text[10];
   ttl_ui_clear();
-  ttl_ui_header(TTL_STR("Click (TTA)"));
+  ttl_ui_header(TTL_STR("Click"));
   ttl_ui_bigtext(ttl_ui_size(TTL_HEIGHT) / 2 + 50, text, format(count, text));
   ttl_ui_hints(TTL_STR("Back\n+1\nClear\n"));
 }

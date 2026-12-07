@@ -1,4 +1,4 @@
-// TTL-SIM smoke pass: boot -> Home -> Click (TTA) -> OK x3 -> Back. One scripted run.
+// TTL-SIM scripted run: key presses, screenshots, page evals and zip uploads (see the step forms below).
 // Usage: node smoke.mjs URL OUT_DIR [steps-json]
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
@@ -17,6 +17,10 @@ const canvas = page.locator('#canvas');
 for (const s of steps) {
   if (s.shot) { await canvas.screenshot({ path: `${out}/${s.shot}` }); continue; }
   if (s.wait) { await page.waitForTimeout(s.wait); continue; }
+  // {"eval": "js expression"}: result printed as EVAL <label>: <json> (e.g. fake-SD listings).
+  if (s.eval) { console.log(`EVAL ${s.label || ''}: ${JSON.stringify(await page.evaluate(s.eval))}`); continue; }
+  // {"upload": "/path/app.zip"}: the page's "Load .zip" input (installs onto the fake SD).
+  if (s.upload) { await page.setInputFiles('#zip', s.upload); await page.waitForTimeout(s.after || 1500); continue; }
   await page.click(`button[data-key="${s.key}"]`, { delay: s.hold || 120 });
   await page.waitForTimeout(s.after || 900);
 }

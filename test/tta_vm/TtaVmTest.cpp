@@ -33,35 +33,50 @@ const tta::HostImport kImports[] = {
      [](tta::HostCall& c, const int32_t*) {
        host(c).list.clear();
        return 0;
-     }},
+     },
+     0},
     {"ui_header", "i(ii)", 2,
-     [](tta::HostCall& c, const int32_t* a) { return record(c, tta::DrawOp::Header, 0, a[0], a[1]); }},
+     [](tta::HostCall& c, const int32_t* a) { return record(c, tta::DrawOp::Header, 0, a[0], a[1]); }, 0},
     {"ui_bigtext", "i(iii)", 3,
-     [](tta::HostCall& c, const int32_t* a) { return record(c, tta::DrawOp::BigText, a[0], a[1], a[2]); }},
+     [](tta::HostCall& c, const int32_t* a) { return record(c, tta::DrawOp::BigText, a[0], a[1], a[2]); }, 0},
     {"ui_hints", "i(ii)", 2,
-     [](tta::HostCall& c, const int32_t* a) { return record(c, tta::DrawOp::Hints, 0, a[0], a[1]); }},
-    {"ui_size", "i(i)", 1, [](tta::HostCall&, const int32_t* a) { return a[0] ? 800 : 480; }},
+     [](tta::HostCall& c, const int32_t* a) { return record(c, tta::DrawOp::Hints, 0, a[0], a[1]); }, 0},
+    {"ui_size", "i(i)", 1, [](tta::HostCall&, const int32_t* a) { return a[0] ? 800 : 480; }, 0},
     {"store_get", "i(iii)", 3,
      [](tta::HostCall& c, const int32_t* a) {
        const char* key = c.span(a[0], a[1]);
        if (!key) return 0;
        const auto it = host(c).values.find(std::string(key, a[1]));
        return it == host(c).values.end() ? a[2] : it->second;
-     }},
+     },
+     0},
     {"store_set", "i(iii)", 3,
      [](tta::HostCall& c, const int32_t* a) {
        const char* key = c.span(a[0], a[1]);
        if (!key) return -1;
        host(c).values[std::string(key, a[1])] = a[2];
        return 0;
-     }},
+     },
+     0},
     {"log", "i(ii)", 2,
      [](tta::HostCall& c, const int32_t* a) {
        const char* text = c.span(a[0], a[1]);
        if (!text) return -1;
        host(c).logs.emplace_back(text, a[1]);
        return 0;
-     }},
+     },
+     0},
+    // Gated rows (permission in.read), standing in for the SD-backed X4 rows.
+    {"in_size", "i(ii)", 2, [](tta::HostCall& c, const int32_t* a) { return c.span(a[0], a[1]) ? 123 : -1; },
+     tta::kPermInRead},
+    {"in_read", "i(iiiii)", 5,
+     [](tta::HostCall& c, const int32_t* a) {
+       uint8_t* buf = c.bytes(a[3], a[4]);
+       if (!c.span(a[0], a[1]) || !buf) return -1;
+       std::memcpy(buf, "abcd", 4);
+       return a[2] + a[4];  // offset + size: proves all five arguments arrive
+     },
+     tta::kPermInRead},
 };
 
 std::unique_ptr<uint8_t[]> copyOf(const uint8_t* data, size_t size) {
@@ -72,10 +87,17 @@ std::unique_ptr<uint8_t[]> copyOf(const uint8_t* data, size_t size) {
 
 constexpr tta::VmLimits kLimits{16 * 1024, 2 * 1024};
 
+constexpr uint8_t kAllPermissions = 0xff;
+
 bool loadFixture(tta::Vm& vm, TestHost& testHost, const uint8_t* data, size_t size,
-                 const tta::VmLimits& limits = kLimits) {
-  return vm.load(copyOf(data, size), static_cast<uint32_t>(size), limits, kImports, std::size(kImports), &testHost);
+                 const tta::VmLimits& limits = kLimits, uint8_t granted = kAllPermissions) {
+  return vm.load(copyOf(data, size), static_cast<uint32_t>(size), limits, kImports, std::size(kImports), granted,
+                 &testHost);
 }
+
+// Fake clock for the watchdog: every read moves time on by 50 ms.
+uint32_t gFakeNow = 0;
+uint32_t fakeClock() { return gFakeNow += 50; }
 
 std::string bigText(const TestHost& h) {
   for (size_t i = 0; i < h.list.size(); ++i) {
@@ -96,7 +118,7 @@ TEST(TtaVm, ClickCountsDrawsAndStores) {
   ASSERT_TRUE(vm.call(tta::Export::Draw));
   EXPECT_EQ(bigText(h), "41");
   ASSERT_EQ(h.list.size(), 3u);
-  EXPECT_EQ(h.list.text(h.list[0]), "Click (TTA)");
+  EXPECT_EQ(h.list.text(h.list[0]), "Click");
   EXPECT_EQ(h.list[1].y, 800 / 2 + 50);
   EXPECT_EQ(h.list.text(h.list[2]), "Back\n+1\nClear\n");
 
@@ -210,11 +232,13 @@ TEST(TtaLimits, AppIdsAndFileNames) {
 TEST(TtaManifest, ParsesAndClamps) {
   tta::Manifest m;
   ASSERT_TRUE(tta::parseManifest(
-      R"({"schema":1,"id":"click","name":"Click","version":"1.0.0","memory":{"linear":16384,"stack":4096}})", m));
+      R"({"schema":1,"id":"click","name":"Click","version":"1.0.0","memory":{"linear":16384,"stack":2048}})", m));
   EXPECT_EQ(m.id, "click");
   EXPECT_EQ(m.entry, "app.wasm");
   EXPECT_EQ(m.limits.linearBytes, 16384u);
-  EXPECT_EQ(m.limits.stackBytes, 4096u);
+  EXPECT_EQ(m.limits.stackBytes, 2048u);
+  ASSERT_TRUE(tta::parseManifest(R"({"schema":1,"id":"s","memory":{"stack":8192}})", m));
+  EXPECT_EQ(m.limits.stackBytes, 3u * 1024);  // 3 KB stack per call
   ASSERT_TRUE(tta::parseManifest(R"({"schema":1,"id":"big","memory":{"linear":1048576,"stack":1}})", m));
   EXPECT_EQ(m.name, "big");
   EXPECT_EQ(m.limits.linearBytes, tta::kMaxLinearBytes);
@@ -225,4 +249,110 @@ TEST(TtaManifest, ParsesAndClamps) {
   EXPECT_FALSE(tta::parseManifest(R"({"schema":1,"id":"../etc"})", m));
   EXPECT_FALSE(tta::parseManifest(R"({"schema":1,"id":"click","entry":"../x.wasm"})", m));
   EXPECT_FALSE(tta::parseManifest("not json", m));
+}
+
+TEST(TtaManifest, ReadsAllMvpFields) {
+  tta::Manifest m;
+  ASSERT_TRUE(tta::parseManifest(R"({"schema":1,"id":"click","name":"Click","version":"1.0.0","build":3,
+      "summary":"Tap counter","icon":"Recent","abi":1,"minCore":1,"permissions":["ui","input","store","in.read","out.write"],
+      "surfaces":{"page":true,"widget":false},"future":{"x":1}})",
+                                 m));
+  EXPECT_EQ(m.summary, "Tap counter");
+  EXPECT_EQ(m.icon, "Recent");
+  EXPECT_EQ(m.build, 3u);
+  EXPECT_EQ(m.minCore, 1);
+  EXPECT_EQ(m.permissions, tta::kPermUi | tta::kPermInput | tta::kPermStore | tta::kPermInRead | tta::kPermOutWrite);
+  ASSERT_TRUE(tta::parseManifest(R"({"schema":1,"id":"d","description":"From the catalog"})", m));
+  EXPECT_EQ(m.summary, "From the catalog");
+  EXPECT_EQ(m.permissions, 0);
+  EXPECT_EQ(m.abi, 1);
+}
+
+TEST(TtaManifest, RejectsBadFields) {
+  tta::Manifest m;
+  const char* bad[] = {
+      R"({"schema":1,"id":"a","permissions":["net"]})",                    // unknown permission
+      R"({"schema":1,"id":"a","permissions":"ui"})",                       // not a list
+      R"({"schema":1,"id":"a","permissions":[1]})",                        // not a name
+      R"({"schema":1,"id":"a","surfaces":{"widget":{"refreshMin":30}}})",  // widget only
+      R"({"schema":1,"id":"a","surfaces":{"page":true,"homeRow":true}})",  // backlog surface
+      R"({"schema":1,"id":"a","surfaces":{"page":false}})",
+      R"({"schema":1,"id":"a","surfaces":true})",
+      R"({"schema":1,"id":"a","name":""})",
+      R"({"schema":1,"id":"a","summary":"0123456789012345678901234567890123456789012345678"})",  // 49 chars
+      R"({"schema":1,"id":"a","icon":"ThirteenChars"})",
+      R"({"schema":1,"id":"a","build":-1})",
+      R"({"schema":1,"id":"a","minCore":70000})",
+      R"({"schema":1,"id":"a","abi":0})",
+      R"({"schema":1,"id":"a","version":"1234567890123456"})",
+      R"({"schema":1})",
+      R"([1,2])",
+  };
+  for (const char* json : bad) EXPECT_FALSE(tta::parseManifest(json, m)) << json;
+  EXPECT_FALSE(tta::parseManifest(std::string(tta::kMaxManifestBytes + 1, ' '), m));
+}
+
+TEST(TtaManifest, StatusGatesCoreAndSize) {
+  tta::Manifest m;
+  ASSERT_TRUE(tta::parseManifest(R"({"schema":1,"id":"a","minCore":1})", m));
+  EXPECT_EQ(tta::appStatus(m, 1000), tta::AppStatus::Ok);
+  EXPECT_EQ(tta::appStatus(m, tta::kMaxAppBytes), tta::AppStatus::Ok);
+  EXPECT_EQ(tta::appStatus(m, tta::kMaxAppBytes + 1), tta::AppStatus::TooBig);
+  ASSERT_TRUE(tta::parseManifest(R"({"schema":1,"id":"a","minCore":2})", m));
+  EXPECT_EQ(tta::appStatus(m, 1000), tta::AppStatus::NeedsUpdate);
+  ASSERT_TRUE(tta::parseManifest(R"({"schema":1,"id":"a","abi":2})", m));
+  EXPECT_EQ(tta::appStatus(m, 1000), tta::AppStatus::NeedsUpdate);
+}
+
+TEST(TtaLimits, PathsAndOutQuota) {
+  EXPECT_EQ(tta::pendingPath("click"), "/TTL/System/Apps/.pending/click");
+  EXPECT_FALSE(tta::isSafeAppId(".pending"));  // never listed as an app
+  EXPECT_TRUE(tta::outWriteFits(tta::kMaxOutFileBytes, false, tta::kMaxOutFiles - 1));
+  EXPECT_FALSE(tta::outWriteFits(tta::kMaxOutFileBytes + 1, true, 0));
+  EXPECT_FALSE(tta::outWriteFits(1, false, tta::kMaxOutFiles));  // a new file over the count
+  EXPECT_TRUE(tta::outWriteFits(1, true, tta::kMaxOutFiles));    // rewriting an existing one is fine
+}
+
+TEST(TtaVm, UngrantedImportsTrap) {
+  TestHost h;
+  tta::Vm vm;
+  int32_t result = 0;
+  ASSERT_TRUE(loadFixture(vm, h, kProbeWasm, sizeof(kProbeWasm), kLimits, tta::kPermUi)) << vm.error();
+  ASSERT_TRUE(vm.call("say", nullptr, 0, &result));  // log needs no permission
+  EXPECT_FALSE(vm.call("insize", nullptr, 0, &result));
+  EXPECT_FALSE(vm.loaded());
+  ASSERT_TRUE(loadFixture(vm, h, kProbeWasm, sizeof(kProbeWasm), kLimits, tta::kPermInRead));
+  ASSERT_TRUE(vm.call("insize", nullptr, 0, &result)) << vm.error();
+  EXPECT_EQ(result, 123);
+}
+
+TEST(TtaVm, FiveArgumentImport) {
+  TestHost h;
+  tta::Vm vm;
+  ASSERT_TRUE(loadFixture(vm, h, kProbeWasm, sizeof(kProbeWasm)));
+  const int32_t offset[] = {10};
+  int32_t result = 0;
+  ASSERT_TRUE(vm.call("inread", offset, 1, &result)) << vm.error();
+  EXPECT_EQ(result, 14);
+}
+
+TEST(TtaVm, WatchdogStopsAnEndlessLoop) {
+  TestHost h;
+  tta::Vm vm;
+  tta::Vm::setClock(fakeClock);
+  tta::VmLimits limits = kLimits;
+  limits.callBudgetMs = tta::kCallBudgetMs;
+  ASSERT_TRUE(loadFixture(vm, h, kProbeWasm, sizeof(kProbeWasm), limits));
+  const int32_t loops[] = {100};
+  int32_t result = 0;
+  ASSERT_TRUE(vm.call("spin", loops, 1, &result));  // short work is untouched
+  EXPECT_EQ(result, 4950);
+  const int32_t forever[] = {1};
+  EXPECT_FALSE(vm.call("hang", forever, 1, &result));
+  ASSERT_NE(vm.error(), nullptr);
+  EXPECT_STREQ(vm.error(), "app took too long");
+  EXPECT_FALSE(vm.loaded());
+  ASSERT_TRUE(loadFixture(vm, h, kClickWasm, sizeof(kClickWasm), limits));  // the OS carries on
+  EXPECT_TRUE(vm.call(tta::Export::Init));
+  tta::Vm::setClock(nullptr);
 }

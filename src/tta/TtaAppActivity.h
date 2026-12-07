@@ -10,11 +10,10 @@
 #include "tta/TtaHost.h"
 #include "tta/TtaVm.h"
 
-// Runs one Teeny Tiny App from /TTL/System/Apps/<id>/. The app runs on the main loop (button ->
-// tta_on_button, then tta_on_draw records a display list); render() replays the list. Back always
-// leaves (tta_on_exit first), so a broken app cannot trap the user. A trap stops only the app.
-// T1 spike: a stats line (heap, VM and render ms) is drawn under the header and summaries go to the
-// TTL sync log so they reach the portal on the next sync.
+// Runs one installed Teeny Tiny App (opened from the Apps list). Lifecycle: load (manifest, memory
+// cap, module), run on the main loop (button -> tta_on_button, then tta_on_draw records a display
+// list; render() replays it; each call has a watchdog deadline), unload (tta_on_exit, values saved,
+// VM freed). Back always leaves, so a broken app cannot trap the user; a trap stops only the app.
 class TtaAppActivity final : public Activity {
  public:
   TtaAppActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, std::string appId)
@@ -30,17 +29,11 @@ class TtaAppActivity final : public Activity {
   bool start();
   void stop(const char* reason);
   void runFrame(int32_t button, int32_t kind);
-  void stopApp();
 
   std::string appId_;
   tta::Vm vm_;
   tta::HostState host_;
   std::string error_;
   uint32_t heapBefore_ = 0;
-  uint32_t frames_ = 0;
-  uint32_t vmMs_ = 0;
-  uint32_t vmMaxMs_ = 0;
-  uint32_t renderMs_ = 0;
-  uint32_t renderMaxMs_ = 0;
-  uint32_t refreshMs_ = 0;
+  uint8_t permissions_ = 0;
 };
