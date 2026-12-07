@@ -19,7 +19,7 @@ struct AppList {
 };
 
 // Number of built-in apps; lets Home size its row buffers at compile time.
-inline constexpr size_t kBuiltinAppCount = TTA_ENABLED ? 4 : 3;
+inline constexpr size_t kBuiltinAppCount = TTA_ENABLED ? 3 : 2;
 
 // Built-in apps in Home order.
 AppList all();

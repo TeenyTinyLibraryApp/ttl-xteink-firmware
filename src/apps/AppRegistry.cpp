@@ -19,7 +19,6 @@ constexpr BuiltinApp kBuiltinApps[] = {
     {"News", Book, HomeMenuItem::NEWS, "TtlNews", [](ActivityManager& manager) { manager.goToNews(); }, &kNewsSplit},
     {"TTL Sync", Wifi, HomeMenuItem::TTL_SYNC, "TtlSync", [](ActivityManager& manager) { manager.goToTtlSync(); },
      nullptr},
-    {"Click", Recent, HomeMenuItem::CLICK, "Click", [](ActivityManager& manager) { manager.goToClick(); }, nullptr},
 #if TTA_ENABLED
     // Teeny Tiny Apps: one row; the Apps screen lists what the registry finds on the SD card.
     {"Apps", Blocks, HomeMenuItem::TTA_APPS, "TtaApps", [](ActivityManager& manager) { manager.goToTtaApps(); },

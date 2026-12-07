@@ -16,7 +16,6 @@
 #include "HapticFeedback.h"
 #include "OpdsServerStore.h"
 #include "SdCardFontSystem.h"
-#include "activities/apps/ClickActivity.h"
 #if TTA_ENABLED
 #include "tta/TtaAppsActivity.h"
 #endif
@@ -352,15 +351,6 @@ void ActivityManager::goToTtlSync() {
   auto activity = makeUniqueNoThrow<TtlSyncActivity>(renderer, mappedInput);
   if (!activity) {
     LOG_ERR("ACT", "OOM: TTL sync");
-    return;
-  }
-  replaceActivity(std::move(activity));
-}
-
-void ActivityManager::goToClick() {
-  auto activity = makeUniqueNoThrow<ClickActivity>(renderer, mappedInput);
-  if (!activity) {
-    LOG_ERR("ACT", "OOM: Click");
     return;
   }
   replaceActivity(std::move(activity));

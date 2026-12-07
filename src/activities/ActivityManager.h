@@ -28,7 +28,6 @@ enum class HomeMenuItem {
   FILE_TRANSFER,
   NEWS,
   TTL_SYNC,
-  CLICK,
 #if TTA_ENABLED
   TTA_APPS,  // Teeny Tiny Apps list (installed apps from the SD registry)
 #endif
@@ -109,7 +108,6 @@ class ActivityManager {
   void goToBrowser();
   void goToPlugins();
   void goToTtlSync();
-  void goToClick();
 #if TTA_ENABLED
   void goToTtaApps();
 #endif

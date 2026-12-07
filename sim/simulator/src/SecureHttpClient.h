@@ -96,6 +96,15 @@ class SecureHttpClient {
     return sendRequest("GET", nullptr, 0, onData, shouldAbort);
   }
 
+  // Streamed upload body (device: read from the SD in chunks); the simulator reads it whole.
+  using BodyReader = size_t (*)(void* context, size_t offset, uint8_t* data, size_t length);
+  int sendRequestStream(const char* method, size_t length, BodyReader reader, void* context, const DataCallback& onData,
+                        const AbortCallback& shouldAbort = nullptr) {
+    std::string body(length, '\0');
+    if (length && reader(context, 0, reinterpret_cast<uint8_t*>(body.data()), length) != length) return -1;
+    return sendRequest(method, reinterpret_cast<const uint8_t*>(body.data()), length, onData, shouldAbort);
+  }
+
   String getString() { return http_.getString(); }
   int getSize() { return http_.getSize(); }
   int getStatus() const { return http_.getStatus(); }
