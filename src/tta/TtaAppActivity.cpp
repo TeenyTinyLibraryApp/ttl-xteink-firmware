@@ -7,6 +7,7 @@
 #include <GfxRenderer.h>
 #include <HalStorage.h>
 #include <Logging.h>
+#include <Memory.h>
 
 #include <algorithm>
 #include <cstdarg>
@@ -15,11 +16,14 @@
 #include <iterator>
 #include <string_view>
 
+#include "activities/ActivityManager.h"
 #include "components/BigText.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
+#include "tta/TtaDocs.h"
 #include "tta/TtaLimits.h"
 #include "tta/TtaRegistry.h"
+#include "ttl/TtlSyncCore.h"
 #include "ttl/TtlSyncLog.h"
 #include "ttl/TtlSystemFiles.h"
 
@@ -76,6 +80,7 @@ bool TtaAppActivity::start() {
   }
   Storage.mkdir(tta::appPath(appId_, "Out").c_str());
   host_.appId = appId_;
+  host_.view = this;
   host_.statePath = tta::appPath(appId_, "Out", "state.json");
   host_.width = static_cast<int16_t>(renderer.getScreenWidth());
   host_.height = static_cast<int16_t>(renderer.getScreenHeight());
@@ -103,18 +108,97 @@ void TtaAppActivity::stop(const char* reason) {
 }
 
 void TtaAppActivity::runFrame(const int32_t button, const int32_t kind) {
+  bool openDoc = false;
   {
-    RenderLock lock(*this);  // the render task reads host_.list and error_
-    const bool ok = (button == 0 || vm_.call(tta::Export::Button, button, kind)) && vm_.call(tta::Export::Draw);
-    if (!ok) stop(vm_.error());
+    RenderLock lock(*this);  // the render task reads host_.list, list_ and error_
+    bool ok = button == 0 || vm_.call(tta::Export::Button, button, kind);
+    if (ok) {
+      if (const char* reason = serveListRequest()) {
+        stop(reason);
+        ok = false;
+      }
+    }
+    ok = ok && vm_.call(tta::Export::Draw);
+    if (!ok && error_.empty()) stop(vm_.error());
+    openDoc = ok && docRequested_;
+    docRequested_ = false;
   }
   requestUpdate();
+  if (openDoc) showDocument();
+}
+
+void TtaAppActivity::openList(const std::string_view index, const int32_t source, const int32_t row) {
+  listIndex_.assign(index);
+  listSource_ = source;
+  listRow_ = row;
+}
+
+void TtaAppActivity::navigate(const tta::ViewNav kind, const int32_t direction) {
+  if (!list_) return;
+  switch (kind) {
+    case tta::kViewStep:
+      list_->step(direction);
+      break;
+    case tta::kViewLongStep:
+      list_->longStep(direction);
+      break;
+    case tta::kViewSectionHop:
+      list_->hopSection(direction);
+      break;
+    default:
+      break;
+  }
+}
+
+int32_t TtaAppActivity::query(const tta::ViewQuery which) const {
+  if (!list_) return 0;
+  switch (which) {
+    case tta::kViewArticles:
+      return list_->articleCount();
+    case tta::kViewSource:
+      return list_->sourceIndex();
+    case tta::kViewSources:
+      return list_->sourceCount();
+    case tta::kViewRow:
+      return list_->focusRow();
+    default:
+      return 0;
+  }
+}
+
+const char* TtaAppActivity::serveListRequest() {
+  if (listIndex_.empty()) return nullptr;
+  const std::string index = tta::appPath(appId_, "In", listIndex_);
+  listIndex_.clear();
+  if (!list_) list_ = makeUniqueNoThrow<NewsListView>(renderer);
+  if (!list_) return "not enough memory";
+  std::vector<std::string> read;
+  tta::loadDocRead(appId_, read);
+  const size_t before = read.size();
+  list_->load(index.c_str(), read);
+  if (list_->readList().size() != before) tta::saveDocRead(appId_, list_->readList());  // pruned
+  list_->applyScriptFont();
+  list_->setCursor(listSource_, listRow_);
+  return nullptr;
+}
+
+void TtaAppActivity::showDocument() {
+  const auto* entry = list_ ? list_->focusedEntry() : nullptr;
+  if (!entry || !tta::isSafeFileName(entry->filename)) return;
+  const std::string path = tta::appPath(appId_, "In", entry->filename);
+  if (!Storage.exists(path.c_str())) {
+    syncLog("tta %s: article missing: %s", appId_.c_str(), entry->filename.c_str());
+    return;
+  }
+  flushValues(host_);  // the cursor the app just stored
+  activityManager.goToReader(path);
 }
 
 void TtaAppActivity::onExit() {
   if (vm_.loaded() && !vm_.call(tta::Export::Exit)) stop(vm_.error());
   flushValues(host_);
   vm_.reset();
+  list_.reset();
   const uint32_t heapAfter = ESP.getFreeHeap();
   syncLog("tta %s exit free=%u delta=%d", appId_.c_str(), static_cast<unsigned>(heapAfter),
           static_cast<int>(heapAfter) - static_cast<int>(heapBefore_));
@@ -126,7 +210,11 @@ void TtaAppActivity::prepareForSleep() { flushValues(host_); }
 void TtaAppActivity::loop() {
   if (mappedInput.wasHomeGesture() || mappedInput.wasReleased(MappedInputManager::Button::Back) ||
       host_.exitRequested) {
-    finish();  // back to the Apps list
+    if (fromDoc_) {
+      activityManager.goToTtaApps();  // the Apps list is not on the stack after the reader
+    } else {
+      finish();  // back to the Apps list
+    }
     return;
   }
   if (vm_.loaded() && (permissions_ & tta::kPermInput) != 0) {
@@ -166,6 +254,17 @@ void TtaAppActivity::render(RenderLock&&) {
       case tta::DrawOp::BigText:
         drawBigText(renderer, value, item.y);
         break;
+      case tta::DrawOp::View: {
+        const int contentY = metrics.topPadding + metrics.headerHeight;
+        const int contentH = std::max(1, renderer.getScreenHeight() - contentY - metrics.buttonHintsHeight);
+        if (list_ && !list_->empty()) {
+          list_->draw(0, contentY, width, contentH);
+        } else {
+          NewsListView::drawCenteredMessage(renderer, 0, contentY, width, contentH,
+                                            "No news yet. Use Deliver Now on Home.");
+        }
+        break;
+      }
       case tta::DrawOp::Hints: {
         const char* parts[4] = {"", "", "", ""};
         char* cursor = text;

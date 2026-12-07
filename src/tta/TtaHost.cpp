@@ -150,7 +150,8 @@ int32_t exitApp(HostCall& call, const int32_t*) {
   return 0;
 }
 
-// Host API v1. Append-only: new rows go at the end, names never change. Last column = permission.
+// Host API v1 rows, then v2 (view_*). Append-only: new rows go at the end, names never change. Last column =
+// permission.
 constexpr HostImport kImports[] = {
     {"ui_clear", "i()", 0, uiClear, kPermUi},
     {"ui_header", "i(ii)", 2, uiHeader, kPermUi},
@@ -169,6 +170,12 @@ constexpr HostImport kImports[] = {
     {"out_read", "i(iiiii)", 5, outRead, kPermOutWrite},
     {"out_write", "i(iiiii)", 5, outWrite, kPermOutWrite},
     {"out_remove", "i(ii)", 2, outRemove, kPermOutWrite},
+    // v2
+    {"view_open", "i(iiii)", 4, viewOpen, kPermView},
+    {"view_nav", "i(ii)", 2, viewNav, kPermView},
+    {"view_get", "i(i)", 1, viewGet, kPermView},
+    {"view_doc", "i()", 0, viewDoc, kPermView},
+    {"view_show", "i()", 0, viewShow, kPermView},
 };
 
 }  // namespace

@@ -24,6 +24,10 @@
 #include "ttl/TtlScriptFont.h"
 #include "ttl/TtlSyncCore.h"
 #include "ttl/TtlSystemFiles.h"
+#if TTA_ENABLED
+#include "tta/TtaDocs.h"
+#include "tta/TtaLimits.h"
+#endif
 #include "util/PluginEvents.h"
 
 ReaderActivity::ReaderActivity(const char* name, GfxRenderer& renderer, MappedInputManager& mappedInput,
@@ -186,17 +190,41 @@ void ReaderActivity::flushReaderSession() {
   readerSession.reset();
 }
 
+bool ReaderActivity::opensFromList() const {
+  if (ttl::ttlIsNewsBookPath(bookPath)) return true;
+#if TTA_ENABLED
+  return !tta::docOfInPath(bookPath).appId.empty();
+#else
+  return false;
+#endif
+}
+
+void ReaderActivity::returnToList(const bool finished) {
+  if (ttl::ttlIsNewsBookPath(bookPath)) {
+    activityManager.goToNews(finished ? ttl::ttlFinishNewsArticle(bookPath) : ttl::ttlBackFromNewsArticle(bookPath));
+    return;
+  }
+#if TTA_ENABLED
+  // A list-view app's document: finishing marks it read in the app's Out/, Back leaves it unread.
+  const tta::DocRef doc = tta::docOfInPath(bookPath);
+  const std::string appId(doc.appId);
+  if (finished) tta::markDocRead(appId, doc.file);
+  activityManager.goToTtaApp(appId);
+#endif
+}
+
 bool ReaderActivity::handleBackNavigation() {
-  // A news article is opened from the News page, so Back (short or long) returns
-  // there with the next article selected instead of dropping to Home or the file browser.
-  // Like the other Back paths, the reading surface ignores the left-edge Back swipe.
-  if (ttl::ttlIsNewsBookPath(bookPath) && mappedInput.homeButtonAction() != HomeButtonAction::FileBrowser &&
+  // A news article is opened from the News page (or an app document from its list), so Back
+  // (short or long) returns there instead of dropping to Home or the file browser. News also
+  // selects the next article. Like the other Back paths, the reading surface ignores the left-edge
+  // Back swipe.
+  if (opensFromList() && mappedInput.homeButtonAction() != HomeButtonAction::FileBrowser &&
       !mappedInput.wasBackGesture()) {
     const bool backTriggered =
         mappedInput.wasLongPressed(MappedInputManager::Button::Back, ReaderUtils::GO_BACK_OR_HOME_MS) ||
         mappedInput.wasReleased(MappedInputManager::Button::Back);
     if (!backTriggered) return false;
-    activityManager.goToNews(ttl::ttlBackFromNewsArticle(bookPath));
+    returnToList(false);
     return true;
   }
   return ReaderUtils::handleBackNavigation(mappedInput, activityManager, bookPath.c_str(),
@@ -211,10 +239,9 @@ void ReaderActivity::clearEndOfBookOptionsIfNeeded() {
   endOfBookOptions.reset();
 }
 
-bool ReaderActivity::maybeReturnToNewsAtEnd() {
-  if (!isAtEndOfBook() || !ttl::ttlIsNewsBookPath(bookPath)) return false;
-  const ttl::TtlNewsResume resume = ttl::ttlFinishNewsArticle(bookPath);
-  activityManager.goToNews(resume);
+bool ReaderActivity::maybeReturnToListAtEnd() {
+  if (!isAtEndOfBook() || !opensFromList()) return false;
+  returnToList(true);
   return true;
 }
 
@@ -270,7 +297,7 @@ bool ReaderActivity::handleEndOfBookPageTurn(const bool prevTriggered, const boo
 void ReaderActivity::loop() {
   rememberBookOnceRendered();
   clearEndOfBookOptionsIfNeeded();
-  if (maybeReturnToNewsAtEnd()) return;
+  if (maybeReturnToListAtEnd()) return;
   if (handleEndOfBookMenu()) return;
   if (handleFormatInput()) return;
   if (handleBackNavigation()) return;
@@ -289,13 +316,13 @@ void ReaderActivity::loop() {
   const bool changed = skip ? skipPages(prevTriggered ? -10 : 10) : pageTurn(!prevTriggered);
   // A skip is navigation, not reading: it never counts toward session dwell.
   notePageTurn(!skip && !prevTriggered, changed);
-  if (changed && maybeReturnToNewsAtEnd()) return;
+  if (changed && maybeReturnToListAtEnd()) return;
   if (changed && (touch.prev || touch.next)) haptic_feedback::touchAction(skip);
   requestUpdate();
 }
 
 void ReaderActivity::render(RenderLock&&) {
-  if (isAtEndOfBook() && ttl::ttlIsNewsBookPath(bookPath)) {
+  if (isAtEndOfBook() && opensFromList()) {
     return;
   }
   if (isAtEndOfBook()) {

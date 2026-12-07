@@ -1,4 +1,4 @@
-// Teeny Tiny Apps SDK, host API v1 (T3) (module "ttl"). Header for apps built with clang --target=wasm32.
+// Teeny Tiny Apps SDK, host API v2 (module "ttl"; v1 calls first, v2 "view_*" last). Header for apps built with clang --target=wasm32.
 // Every call takes and returns i32; strings are (pointer, length) in the app's own memory.
 #pragma once
 #include <stdint.h>
@@ -31,5 +31,22 @@ TTL_IMPORT(out_read) int32_t ttl_out_read(const char* name, int32_t len, int32_t
 TTL_IMPORT(out_write)
 int32_t ttl_out_write(const char* name, int32_t len, const void* data, int32_t size, int32_t append);
 TTL_IMPORT(out_remove) int32_t ttl_out_remove(const char* name, int32_t len);
+
+// Host API v2 (manifest "abi": 2, "minCore": 2, permission "view"): a firmware-drawn article list.
+// The firmware owns the list and draws it; the app holds only cursor integers (kept with store_*).
+// view_open and view_doc are served right after the app's call returns (SD work never counts
+// against the call budget); view_show records where the list goes between header and hints.
+enum { TTL_VIEW_STEP = 0, TTL_VIEW_LONG_STEP = 1, TTL_VIEW_SECTION_HOP = 2 };
+enum { TTL_VIEW_ARTICLES = 0, TTL_VIEW_SOURCE = 1, TTL_VIEW_SOURCES = 2, TTL_VIEW_ROW = 3 };
+// Loads In/<index> (TSV: filename, source, section, title[, lang]) and restores the cursor
+// (source number, row number; out of range = first article).
+TTL_IMPORT(view_open) int32_t ttl_view_open(const char* index, int32_t len, int32_t source, int32_t row);
+// direction: -1 or +1. STEP = next/previous article in the page, LONG_STEP = page then source.
+TTL_IMPORT(view_nav) int32_t ttl_view_nav(int32_t kind, int32_t direction);
+TTL_IMPORT(view_get) int32_t ttl_view_get(int32_t which);
+// Opens the focused article's In/ file in the normal reader; Back returns to the app. Reaching
+// the end marks the article read (Out/read.txt, written by the firmware).
+TTL_IMPORT(view_doc) int32_t ttl_view_doc(void);
+TTL_IMPORT(view_show) int32_t ttl_view_show(void);
 
 #define TTL_STR(s) (s), (int32_t)(sizeof(s) - 1)

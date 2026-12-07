@@ -17,6 +17,7 @@
 #include "OpdsServerStore.h"
 #include "SdCardFontSystem.h"
 #if TTA_ENABLED
+#include "tta/TtaAppActivity.h"
 #include "tta/TtaAppsActivity.h"
 #endif
 #include "apps/AppRegistry.h"
@@ -361,6 +362,15 @@ void ActivityManager::goToTtaApps() {
   auto activity = makeUniqueNoThrow<TtaAppsActivity>(renderer, mappedInput);
   if (!activity) {
     LOG_ERR("ACT", "OOM: TTA apps");
+    return;
+  }
+  replaceActivity(std::move(activity));
+}
+
+void ActivityManager::goToTtaApp(std::string appId) {
+  auto activity = makeUniqueNoThrow<TtaAppActivity>(renderer, mappedInput, std::move(appId), /*fromDoc=*/true);
+  if (!activity) {
+    LOG_ERR("ACT", "OOM: TTA app");
     return;
   }
   replaceActivity(std::move(activity));

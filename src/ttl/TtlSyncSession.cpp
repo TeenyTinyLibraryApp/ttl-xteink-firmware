@@ -19,6 +19,7 @@
 #include "CrossPointSettings.h"
 #include "network/HttpDownloader.h"
 #include "ttl/TtlAppSync.h"
+#include "ttl/TtlNewsMirror.h"
 #include "ttl/TtlSyncCore.h"
 #include "ttl/TtlSyncLog.h"
 #include "ttl/TtlSyncNet.h"
@@ -400,6 +401,7 @@ TtlSyncRunResult ttlRunSync(const TtlSyncCallbacks& callbacks) {
   const std::string token = TTL_STORE.token();  // empty after a 401 or before pairing: nothing to sync
   if (result.cancelled || token.empty()) return result;
   const TtlAppSyncResult apps = ttlRunAppSync(callbacks, token);
+  if (!apps.cancelled && !apps.unauthorized) ttlMirrorNewsToApp();  // a News app installed just now gets the articles
   if (apps.unauthorized) {
     TTL_STORE.setToken("");
     if (!TTL_STORE.saveToFile()) LOG_ERR("TTL", "Could not clear device token");
@@ -416,7 +418,13 @@ TtlSyncRunResult ttlRunSync(const TtlSyncCallbacks& callbacks) {
   return result;
 }
 
-TtlSyncRunResult ttlRunNewsSync(const TtlSyncCallbacks& callbacks) { return runNewsSync(callbacks); }
+TtlSyncRunResult ttlRunNewsSync(const TtlSyncCallbacks& callbacks) {
+  TtlSyncRunResult result = runNewsSync(callbacks);
+#if TTA_ENABLED
+  if (!result.cancelled) ttlMirrorNewsToApp();  // dual-write until the built-in Newspaper goes (N4)
+#endif
+  return result;
+}
 
 namespace {
 

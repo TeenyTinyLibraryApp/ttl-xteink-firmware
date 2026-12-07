@@ -19,7 +19,7 @@ struct PermissionName {
 };
 constexpr PermissionName kPermissionNames[] = {
     {"ui", kPermUi},          {"input", kPermInput},        {"store", kPermStore},
-    {"in.read", kPermInRead}, {"out.write", kPermOutWrite},
+    {"in.read", kPermInRead}, {"out.write", kPermOutWrite}, {"view", kPermView},
 };
 
 // Names -> bits; false on an unknown name, a non-string entry or a non-list value (missing = none).

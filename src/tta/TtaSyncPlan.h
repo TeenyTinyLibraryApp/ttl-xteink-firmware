@@ -57,6 +57,18 @@ std::string appDownloadUrl(const std::string& server, const std::string& id, uin
 std::string appOutUrl(const std::string& server, const std::string& id, const std::string& name);
 std::string appReportUrl(const std::string& server);
 
+// News mirror (N2): which files in the News app's In/ must be copied from /TTL/News and which are stale.
+// A file is copied when it is missing or its size differs; present files the news index no longer lists go.
+struct SizedFile {
+  std::string name;
+  uint64_t size = 0;
+};
+struct NewsMirrorPlan {
+  std::vector<std::string> copy;
+  std::vector<std::string> remove;
+};
+NewsMirrorPlan planNewsMirror(const std::vector<SizedFile>& wanted, const std::vector<SizedFile>& present);
+
 // Where a downloaded package waits for the installer: /TTL/System/Apps/.dl/<id>.tta
 std::string downloadPath(const std::string& id);
 
