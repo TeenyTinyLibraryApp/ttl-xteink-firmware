@@ -36,6 +36,7 @@ class NewsListView {
   void step(int direction);        // circular within the visible page
   void longStep(int direction);    // pages of this source, then the next source
   void hopSection(int direction);  // jump to the next/previous section heading
+  void nextUnread();               // next unread article in list order (any source, wraps); stays when all are read
 
   int sourceIndex() const { return sourceIndex_; }
   int sourceCount() const { return static_cast<int>(sources_.size()); }

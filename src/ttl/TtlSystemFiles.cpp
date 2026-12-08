@@ -12,6 +12,7 @@
 #include <iterator>
 
 #include "ttl/TtlSyncCore.h"
+#include "ttl/TtlSyncLog.h"
 
 #if defined(ARDUINO)
 #include <esp_heap_caps.h>
@@ -369,6 +370,7 @@ void migrateNewsToApp() {
   if (Storage.exists(kLegacyNewsDirectory)) Storage.rmdir(kLegacyNewsDirectory);     // only when empty
   if (ok && writeSmallText(kNewsMigratedPath, "1\n")) {
     LOG_INF("TTL", "News moved to the News app: %u articles", static_cast<unsigned>(names.size()));
+    ttlAppendSyncLog("news moved to the News app: " + std::to_string(names.size()) + " articles");
   }
 }
 

@@ -1245,6 +1245,24 @@ TtlNewsResume ttlNewsResumeAfterArticle(const std::vector<TtlNewsIndexEntry>& en
   return resume;
 }
 
+TtlNewsPos ttlNewsNextUnread(const std::vector<TtlNewsIndexEntry>& entries, const std::vector<std::string>& sources,
+                             const std::vector<std::string>& read, const int source, const int row) {
+  const int count = sources.empty() ? 1 : static_cast<int>(sources.size());
+  const int start = source >= 0 && source < count ? source : 0;
+  for (int step = 0; step <= count; ++step) {  // the last step revisits the start source, above `row`
+    const int at = (start + step) % count;
+    const auto rows = ttlBuildNewsToc(entries, sources.empty() ? std::string() : sources[static_cast<size_t>(at)]);
+    const int size = static_cast<int>(rows.size());
+    const int first = step == 0 ? row + 1 : 0;
+    const int last = step == count ? std::min(row, size) : size;
+    for (int i = std::max(first, 0); i < last; ++i) {
+      const TtlNewsTocRow& candidate = rows[static_cast<size_t>(i)];
+      if (candidate.kind == TtlNewsTocKind::Article && !ttlNewsIsRead(read, candidate.filename)) return {at, i, true};
+    }
+  }
+  return {};
+}
+
 int ttlClampNewsKeepDays(const int days) {
   if (days < kNewsKeepDaysMin) return kNewsKeepDaysMin;
   if (days > kNewsKeepDaysMax) return kNewsKeepDaysMax;

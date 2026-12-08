@@ -62,7 +62,7 @@ static void drawEmpty(void) {
 TTL_EXPORT(tta_on_draw) void tta_on_draw(void) {
   if (advance) {  // the list is loaded by now (the host serves view_open before drawing)
     advance = 0;
-    ttl_view_nav(TTL_VIEW_STEP, 1);
+    ttl_view_nav(TTL_VIEW_NEXT_UNREAD, 1);
     saveCursor();
   }
   if (!stamped) {  // once, after the host pruned the list, so a shrink never counts as reading
