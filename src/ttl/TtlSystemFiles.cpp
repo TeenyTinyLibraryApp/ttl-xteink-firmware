@@ -5,11 +5,9 @@
 
 #include <HalStorage.h>
 #include <Logging.h>
-#include <TrustedTime.h>
 #include <common/FsApiConstants.h>
 
 #include <algorithm>
-#include <iterator>
 
 #include "ttl/TtlSyncCore.h"
 #include "ttl/TtlSyncLog.h"
@@ -133,6 +131,10 @@ void migrateNewsToApp();
 void ttlMigrateLegacySystemFiles() {
   if (!ttlEnsureSystemFolders()) return;
   migrateNewsToApp();
+  // 0.11.0: "Keep news on device" is gone (the portal's 24 h window and the manifest prune decide); drop its files.
+  for (const char* path : {kLegacyNewsSeenPath, kLegacyNewsExpiredPath}) {
+    if (Storage.exists(path)) Storage.remove(path);
+  }
 
   if (Storage.exists(kLegacyNewsIndexPath)) {
     if (!moveOrCopy(kLegacyNewsIndexPath, kNewsIndexPath)) {
@@ -228,8 +230,6 @@ bool writeSmallText(const char* path, const std::string& text) {
   if (!ok) Storage.remove(path);
   return ok;
 }
-
-bool loadIndexEntries(std::vector<TtlNewsIndexEntry>& entries) { return ttlLoadNewsIndex(entries); }
 
 }  // namespace
 
@@ -375,79 +375,6 @@ void migrateNewsToApp() {
 }
 
 }  // namespace
-
-bool ttlLoadNewsExpired(std::vector<std::string>& filenames) {
-  filenames.clear();
-  std::string text;
-  if (!readSmallText(kNewsExpiredPath, text, 8192)) return false;
-  return ttlParseNewsRead(text, filenames);
-}
-
-bool ttlSaveNewsExpired(const std::vector<std::string>& filenames) {
-  if (filenames.empty()) {
-    if (Storage.exists(kNewsExpiredPath)) Storage.remove(kNewsExpiredPath);
-    return true;
-  }
-  return writeSmallText(kNewsExpiredPath, ttlFormatNewsRead(filenames));
-}
-
-int ttlSweepNewsRetention(const int keepDays, const bool allowNetworkTime) {
-  std::vector<TtlNewsIndexEntry> entries;
-  if (!loadIndexEntries(entries) || entries.empty()) return 0;  // an unreadable index is never a reason to delete
-
-  std::vector<std::string> present;
-  for (const auto& entry : entries) {
-    const std::string path = std::string(kNewsDirectory) + "/" + entry.filename;
-    if (Storage.exists(path.c_str())) present.push_back(entry.filename);
-  }
-  if (present.empty()) return 0;
-
-  std::string stampText;
-  if (!readSmallText(kNewsSeenPath, stampText, 16 * 1024)) return 0;
-  std::vector<TtlNewsStamp> stamps;
-  ttlParseNewsStamps(stampText, stamps);
-
-  // Fail closed: with no trustworthy wall clock (1970 RTC, cold boot, no SNTP yet) nothing is deleted.
-  int64_t now = trustedtime::trustedNow();
-  if (now == 0 && allowNetworkTime && trustedtime::syncNow(4000)) now = trustedtime::trustedNow();
-
-  const TtlNewsRetentionPlan plan = ttlPlanNewsRetention(present, stamps, now, keepDays);
-  if (plan.stampsChanged && !writeSmallText(kNewsSeenPath, ttlFormatNewsStamps(plan.stamps))) {
-    LOG_ERR("TTL", "Could not save news-seen");
-  }
-  if (!plan.clockValid || plan.expire.empty()) return 0;
-
-  std::vector<std::string> removed;
-  for (const auto& name : plan.expire) {
-    const std::string path = std::string(kNewsDirectory) + "/" + name;
-    if (Storage.remove(path.c_str())) {
-      removed.push_back(name);
-    } else {
-      LOG_ERR("TTL", "Could not delete expired news %s", name.c_str());
-    }
-  }
-  if (removed.empty()) return 0;
-
-  std::vector<TtlNewsIndexEntry> remaining;
-  std::copy_if(entries.begin(), entries.end(), std::back_inserter(remaining),
-               [&removed](const TtlNewsIndexEntry& entry) {
-                 return std::find(removed.begin(), removed.end(), entry.filename) == removed.end();
-               });
-  std::string indexText;
-  for (const auto& entry : remaining) indexText += ttlFormatNewsIndexLine(entry);
-  if (writeSmallText(kNewsIndexPath, indexText)) ttlPruneStoredNewsRead(remaining);
-
-  // The portal may still list these; remember them so the next sync does not fetch them again.
-  std::vector<std::string> expired;
-  ttlLoadNewsExpired(expired);
-  std::vector<std::string> newlyExpired;
-  std::copy_if(removed.begin(), removed.end(), std::back_inserter(newlyExpired), [&expired](const std::string& name) {
-    return std::find(expired.begin(), expired.end(), name) == expired.end();
-  });
-  expired.insert(expired.end(), newlyExpired.begin(), newlyExpired.end());
-  ttlSaveNewsExpired(expired);
-  return static_cast<int>(removed.size());
-}
 
 bool ttlRequestNewsRetry() {
   std::string text;

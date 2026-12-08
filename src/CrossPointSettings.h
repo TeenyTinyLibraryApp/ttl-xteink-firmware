@@ -301,12 +301,6 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   uint8_t characterSpacing = CHARACTER_SPACING_OFFSET;
   int8_t getCharacterSpacing() const { return static_cast<int8_t>(characterSpacing - CHARACTER_SPACING_OFFSET); }
   uint8_t textAntiAliasing = 1;
-  // TTL News: days an article stays on the device before the retention sweep
-  // deletes it. Older settings files lack the key and load as the default.
-  static constexpr uint8_t TTL_NEWS_KEEP_DAYS_MIN = 1;
-  static constexpr uint8_t TTL_NEWS_KEEP_DAYS_MAX = 7;
-  static constexpr uint8_t TTL_NEWS_KEEP_DAYS_DEFAULT = 2;
-  uint8_t ttlNewsKeepDays = TTL_NEWS_KEEP_DAYS_DEFAULT;
   // Short power button click behaviour
   // Raja's device is the ESP32-C3 Xteink X4 (Board::XteinkX4). isX4Classic() is
   // only the ESP32-S3 "X4 Classic" (X4C), so v0.4.4/v0.4.5 never defaulted or

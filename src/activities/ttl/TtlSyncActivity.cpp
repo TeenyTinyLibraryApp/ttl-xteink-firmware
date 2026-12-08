@@ -27,6 +27,7 @@
 #include "components/UITheme.h"
 #include "fontIds.h"
 #include "network/HttpDownloader.h"
+#include "ttl/TtlScriptFont.h"
 #include "ttl/TtlSyncCore.h"
 #include "ttl/TtlSyncStore.h"
 #include "ttl/TtlSystemFiles.h"
@@ -49,6 +50,10 @@ void TtlSyncActivity::onEnter() {
   if (newsStart_ == TtlNewsStart::None) return;
   // Deliver Now: a run the user started gets a fresh set of automatic low-memory resumes.
   if (newsStart_ == TtlNewsStart::Deliver) ttl::ttlResetNewsRetry();
+  {
+    RenderLock lock(*this);
+    ttl::ttlApplyNewsScriptFont(renderer);  // before Wi-Fi/TLS: Tamil titles on the download screen
+  }
   if (!TTL_STORE.hasToken()) {
     showResult(false, false, "Pair with code");
     return;
@@ -58,17 +63,17 @@ void TtlSyncActivity::onEnter() {
 
 int TtlSyncActivity::listCount() const {
   if (screen_ == Screen::Items) return static_cast<int>(itemRows_.size());
-  return TTL_STORE.hasToken() ? kLoggedInRows : kLoggedOutRows;
+  return kRows;  // signed in and out both list five rows
 }
 
 TtlSyncActivity::Row TtlSyncActivity::rowAt(const int index) const {
   static constexpr Row kLoggedOut[] = {Row::Pair, Row::Sync, Row::Server, Row::SignOut, Row::Update};
-  static constexpr Row kLoggedIn[] = {Row::Sync, Row::KeepNews, Row::Upload, Row::Server, Row::SignOut, Row::Update};
+  static constexpr Row kLoggedIn[] = {Row::Sync, Row::Upload, Row::Server, Row::SignOut, Row::Update};
   if (TTL_STORE.hasToken()) {
-    if (index < 0 || index >= kLoggedInRows) return Row::Sync;
+    if (index < 0 || index >= kRows) return Row::Sync;
     return kLoggedIn[index];
   }
-  if (index < 0 || index >= kLoggedOutRows) return Row::Pair;
+  if (index < 0 || index >= kRows) return Row::Pair;
   return kLoggedOut[index];
 }
 
@@ -78,8 +83,6 @@ const char* TtlSyncActivity::rowLabel(const Row row) {
       return "Pair with code";
     case Row::Sync:
       return "Sync";
-    case Row::KeepNews:
-      return "Keep news on device";
     case Row::Upload:
       return "Upload system files";
     case Row::Server:
@@ -100,10 +103,6 @@ std::string TtlSyncActivity::rowValue(const Row row) const {
       return "Signed in";
     case Row::Server:
       return TTL_STORE.serverUrl();
-    case Row::KeepNews: {
-      const unsigned days = ttl::ttlClampNewsKeepDays(SETTINGS.ttlNewsKeepDays);
-      return std::to_string(days) + (days == 1 ? " day" : " days");
-    }
     case Row::Upload:
       return "";
     case Row::Pair:
@@ -341,14 +340,6 @@ void TtlSyncActivity::activateIndex(const int index) {
     case Row::Sync:
       startSync();
       return;
-    case Row::KeepNews: {
-      // Confirm steps 1..7 days and wraps; the sweep runs when News opens and after each delivery.
-      const int days = ttl::ttlClampNewsKeepDays(SETTINGS.ttlNewsKeepDays);
-      SETTINGS.ttlNewsKeepDays = static_cast<uint8_t>(days >= ttl::kNewsKeepDaysMax ? ttl::kNewsKeepDaysMin : days + 1);
-      SETTINGS.saveToFile();
-      requestUpdate();
-      return;
-    }
     case Row::Upload:
       startUploadSystemFiles();
       return;

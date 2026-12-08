@@ -21,7 +21,7 @@ std::string repoFile(const std::string& relative) { return readFile(std::string(
 }  // namespace
 
 TEST(TtlVersion, LabelIsTheRelease) {
-  EXPECT_STREQ(ttl::kVersionNumber, "0.10.0");
+  EXPECT_STREQ(ttl::kVersionNumber, "0.11.0");
   EXPECT_EQ(std::string(ttl::kVersionLabel), std::string("TTL ") + ttl::kVersionNumber);
   EXPECT_TRUE(ttl::kFirmwareOtaEnabled);
   EXPECT_STREQ(ttl::kDefaultServerUrl, "https://teenytinylibrary.app");
@@ -40,8 +40,8 @@ TEST(TtlVersion, LabelIsTheRelease) {
 
 TEST(TtlVersion, ReleaseSourcesKeepTheVersion) {
   const std::string ini = repoFile("platformio.ini");
-  EXPECT_NE(ini.find("version = 0.10.0"), std::string::npos);
-  EXPECT_NE(ini.find("-DTTL_VERSION_NUMBER=\\\"0.10.0\\\""), std::string::npos);
+  EXPECT_NE(ini.find("version = 0.11.0"), std::string::npos);
+  EXPECT_NE(ini.find("-DTTL_VERSION_NUMBER=\\\"0.11.0\\\""), std::string::npos);
   EXPECT_NE(ini.find("-DTTL_DISABLE_FIRMWARE_OTA=1"), std::string::npos);
   EXPECT_EQ(ini.find("-DCROSSPOINT_VERSION=\\\"${crosspoint.version}\\\""), std::string::npos);
   EXPECT_NE(ini.find("-DCROSSPOINT_VERSION=\\\"TTL ${crosspoint.version}\\\""), std::string::npos);
@@ -706,101 +706,6 @@ TEST(TtlNewsBack, SelectsTheNextArticleOfTheSourceInTocOrder) {
   EXPECT_EQ(resume.articleFilename, "news-a.epub");
 }
 
-TEST(TtlNewsRetention, ParsesAndFormatsStamps) {
-  std::vector<ttl::TtlNewsStamp> stamps;
-  ASSERT_TRUE(ttl::ttlParseNewsStamps(
-      "# comment\nnews-a.epub\t1790000000\nbroken\nnews-b.epub\tabc\nnews-a.epub\t1\n\r\nnews-c.epub\t1790000500\r\n",
-      stamps));
-  ASSERT_EQ(stamps.size(), 2u);
-  EXPECT_EQ(stamps[0].filename, "news-a.epub");
-  EXPECT_EQ(stamps[0].seenAt, 1790000000);
-  EXPECT_EQ(stamps[1].filename, "news-c.epub");
-  EXPECT_EQ(ttl::ttlFormatNewsStamps(stamps), "news-a.epub\t1790000000\nnews-c.epub\t1790000500\n");
-  EXPECT_TRUE(ttl::ttlParseNewsStamps("", stamps));
-  EXPECT_TRUE(stamps.empty());
-}
-
-TEST(TtlNewsRetention, KeepDaysDefaultsToTwoAndClamps) {
-  EXPECT_EQ(ttl::kNewsKeepDaysDefault, 2);
-  EXPECT_EQ(ttl::ttlClampNewsKeepDays(0), 1);
-  EXPECT_EQ(ttl::ttlClampNewsKeepDays(2), 2);
-  EXPECT_EQ(ttl::ttlClampNewsKeepDays(30), 7);
-  const std::string settings = repoFile("src/CrossPointSettings.h");
-  EXPECT_NE(settings.find("TTL_NEWS_KEEP_DAYS_DEFAULT = 2"), std::string::npos);
-  EXPECT_NE(settings.find("uint8_t ttlNewsKeepDays = TTL_NEWS_KEEP_DAYS_DEFAULT"), std::string::npos);
-}
-
-TEST(TtlNewsRetention, ExpiresOnlyArticlesOlderThanKeepDays) {
-  constexpr int64_t kNow = 1790000000;
-  constexpr int64_t kDay = 86400;
-  const std::vector<std::string> present = {"news-old.epub", "news-edge.epub", "news-new.epub"};
-  const std::vector<ttl::TtlNewsStamp> stamps = {
-      {"news-old.epub", kNow - 3 * kDay},
-      {"news-edge.epub", kNow - 2 * kDay},      // exactly two days: expired
-      {"news-new.epub", kNow - 2 * kDay + 60},  // a minute short of two days: kept
-      {"news-missing.epub", kNow - 9 * kDay},   // file already gone: stamp dropped
-  };
-  const auto plan = ttl::ttlPlanNewsRetention(present, stamps, kNow, 2);
-  EXPECT_TRUE(plan.clockValid);
-  ASSERT_EQ(plan.expire.size(), 2u);
-  EXPECT_EQ(plan.expire[0], "news-old.epub");
-  EXPECT_EQ(plan.expire[1], "news-edge.epub");
-  EXPECT_TRUE(plan.stampsChanged);
-  ASSERT_EQ(plan.stamps.size(), 3u);
-
-  // Seven days keeps everything above; one day expires the newest too.
-  EXPECT_TRUE(ttl::ttlPlanNewsRetention(present, stamps, kNow, 7).expire.empty());
-  EXPECT_EQ(ttl::ttlPlanNewsRetention(present, stamps, kNow, 1).expire.size(), 3u);
-  // Out-of-range settings behave like the nearest valid value.
-  EXPECT_EQ(ttl::ttlPlanNewsRetention(present, stamps, kNow, 0).expire.size(), 3u);
-  EXPECT_TRUE(ttl::ttlPlanNewsRetention(present, stamps, kNow, 200).expire.empty());
-}
-
-TEST(TtlNewsRetention, StampsUnknownFilesAndFixesBadStamps) {
-  constexpr int64_t kNow = 1790000000;
-  const std::vector<std::string> present = {"news-a.epub", "news-b.epub", "news-c.epub"};
-  const std::vector<ttl::TtlNewsStamp> stamps = {
-      {"news-b.epub", kNow + 10 * 86400},  // from the future: wrong clock when stamped
-      {"news-c.epub", 5},                  // before the valid window
-  };
-  const auto plan = ttl::ttlPlanNewsRetention(present, stamps, kNow, 2);
-  EXPECT_TRUE(plan.expire.empty());  // legacy and repaired articles get a fresh window
-  EXPECT_TRUE(plan.stampsChanged);
-  ASSERT_EQ(plan.stamps.size(), 3u);
-  for (const auto& stamp : plan.stamps) EXPECT_EQ(stamp.seenAt, kNow);
-
-  // Nothing to change: stamps are reported as unchanged.
-  const auto again = ttl::ttlPlanNewsRetention(present, plan.stamps, kNow + 60, 2);
-  EXPECT_FALSE(again.stampsChanged);
-  EXPECT_TRUE(again.expire.empty());
-}
-
-TEST(TtlNewsRetention, AnUnsetClockNeverDeletesOrStampsAnything) {
-  const std::vector<std::string> present = {"news-a.epub", "news-b.epub"};
-  const std::vector<ttl::TtlNewsStamp> stamps = {{"news-a.epub", 1790000000}, {"news-b.epub", 1700000000}};
-  for (const int64_t now : {int64_t{0}, int64_t{86400 * 3}, ttl::kNewsMinValidEpoch - 1}) {
-    const auto plan = ttl::ttlPlanNewsRetention(present, stamps, now, 1);
-    EXPECT_FALSE(plan.clockValid) << now;
-    EXPECT_TRUE(plan.expire.empty()) << now;
-    ASSERT_EQ(plan.stamps.size(), 2u) << now;
-    EXPECT_EQ(plan.stamps[0].seenAt, 1790000000) << now;
-    EXPECT_EQ(plan.stamps[1].seenAt, 1700000000) << now;
-  }
-  // Unstamped files stay unstamped until the clock is valid.
-  const auto unstamped = ttl::ttlPlanNewsRetention(present, {}, 0, 2);
-  EXPECT_TRUE(unstamped.expire.empty());
-  EXPECT_TRUE(unstamped.stamps.empty());
-  EXPECT_FALSE(unstamped.stampsChanged);
-}
-
-TEST(TtlNewsRetention, ExpiredNamesStayOffTheDeviceOnlyWhileThePortalListsThem) {
-  const auto kept =
-      ttl::ttlKeepNewsExpiredListed({"news-a.epub", "news-b.epub", "news-a.epub"}, {"news-a.epub", "news-z.epub"});
-  ASSERT_EQ(kept.size(), 1u);
-  EXPECT_EQ(kept[0], "news-a.epub");
-  EXPECT_TRUE(ttl::ttlKeepNewsExpiredListed({"news-a.epub"}, {}).empty());
-}
-
 TEST(TtlNewsWiring, ReaderBackSweepAndButtonsFollowTheContract) {
   const std::string reader = repoFile("src/activities/reader/ReaderActivity.cpp");
   EXPECT_EQ(reader.find("goToNews"), std::string::npos);  // News articles take the list-view app path
@@ -815,7 +720,7 @@ TEST(TtlNewsWiring, ReaderBackSweepAndButtonsFollowTheContract) {
   EXPECT_NE(app.find("kLongPressMs = 500"), std::string::npos);  // same hold as the built-in list had
 
   const std::string session = repoFile("src/ttl/TtlSyncSession.cpp");
-  EXPECT_NE(session.find("ttlSweepNewsRetention(SETTINGS.ttlNewsKeepDays, true)"), std::string::npos);
+  EXPECT_EQ(session.find("ttlSweepNewsRetention"), std::string::npos);  // 0.11.0: Keep news on device removed
 
   const std::string manager = repoFile("src/activities/ActivityManager.cpp");
   EXPECT_NE(manager.find("mappedInput.setPowerNavigation(isForegroundReader()"), std::string::npos);
@@ -999,7 +904,7 @@ TEST(TtlV048Wiring, SettingsMovedAndFoldersWired) {
   EXPECT_EQ(settings.find("ttlNewsKeepDays) return SettingsSection::Network"), std::string::npos);
   const std::string sync = repoFile("src/activities/ttl/TtlSyncActivity.cpp");
   EXPECT_EQ(sync.find("\"Deliver Newspaper Now\""), std::string::npos);  // N4: Deliver Now is on Home and in News
-  EXPECT_NE(sync.find("\"Keep news on device\""), std::string::npos);
+  EXPECT_EQ(sync.find("\"Keep news on device\""), std::string::npos);
   const std::string session = repoFile("src/ttl/TtlSyncSession.cpp");
   EXPECT_NE(session.find("ttl::ttlBookDestPath(book)"), std::string::npos);
   EXPECT_NE(session.find("relocateBookWithState(placement.from, dest)"), std::string::npos);
@@ -1110,28 +1015,46 @@ TEST(TtlScript049, PicksAnInstalledTamilFamilyOnlyForTamil) {
             std::string::npos);
 }
 
-TEST(TtlHeadline049, ShortTitlesGetBiggerTiersNeverBelowBase) {
+TEST(TtlHeadline011, SplitsAroundOneShortWord) {
   EXPECT_EQ(ttl::ttlUtf8Length("abc"), 3u);
   EXPECT_EQ(ttl::ttlUtf8Length("\xE0\xAE\xA4\xE0\xAE\xAE"), 2u);
-  EXPECT_EQ(ttl::ttlHeadlineTier("Short headline"), 0);
-  EXPECT_EQ(ttl::ttlHeadlineTier(std::string(40, 'a')), 0);
-  EXPECT_EQ(ttl::ttlHeadlineTier(std::string(41, 'a')), 1);
-  EXPECT_EQ(ttl::ttlHeadlineTier(std::string(70, 'a')), 1);
-  EXPECT_EQ(ttl::ttlHeadlineTier(std::string(71, 'a')), 2);
-  EXPECT_EQ(ttl::ttlHeadlineTier(std::string(110, 'a')), 2);
-  EXPECT_EQ(ttl::ttlHeadlineTier(std::string(400, 'a')), 3);
-  // Counts code points, so a 30-letter Tamil headline (90 bytes) is still "short".
-  std::string tamil;
-  for (int i = 0; i < 30; ++i) tamil += "\xE0\xAE\xA4";
-  EXPECT_EQ(ttl::ttlHeadlineTier(tamil), 0);
+
+  auto split = ttl::ttlSplitHeadline("THREE WEEKS OF HELL");
+  EXPECT_EQ(split.before, "THREE WEEKS OF");
+  EXPECT_EQ(split.word, "HELL");
+  EXPECT_EQ(split.after, "");
+  // Same title, same pick (redraws must not jump); the pick is always a 3-4 letter word.
+  const std::string title = "Nvidia shares fall further as Huang's affair delays financial filing";
+  split = ttl::ttlSplitHeadline(title);
+  EXPECT_EQ(split.word, ttl::ttlSplitHeadline(title).word);
+  EXPECT_EQ(split.word, "fall");  // the only 3-4 letter word ("Huang's" has 6 letters)
+  EXPECT_EQ(
+      split.before + (split.before.empty() ? "" : " ") + split.word + (split.after.empty() ? "" : " ") + split.after,
+      title);
+  // Digits and punctuation are not letters: "2027" and "-" never win.
+  EXPECT_EQ(ttl::ttlSplitHeadline("2027 - Lucid Gravity").word, "Lucid");
+  // No 3-4 letter word: the shortest word.
+  EXPECT_EQ(ttl::ttlSplitHeadline("Extraordinary headlines").word, "headlines");
+  EXPECT_EQ(ttl::ttlSplitHeadline("").word, "");
+  EXPECT_EQ(ttl::ttlSplitHeadline("   ").before, "");
+
+  // Tamil counts syllables: "புலி" (pu-li) is 4 code points but 2 letters, "கேமரா" is 3 letters.
+  const std::string tamil =
+      "\xE0\xAE\xAA\xE0\xAF\x81\xE0\xAE\xB2\xE0\xAE\xBF \xE0\xAE\x95\xE0\xAF\x87\xE0\xAE\xAE\xE0\xAE\xB0\xE0\xAE\xBE";
+  split = ttl::ttlSplitHeadline(tamil);
+  EXPECT_EQ(split.word, "\xE0\xAE\x95\xE0\xAF\x87\xE0\xAE\xAE\xE0\xAE\xB0\xE0\xAE\xBE");
+  EXPECT_EQ(split.before, "\xE0\xAE\xAA\xE0\xAF\x81\xE0\xAE\xB2\xE0\xAE\xBF");
+
+  std::vector<ttl::TtlNewsIndexEntry> entries = {{"news-a.epub", "BBC", "Top", "Hello", "en"}};
+  EXPECT_FALSE(ttl::ttlNewsHasTamil(entries));
+  entries.push_back({"news-b.epub", "BBC Tamil", "Top", "x", "ta"});
+  EXPECT_TRUE(ttl::ttlNewsHasTamil(entries));
 
   const std::string news = repoFile("src/components/NewsDownloadView.cpp");
   EXPECT_NE(news.find("void drawNewsDownload("), std::string::npos);
-  EXPECT_NE(news.find("ttl::ttlHeadlineTier(status.title)"), std::string::npos);
-  // The smallest headline face is the previous loading-screen font.
-  const size_t fonts = news.find("kHeadlineFonts[] = {");
-  ASSERT_NE(fonts, std::string::npos);
-  EXPECT_NE(news.find("UI_12_FONT_ID};", fonts), std::string::npos);
+  EXPECT_NE(news.find("ttl::ttlSplitHeadline(status.title)"), std::string::npos);
+  const std::string sync = repoFile("src/activities/ttl/TtlSyncActivity.cpp");
+  EXPECT_NE(sync.find("ttl::ttlApplyNewsScriptFont(renderer)"), std::string::npos);
 }
 
 // ---- v0.4.10: news memory guard, capped auto-resume, source logos ----

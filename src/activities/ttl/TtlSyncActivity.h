@@ -29,10 +29,9 @@ class TtlSyncActivity final : public UiListActivity {
   enum class Screen { Menu, Busy, Result, Offer, Pair, PairExpired, Items };
   enum class BusyJob { Sync, Check, Install, Pair, Upload };
   enum class NetJob { Sync, News, Update, Pair, Upload };
-  enum class Row { Pair, Sync, KeepNews, Upload, Server, SignOut, Update };
-  static constexpr int kLoggedInRows = 6;
-  static constexpr int kLoggedOutRows = 5;
-  static constexpr int kMaxRows = kLoggedInRows;
+  enum class Row { Pair, Sync, Upload, Server, SignOut, Update };
+  static constexpr int kRows = 5;  // signed in: Sync, Upload, Server, Sign out, Update (Pair instead of Upload out)
+  static constexpr int kMaxRows = kRows;
 
   int listCount() const override;
   void buildScreen(UiScreen& screen) override;

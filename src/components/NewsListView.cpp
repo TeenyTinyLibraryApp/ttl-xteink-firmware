@@ -100,10 +100,8 @@ void NewsListView::release() {
 void NewsListView::applyScriptFont() const {
   // Tamil titles need a Tamil SD family registered as the UI fallback. Swap it in here, before
   // any Wi-Fi/TLS work, so the list and the download screen render Tamil instead of boxes.
-  const bool tamil = std::any_of(entries_.begin(), entries_.end(), [](const ttl::TtlNewsIndexEntry& entry) {
-    return ttl::ttlNeedsTamilFont(entry.lang, entry.title) || ttl::ttlHasTamilScript(entry.source);
-  });
-  if (!tamil) return;  // keep whatever is loaded; the reader restores the saved font for other books
+  if (!ttl::ttlNewsHasTamil(entries_))
+    return;  // keep whatever is loaded; the reader restores the saved font for other books
   ttl::ttlApplyScriptFont(renderer, "ta", "");
 }
 

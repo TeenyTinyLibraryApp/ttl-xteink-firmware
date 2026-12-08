@@ -69,8 +69,6 @@ SettingsSection sectionFor(const SettingInfo& setting) {
     return SettingsSection::Library;
   }
   if (setting.valuePtr == &CrossPointSettings::sleepTimeoutMinutes) return SettingsSection::Display;
-  // TTL news retention lives on the TTL Sync page, not in a settings section.
-  if (setting.valuePtr == &CrossPointSettings::ttlNewsKeepDays) return SettingsSection::End;
   if (setting.category == StrId::STR_CAT_DISPLAY) return SettingsSection::Display;
   if (setting.category == StrId::STR_CAT_READER) return SettingsSection::Reader;
   if (setting.category == StrId::STR_CAT_CONTROLS) return SettingsSection::Controls;
@@ -665,10 +663,6 @@ std::string SettingsActivity::settingValueText(const SettingInfo& setting) {
       snprintf(valueBuffer, sizeof(valueBuffer), tr(STR_SLEEP_TIMER_VALUE_FORMAT),
                static_cast<unsigned int>(SETTINGS.*(setting.valuePtr)));
       return valueBuffer;
-    }
-    if (setting.valuePtr == &CrossPointSettings::ttlNewsKeepDays) {
-      const unsigned days = SETTINGS.ttlNewsKeepDays;
-      return std::to_string(days) + (days == 1 ? " day" : " days");
     }
     return std::to_string(SETTINGS.*(setting.valuePtr));
   }

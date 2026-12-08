@@ -34,15 +34,6 @@ bool ttlLoadNewsRead(std::vector<std::string>& filenames);
 bool ttlLoadNewsReadFile(const char* path, std::vector<std::string>& filenames);
 bool ttlSaveNewsRead(const std::vector<std::string>& filenames);
 void ttlPruneStoredNewsRead(const std::vector<TtlNewsIndexEntry>& entries);
-// Articles the retention sweep deleted that the portal may still list (news-expired.txt).
-bool ttlLoadNewsExpired(std::vector<std::string>& filenames);
-bool ttlSaveNewsExpired(const std::vector<std::string>& filenames);
-
-// Deletes articles older than keepDays (stamped by first arrival, news-seen.tsv)
-// and rewrites the index. Does nothing without a trustworthy wall clock;
-// allowNetworkTime lets it try one SNTP sync first (Wi-Fi must be up). Returns
-// the number of articles removed.
-int ttlSweepNewsRetention(int keepDays, bool allowNetworkTime);
 
 // Streams /TTL/System/In/news-index.tsv line by line (bounded buffers, no whole-file string).
 // Returns false and leaves `entries` empty when the file cannot be read or heap runs low;

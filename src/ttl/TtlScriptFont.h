@@ -17,4 +17,11 @@ namespace ttl {
 // Returns true when the Tamil family is active for this session (or is the saved family).
 bool ttlApplyScriptFont(GfxRenderer& renderer, const std::string& lang, const std::string& sample);
 
+// Deliver Now: when the News index has Tamil articles, swaps the Tamil family in before Wi-Fi/TLS
+// (same swap as the News list, no second font in RAM) so the download screen draws Tamil titles.
+// Caller holds RenderLock.
+void ttlApplyNewsScriptFont(GfxRenderer& renderer);
+// The loaded reader font id when it is a Tamil family (for large Tamil text), else 0.
+int ttlTamilReaderFontId();
+
 }  // namespace ttl

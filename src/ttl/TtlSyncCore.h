@@ -16,8 +16,8 @@
 
 namespace ttl {
 
-inline constexpr const char kVersionNumber[] = "0.10.0";
-inline constexpr const char kVersionLabel[] = "TTL 0.10.0";
+inline constexpr const char kVersionNumber[] = "0.11.0";
+inline constexpr const char kVersionLabel[] = "TTL 0.11.0";
 inline constexpr const char kDefaultServerUrl[] = "https://teenytinylibrary.app";
 inline constexpr const char kDeviceModel[] = "xteink-x4";
 inline constexpr const char kBookDirectory[] = "/TTL";
@@ -50,8 +50,9 @@ inline constexpr const char kLegacyNewsReadPath[] = "/TTL/System/In/news-read.tx
 inline constexpr const char kLegacyNewsCursorPath[] = "/TTL/System/In/news-cursor.txt";
 inline constexpr const char kNewsMigratedPath[] = "/TTL/System/In/news-n4.done";
 inline constexpr const char kNewsRetryPath[] = "/TTL/System/In/news-retry.txt";
-inline constexpr const char kNewsSeenPath[] = "/TTL/System/In/news-seen.tsv";
-inline constexpr const char kNewsExpiredPath[] = "/TTL/System/In/news-expired.txt";
+// "Keep news on device" files before 0.11.0, removed once at boot.
+inline constexpr const char kLegacyNewsSeenPath[] = "/TTL/System/In/news-seen.tsv";
+inline constexpr const char kLegacyNewsExpiredPath[] = "/TTL/System/In/news-expired.txt";
 inline constexpr const char kNewsAllSection[] = "All";
 inline constexpr size_t kMaxNewsArticles = 60;
 // Portal OTA is offered from the TTL Sync screen. The GitHub updater stays
@@ -203,9 +204,18 @@ std::string ttlPickScriptFontFamily(const std::vector<std::string>& families, co
                                     const std::string& sample);
 // Code points in a UTF-8 string.
 size_t ttlUtf8Length(const std::string& text);
-// Headline size tier for the news download screen: 0 = largest (short title) .. 3 = base UI size
-// (long title). Never below the base size.
-int ttlHeadlineTier(const std::string& title);
+// Newspaper headline for the news download screen: the title around one 3-4 letter word drawn big
+// ("THREE WEEKS OF" / "HELL"). Letters are code points minus Tamil vowel signs and virama, so a Tamil
+// syllable counts once; words with digits are skipped. With no 3-4 letter word the shortest word wins.
+// The pick hashes the title, so every redraw of one article shows the same word.
+struct TtlHeadlineSplit {
+  std::string before;
+  std::string word;
+  std::string after;
+};
+TtlHeadlineSplit ttlSplitHeadline(const std::string& title);
+// True when any article (title, language or source) needs the Tamil font.
+bool ttlNewsHasTamil(const std::vector<TtlNewsIndexEntry>& entries);
 
 // ---- v0.4.10: news memory guard, capped auto-resume, source logos ----
 // News downloads need less free heap than the shared TLS floor (40000): the X4 log showed runs
@@ -282,43 +292,6 @@ int ttlNextNewsArticleIndex(const std::vector<TtlNewsIndexEntry>& articles, int 
 TtlNewsResume ttlNewsResumeAfterArticle(const std::vector<TtlNewsIndexEntry>& entries,
                                         const std::vector<std::string>& read, const std::string& filename,
                                         const TtlNewsResume& saved);
-
-// ---- News retention (how long articles stay on the device) ----
-inline constexpr int kNewsKeepDaysMin = 1;
-inline constexpr int kNewsKeepDaysMax = 7;
-inline constexpr int kNewsKeepDaysDefault = 2;
-// 2025-01-01 UTC. A wall clock below this is an unset RTC (1970) or a cold boot.
-inline constexpr int64_t kNewsMinValidEpoch = 1735689600;
-
-int ttlClampNewsKeepDays(int days);
-
-// news-seen.tsv: `filename\tepoch` per line, the wall-clock time the article
-// first reached this device. Blank, # and malformed lines are ignored.
-struct TtlNewsStamp {
-  std::string filename;
-  int64_t seenAt = 0;
-};
-bool ttlParseNewsStamps(const std::string& text, std::vector<TtlNewsStamp>& stamps);
-std::string ttlFormatNewsStamps(const std::vector<TtlNewsStamp>& stamps);
-
-struct TtlNewsRetentionPlan {
-  bool clockValid = false;
-  std::vector<std::string> expire;   // present files to delete
-  std::vector<TtlNewsStamp> stamps;  // stamps to persist (present files only)
-  bool stampsChanged = false;        // stamps differ from the input
-};
-
-// Decides which of the `present` article files have outlived keepDays. An
-// unset or implausible clock (now < kNewsMinValidEpoch) never expires or
-// stamps anything. Files without a stamp are stamped `now` (so articles that
-// predate this feature get a full keepDays from the first valid-clock run).
-// A stamp from the future or before kNewsMinValidEpoch is replaced by `now`.
-TtlNewsRetentionPlan ttlPlanNewsRetention(const std::vector<std::string>& present,
-                                          const std::vector<TtlNewsStamp>& stamps, int64_t now, int keepDays);
-
-// Expired names the server still lists (stay off the device) vs. ones it has dropped.
-std::vector<std::string> ttlKeepNewsExpiredListed(const std::vector<std::string>& expired,
-                                                  const std::vector<std::string>& manifestFilenames);
 
 std::string ttlFormatNewsResume(const TtlNewsResume& resume);
 bool ttlParseNewsResume(const std::string& text, TtlNewsResume& resume);

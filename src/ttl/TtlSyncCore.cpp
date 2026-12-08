@@ -11,6 +11,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <new>
+#include <numeric>
 
 namespace ttl {
 namespace {
@@ -901,12 +902,81 @@ size_t ttlUtf8Length(const std::string& text) {
       text.begin(), text.end(), [](const char c) { return (static_cast<unsigned char>(c) & 0xC0) != 0x80; }));
 }
 
-int ttlHeadlineTier(const std::string& title) {
-  const size_t n = ttlUtf8Length(title);
-  if (n <= 40) return 0;
-  if (n <= 70) return 1;
-  if (n <= 110) return 2;
-  return 3;
+namespace {
+
+// Letters in one space-free word, or -1 when it has a digit. Quotes and ASCII punctuation are not letters;
+// Tamil signs that join the letter before them (U+0B82, U+0BBE..U+0BCD, U+0BD7) are not counted.
+int headlineLetters(const std::string& word) {
+  int letters = 0;
+  for (size_t i = 0; i < word.size();) {
+    const auto b0 = static_cast<unsigned char>(word[i]);
+    if (b0 < 0x80) {
+      if (b0 >= '0' && b0 <= '9') return -1;
+      if (std::isalpha(b0)) ++letters;
+      ++i;
+      continue;
+    }
+    const size_t len = b0 >= 0xF0 ? 4 : b0 >= 0xE0 ? 3 : 2;
+    uint32_t cp = 0;
+    if (len == 3 && i + 2 < word.size()) {
+      cp = ((b0 & 0x0Fu) << 12) | ((static_cast<unsigned char>(word[i + 1]) & 0x3Fu) << 6) |
+           (static_cast<unsigned char>(word[i + 2]) & 0x3Fu);
+    }
+    const bool joins = cp == 0x0B82 || (cp >= 0x0BBE && cp <= 0x0BCD) || cp == 0x0BD7;
+    const bool quote = cp >= 0x2010 && cp <= 0x206F;  // dashes, curly quotes, ellipsis
+    if (!joins && !quote) ++letters;
+    i += len;
+  }
+  return letters;
+}
+
+std::string trimSpaces(const std::string& text) {
+  const size_t first = text.find_first_not_of(' ');
+  if (first == std::string::npos) return "";
+  return text.substr(first, text.find_last_not_of(' ') - first + 1);
+}
+
+}  // namespace
+
+TtlHeadlineSplit ttlSplitHeadline(const std::string& title) {
+  struct Word {
+    size_t start;
+    size_t size;
+    int letters;
+  };
+  std::vector<Word> words;
+  for (size_t start = 0; start < title.size();) {
+    const size_t end = std::min(title.find(' ', start), title.size());
+    if (end > start) {
+      const int letters = headlineLetters(title.substr(start, end - start));
+      if (letters > 0) words.push_back(Word{start, end - start, letters});
+    }
+    start = end + 1;
+  }
+  if (words.empty()) return TtlHeadlineSplit{trimSpaces(title), "", ""};
+
+  std::vector<const Word*> picks;
+  for (const auto& word : words) {
+    if (word.letters >= 3 && word.letters <= 4) picks.push_back(&word);
+  }
+  const Word* chosen = nullptr;
+  if (picks.empty()) {
+    chosen = &*std::min_element(words.begin(), words.end(),
+                                [](const Word& a, const Word& b) { return a.letters < b.letters; });
+  } else {
+    const uint32_t hash = std::accumulate(title.begin(), title.end(), 2166136261u, [](const uint32_t h, const char c) {
+      return (h ^ static_cast<unsigned char>(c)) * 16777619u;
+    });
+    chosen = picks[hash % picks.size()];
+  }
+  return TtlHeadlineSplit{trimSpaces(title.substr(0, chosen->start)), title.substr(chosen->start, chosen->size),
+                          trimSpaces(title.substr(chosen->start + chosen->size))};
+}
+
+bool ttlNewsHasTamil(const std::vector<TtlNewsIndexEntry>& entries) {
+  return std::any_of(entries.begin(), entries.end(), [](const TtlNewsIndexEntry& entry) {
+    return ttlNeedsTamilFont(entry.lang, entry.title) || ttlHasTamilScript(entry.source);
+  });
 }
 
 std::vector<std::string> ttlNewsSources(const std::vector<TtlNewsIndexEntry>& entries) {
@@ -1261,105 +1331,6 @@ TtlNewsPos ttlNewsNextUnread(const std::vector<TtlNewsIndexEntry>& entries, cons
     }
   }
   return {};
-}
-
-int ttlClampNewsKeepDays(const int days) {
-  if (days < kNewsKeepDaysMin) return kNewsKeepDaysMin;
-  if (days > kNewsKeepDaysMax) return kNewsKeepDaysMax;
-  return days;
-}
-
-bool ttlParseNewsStamps(const std::string& text, std::vector<TtlNewsStamp>& stamps) {
-  stamps.clear();
-  size_t start = 0;
-  while (start <= text.size()) {
-    const size_t end = text.find('\n', start);
-    const size_t stop = end == std::string::npos ? text.size() : end;
-    std::string line = text.substr(start, stop - start);
-    if (!line.empty() && line.back() == '\r') line.pop_back();
-    const size_t tab = line.find('\t');
-    if (!line.empty() && line[0] != '#' && tab != std::string::npos && tab > 0) {
-      const std::string name = line.substr(0, tab);
-      const std::string number = line.substr(tab + 1);
-      bool digits = !number.empty() && number.size() <= 18;
-      for (const char c : number) {
-        if (c < '0' || c > '9') digits = false;
-      }
-      const bool duplicate = std::any_of(stamps.begin(), stamps.end(),
-                                         [&name](const TtlNewsStamp& stamp) { return stamp.filename == name; });
-      if (digits && !duplicate) stamps.push_back(TtlNewsStamp{name, std::strtoll(number.c_str(), nullptr, 10)});
-    }
-    if (end == std::string::npos) break;
-    start = end + 1;
-  }
-  return true;
-}
-
-std::string ttlFormatNewsStamps(const std::vector<TtlNewsStamp>& stamps) {
-  std::string out;
-  for (const auto& stamp : stamps) {
-    if (stamp.filename.empty() || stamp.seenAt <= 0) continue;
-    out += ttlSanitizeTsvField(stamp.filename);
-    out += '\t';
-    out += std::to_string(static_cast<long long>(stamp.seenAt));
-    out += '\n';
-  }
-  return out;
-}
-
-TtlNewsRetentionPlan ttlPlanNewsRetention(const std::vector<std::string>& present,
-                                          const std::vector<TtlNewsStamp>& stamps, const int64_t now,
-                                          const int keepDays) {
-  TtlNewsRetentionPlan plan;
-  plan.clockValid = now >= kNewsMinValidEpoch;
-  const int64_t window = static_cast<int64_t>(ttlClampNewsKeepDays(keepDays)) * 86400;
-  const auto isPresent = [&present](const std::string& name) {
-    return std::find(present.begin(), present.end(), name) != present.end();
-  };
-
-  for (const auto& stamp : stamps) {
-    if (!isPresent(stamp.filename)) continue;
-    const bool seen = std::any_of(plan.stamps.begin(), plan.stamps.end(),
-                                  [&stamp](const TtlNewsStamp& kept) { return kept.filename == stamp.filename; });
-    if (seen) continue;
-    TtlNewsStamp kept = stamp;
-    if (plan.clockValid) {
-      if (kept.seenAt < kNewsMinValidEpoch || kept.seenAt > now + 86400) {
-        kept.seenAt = now;  // corrupt or from a wrong clock: the article gets a fresh window
-      } else if (now - kept.seenAt >= window) {
-        plan.expire.push_back(kept.filename);
-      }
-    }
-    plan.stamps.push_back(std::move(kept));
-  }
-  if (plan.clockValid) {
-    for (const auto& name : present) {
-      const bool stamped = std::any_of(plan.stamps.begin(), plan.stamps.end(),
-                                       [&name](const TtlNewsStamp& kept) { return kept.filename == name; });
-      if (!stamped) plan.stamps.push_back(TtlNewsStamp{name, now});
-    }
-  }
-  if (plan.stamps.size() != stamps.size()) {
-    plan.stampsChanged = true;
-  } else {
-    for (size_t i = 0; i < stamps.size(); ++i) {
-      if (stamps[i].filename != plan.stamps[i].filename || stamps[i].seenAt != plan.stamps[i].seenAt) {
-        plan.stampsChanged = true;
-        break;
-      }
-    }
-  }
-  return plan;
-}
-
-std::vector<std::string> ttlKeepNewsExpiredListed(const std::vector<std::string>& expired,
-                                                  const std::vector<std::string>& manifestFilenames) {
-  std::vector<std::string> kept;
-  for (const auto& name : expired) {
-    if (std::find(manifestFilenames.begin(), manifestFilenames.end(), name) == manifestFilenames.end()) continue;
-    if (std::find(kept.begin(), kept.end(), name) == kept.end()) kept.push_back(name);
-  }
-  return kept;
 }
 
 std::string ttlFormatNewsResume(const TtlNewsResume& resume) {

@@ -299,28 +299,6 @@ bool manifestListsFilename(const char* filename) {
   return found;
 }
 
-// Filenames the news manifest lists, for dropping retention tombstones the portal no longer serves.
-void pruneNewsExpiredAgainstManifest() {
-  std::vector<std::string> expired;
-  if (!ttl::ttlLoadNewsExpired(expired) || expired.empty()) return;
-  std::vector<std::string> listed;
-  HalFile manifest;
-  if (!Storage.openFileForRead("TTL", ttl::kNewsManifestPath, manifest)) return;
-  char line[kNewsLineCap];
-  char id[40], source[8], section[8], title[8];
-  uint64_t fileSize = 0;
-  bool hasFileSize = false;
-  while (readLine(manifest, line, sizeof(line))) {
-    if (parseNewsTsvLine(line, id, sizeof(id), source, sizeof(source), section, sizeof(section), fileSize, hasFileSize,
-                         title, sizeof(title))) {
-      listed.push_back(std::string("news-") + id + ".epub");
-    }
-  }
-  manifest.close();
-  const auto kept = ttl::ttlKeepNewsExpiredListed(expired, listed);
-  if (kept.size() != expired.size()) ttl::ttlSaveNewsExpired(kept);
-}
-
 int pruneNewsFromManifest() {
   auto dir = Storage.open(ttl::kNewsDirectory);
   if (!dir || !dir.isDirectory()) return 0;
@@ -443,7 +421,12 @@ int downloadNewsLogos(const TtlSyncCallbacks& callbacks, const std::string& toke
     if (!known) wanted.push_back(ttl::TtlNewsLogoCode{logoId, code});
   }
   manifest.close();
-  if (wanted.empty() || !ttl::ttlEnsureNewsLogoFolder()) return 0;
+  // One line per complete run, so a missing logo on the download screen can be traced from the sync log.
+  const std::string want = "logos want=" + std::to_string(wanted.size());
+  if (wanted.empty() || !ttl::ttlEnsureNewsLogoFolder()) {
+    logLine(wanted.empty() ? want : want + " no folder");
+    return 0;
+  }
 
   std::vector<ttl::TtlNewsLogoCode> saved = ttl::ttlLoadNewsLogoCodes();
   int fetched = 0;
@@ -480,10 +463,8 @@ int downloadNewsLogos(const TtlSyncCallbacks& callbacks, const std::string& toke
     ttl::ttlSetNewsLogoCode(saved, item.sourceId, item.code);
     ++fetched;
   }
-  if (fetched > 0) {
-    ttl::ttlSaveNewsLogoCodes(saved);
-    logLine("logos " + std::to_string(fetched));
-  }
+  if (fetched > 0) ttl::ttlSaveNewsLogoCodes(saved);
+  logLine(want + " got=" + std::to_string(fetched));
   return fetched;
 }
 
@@ -527,7 +508,6 @@ TtlSyncRunResult runNewsSync(const TtlSyncCallbacks& callbacks) {
     writeNewsIndexFromManifest();
     TtlSyncRunResult empty = finish(true, false, 0, 0, 0, "No articles yet");
     empty.removed = pruneNewsFromManifest();
-    pruneNewsExpiredAgainstManifest();
     return empty;
   }
 
@@ -540,10 +520,6 @@ TtlSyncRunResult runNewsSync(const TtlSyncCallbacks& callbacks) {
   bool cancelled = false;
   bool unpaired = false;
   int index = 0;
-
-  // Articles the retention sweep deleted: while the portal still lists them they stay off the device.
-  std::vector<std::string> expiredNews;
-  ttl::ttlLoadNewsExpired(expiredNews);
 
   HalFile manifest;
   if (!Storage.openFileForRead("TTL", ttl::kNewsManifestPath, manifest))
@@ -572,11 +548,6 @@ TtlSyncRunResult runNewsSync(const TtlSyncCallbacks& callbacks) {
     if (!existingSize(dest, exists, size)) {
       ++failed;
       logLine("error " + label);
-      continue;
-    }
-    if (!exists && ttl::ttlNewsIsRead(expiredNews, fileName)) {
-      ++skipped;
-      logLine("expired " + label);
       continue;
     }
     if (ttl::ttlPlanDownload(exists, size, hasFileSize, fileSize) == ttl::TtlBookAction::Skip) {
@@ -644,10 +615,7 @@ TtlSyncRunResult runNewsSync(const TtlSyncCallbacks& callbacks) {
 
   writeNewsIndexFromManifest();
   const bool completeRun = !lowMemory && !cancelled && !unpaired;
-  int removed = completeRun ? pruneNewsFromManifest() : 0;
-  if (completeRun) pruneNewsExpiredAgainstManifest();
-  // Stamp what just arrived and drop what has outlived "Keep news on device".
-  removed += ttl::ttlSweepNewsRetention(SETTINGS.ttlNewsKeepDays, true);
+  const int removed = completeRun ? pruneNewsFromManifest() : 0;
   if (completeRun) downloadNewsLogos(callbacks, token);
   if (lowMemory) {
     ttl::ttlRequestNewsRetry();
