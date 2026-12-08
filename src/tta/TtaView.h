@@ -13,7 +13,7 @@
 // the app's call budget (open/doc requests are served after the wasm export returns).
 namespace tta {
 
-enum ViewNav : int32_t { kViewStep = 0, kViewLongStep = 1, kViewSectionHop = 2, kViewNavCount };
+enum ViewNav : int32_t { kViewStep = 0, kViewLongStep = 1, kViewSectionHop = 2, kViewNextUnread = 3, kViewNavCount };
 enum ViewQuery : int32_t { kViewArticles = 0, kViewSource = 1, kViewSources = 2, kViewRow = 3, kViewQueryCount };
 
 class ListView {

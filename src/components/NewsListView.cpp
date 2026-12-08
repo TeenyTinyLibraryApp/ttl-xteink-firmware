@@ -169,6 +169,11 @@ void NewsListView::step(const int direction) {
   focusRow_ = ttl::ttlNewsStepArticleInPage(toc_, currentPages(), focusRow_, direction);
 }
 
+void NewsListView::nextUnread() {
+  const auto next = ttl::ttlNewsNextUnread(entries_, sources_, read_, sourceIndex_, focusRow_);
+  if (next.found) setCursor(next.source, next.row);
+}
+
 void NewsListView::longStep(const int direction) {
   if (sources_.empty()) return;
   const auto pages = currentPages();

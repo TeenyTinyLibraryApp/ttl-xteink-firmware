@@ -184,7 +184,7 @@ TEST(TtaView, NewsMovesOnOnlyAfterAnArticleWasFinished) {
   ASSERT_TRUE(again.call(tta::Export::Draw));
   ASSERT_TRUE(again.call(tta::Export::Draw));  // later frames do not move again
   ASSERT_EQ(view.navs.size(), 1u);
-  EXPECT_EQ(view.navs[0], std::make_pair(static_cast<int>(tta::kViewStep), 1));
+  EXPECT_EQ(view.navs[0], std::make_pair(static_cast<int>(tta::kViewNextUnread), 1));  // core 4
   EXPECT_EQ(gStore["row"], view.row);
   EXPECT_EQ(gStore["rs"], 12);
 
@@ -258,6 +258,9 @@ TEST(TtaView, BadArgumentsAreRejected) {
   EXPECT_EQ(tta::viewOpen(call, outside), -1);  // out of app memory
   EXPECT_TRUE(call.trap);
 
+  const int32_t nextUnread[] = {tta::kViewNextUnread, 1};
+  EXPECT_EQ(tta::viewNav(call, nextUnread), 0);
+  EXPECT_EQ(view.navs.back().first, tta::kViewNextUnread);
   const int32_t badKind[] = {tta::kViewNavCount, 1};
   EXPECT_EQ(tta::viewNav(call, badKind), -1);
   const int32_t noDirection[] = {tta::kViewStep, 0};

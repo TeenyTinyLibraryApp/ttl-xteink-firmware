@@ -21,7 +21,7 @@ std::string repoFile(const std::string& relative) { return readFile(std::string(
 }  // namespace
 
 TEST(TtlVersion, LabelIsTheRelease) {
-  EXPECT_STREQ(ttl::kVersionNumber, "0.9.0");
+  EXPECT_STREQ(ttl::kVersionNumber, "0.9.1");
   EXPECT_EQ(std::string(ttl::kVersionLabel), std::string("TTL ") + ttl::kVersionNumber);
   EXPECT_TRUE(ttl::kFirmwareOtaEnabled);
   EXPECT_STREQ(ttl::kDefaultServerUrl, "https://teenytinylibrary.app");
@@ -40,8 +40,8 @@ TEST(TtlVersion, LabelIsTheRelease) {
 
 TEST(TtlVersion, ReleaseSourcesKeepTheVersion) {
   const std::string ini = repoFile("platformio.ini");
-  EXPECT_NE(ini.find("version = 0.9.0"), std::string::npos);
-  EXPECT_NE(ini.find("-DTTL_VERSION_NUMBER=\\\"0.9.0\\\""), std::string::npos);
+  EXPECT_NE(ini.find("version = 0.9.1"), std::string::npos);
+  EXPECT_NE(ini.find("-DTTL_VERSION_NUMBER=\\\"0.9.1\\\""), std::string::npos);
   EXPECT_NE(ini.find("-DTTL_DISABLE_FIRMWARE_OTA=1"), std::string::npos);
   EXPECT_EQ(ini.find("-DCROSSPOINT_VERSION=\\\"${crosspoint.version}\\\""), std::string::npos);
   EXPECT_NE(ini.find("-DCROSSPOINT_VERSION=\\\"TTL ${crosspoint.version}\\\""), std::string::npos);
@@ -1234,4 +1234,71 @@ TEST(TtlNewsN4, OneStoreAndAOneTimeGuardedMove) {
   EXPECT_EQ(installer.find("kInstallHeapBytes"), std::string::npos);
   EXPECT_NE(installer.find("ttlHeapHasRoom(size + kInflateStateBytes)"), std::string::npos);
   EXPECT_NE(repoFile("src/ttl/TtlAppSync.cpp").find("text += \" \" + heapHint()"), std::string::npos);
+}
+
+// ---- 0.9.1: next unread article, OTA diagnostics, migration log line -------------
+
+namespace {
+std::vector<ttl::TtlNewsIndexEntry> twoSourceEntries() {
+  std::vector<ttl::TtlNewsIndexEntry> entries;
+  for (const char* name : {"a1", "a2", "a3"}) entries.push_back({name, "Alpha", "World", name});
+  for (const char* name : {"b1", "b2"}) entries.push_back({name, "Beta", "World", name});
+  return entries;
+}
+}  // namespace
+
+TEST(TtlNewsNextUnread, WalksTheListInOrderAcrossSourcesAndWrapsOnce) {
+  const auto entries = twoSourceEntries();
+  const std::vector<std::string> sources = {"Alpha", "Beta"};
+  auto next = ttl::ttlNewsNextUnread(entries, sources, {}, 0, 0);  // one section: rows are the articles
+  EXPECT_TRUE(next.found);
+  EXPECT_EQ(next.source, 0);
+  EXPECT_EQ(next.row, 1);
+  next = ttl::ttlNewsNextUnread(entries, sources, {"a2"}, 0, 0);  // read articles are skipped
+  EXPECT_EQ(next.row, 2);
+  next = ttl::ttlNewsNextUnread(entries, sources, {"a2", "a3"}, 0, 0);  // rest of Alpha is read: Beta's first
+  EXPECT_EQ(next.source, 1);
+  EXPECT_EQ(next.row, 0);
+  next = ttl::ttlNewsNextUnread(entries, sources, {"b1", "b2"}, 1, 0);  // end: wraps to the start of Alpha
+  EXPECT_EQ(next.source, 0);
+  EXPECT_EQ(next.row, 0);
+  next = ttl::ttlNewsNextUnread(entries, sources, {"a1", "a2", "a3", "b2"}, 1, 1);  // wraps to the one left
+  EXPECT_EQ(next.source, 1);
+  EXPECT_EQ(next.row, 0);
+}
+
+TEST(TtlNewsNextUnread, StaysPutWhenEverythingIsReadOrTheListIsEmpty) {
+  const auto entries = twoSourceEntries();
+  const std::vector<std::string> sources = {"Alpha", "Beta"};
+  EXPECT_FALSE(ttl::ttlNewsNextUnread(entries, sources, {"a1", "a2", "a3", "b1", "b2"}, 0, 1).found);
+  EXPECT_FALSE(ttl::ttlNewsNextUnread({}, {}, {}, 0, 0).found);
+  // Past the end of a source: wraps to the start of the list.
+  const auto past = ttl::ttlNewsNextUnread(entries, sources, {}, 1, 99);
+  EXPECT_TRUE(past.found);
+  EXPECT_EQ(past.source, 0);
+  EXPECT_EQ(past.row, 0);
+  const auto single = ttl::ttlNewsNextUnread(entries, {}, {"a1"}, 0, 0);  // no source tabs: one list of everything
+  EXPECT_TRUE(single.found);
+  EXPECT_EQ(single.row, 1);
+}
+
+TEST(TtlNewsNextUnread, TheAppAsksForItAfterAFinishedArticle) {
+  const std::string view = repoFile("src/components/NewsListView.cpp");
+  EXPECT_NE(view.find("ttl::ttlNewsNextUnread(entries_, sources_, read_, sourceIndex_, focusRow_)"), std::string::npos);
+  EXPECT_NE(repoFile("src/tta/TtaAppActivity.cpp").find("case tta::kViewNextUnread:"), std::string::npos);
+  EXPECT_NE(repoFile("tta-apps/news/news.c").find("ttl_view_nav(TTL_VIEW_NEXT_UNREAD, 1)"), std::string::npos);
+  EXPECT_NE(repoFile("tta-apps/news/app.json").find("\"minCore\": 4"), std::string::npos);  // needs core 4
+}
+
+TEST(TtlOtaDiag091, FailedStepsLeaveOneSyncLogLine) {
+  const std::string ota = repoFile("src/ttl/TtlOtaSession.cpp");
+  EXPECT_NE(ota.find("\"ota diag stage=%s try=%d http=%d got=%u/%u heap=%u/%u\""), std::string::npos);
+  EXPECT_NE(ota.find("logDiag(\"dl\", attempt, status, writer.written(), expected)"), std::string::npos);
+  EXPECT_NE(ota.find("logDiag(\"write\", attempt,"), std::string::npos);
+  EXPECT_NE(ota.find("logDiag(\"check\", 1, status, body.size(), 0)"), std::string::npos);
+  EXPECT_NE(ota.find("callbacks, 2);"), std::string::npos);  // the retry carries its own try number
+  const std::string files = repoFile("src/ttl/TtlSystemFiles.cpp");
+  const size_t marker = files.find("writeSmallText(kNewsMigratedPath");
+  ASSERT_NE(marker, std::string::npos);
+  EXPECT_NE(files.find("ttlAppendSyncLog(\"news moved to the News app: \"", marker), std::string::npos);
 }

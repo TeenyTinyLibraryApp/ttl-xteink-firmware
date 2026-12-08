@@ -16,8 +16,8 @@
 
 namespace ttl {
 
-inline constexpr const char kVersionNumber[] = "0.9.0";
-inline constexpr const char kVersionLabel[] = "TTL 0.9.0";
+inline constexpr const char kVersionNumber[] = "0.9.1";
+inline constexpr const char kVersionLabel[] = "TTL 0.9.1";
 inline constexpr const char kDefaultServerUrl[] = "https://teenytinylibrary.app";
 inline constexpr const char kDeviceModel[] = "xteink-x4";
 inline constexpr const char kBookDirectory[] = "/TTL";
@@ -90,6 +90,13 @@ struct TtlNewsIndexEntry {
 };
 
 // Source, section, and article to restore when returning to the News page.
+// A position in the News list: source tab number and TOC row.
+struct TtlNewsPos {
+  int source = 0;
+  int row = 0;
+  bool found = false;
+};
+
 struct TtlNewsResume {
   std::string source;
   std::string section;
@@ -256,6 +263,10 @@ std::string ttlNewsFilenameFromPath(const std::string& path);
 bool ttlParseNewsRead(const std::string& text, std::vector<std::string>& filenames);
 std::string ttlFormatNewsRead(const std::vector<std::string>& filenames);
 bool ttlNewsIsRead(const std::vector<std::string>& filenames, const std::string& filename);
+// The next unread article after (source, row) in list order: the rest of that source's TOC, then the
+// following sources, then the start of that source again (wraps once). found = false when all are read.
+TtlNewsPos ttlNewsNextUnread(const std::vector<TtlNewsIndexEntry>& entries, const std::vector<std::string>& sources,
+                             const std::vector<std::string>& read, int source, int row);
 std::vector<std::string> ttlMarkNewsRead(std::vector<std::string> filenames, const std::string& filename);
 std::vector<std::string> ttlPruneNewsRead(const std::vector<std::string>& filenames,
                                           const std::vector<TtlNewsIndexEntry>& entries);

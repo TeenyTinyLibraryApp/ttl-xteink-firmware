@@ -135,7 +135,7 @@ TEST(TtaSyncPlan, ReportIsBoundedAndErrorsAreCut) {
 
 TEST(TtaSyncPlan, BuildsPortalUrlsFromTheConfiguredServerOnly) {
   const std::string server = "https://teenytinylibrary.app";
-  EXPECT_EQ(tta::appListUrl(server), server + "/api/device/apps?core=3&abi=2");
+  EXPECT_EQ(tta::appListUrl(server), server + "/api/device/apps?core=4&abi=2");
   EXPECT_EQ(tta::appDownloadUrl(server, "click", 7), server + "/api/device/apps/click/7/download");
   EXPECT_EQ(tta::appOutUrl(server, "click", "score.json"), server + "/api/device/apps/click/out?name=score.json");
   EXPECT_EQ(tta::appReportUrl(server), server + "/api/device/apps/report");

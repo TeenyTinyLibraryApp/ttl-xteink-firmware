@@ -158,6 +158,9 @@ void TtaAppActivity::navigate(const tta::ViewNav kind, const int32_t direction) 
     case tta::kViewSectionHop:
       list_->hopSection(direction);
       break;
+    case tta::kViewNextUnread:
+      list_->nextUnread();
+      break;
     default:
       break;
   }
