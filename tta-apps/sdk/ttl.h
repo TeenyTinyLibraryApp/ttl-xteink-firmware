@@ -36,12 +36,13 @@ TTL_IMPORT(out_remove) int32_t ttl_out_remove(const char* name, int32_t len);
 // The firmware owns the list and draws it; the app holds only cursor integers (kept with store_*).
 // view_open and view_doc are served right after the app's call returns (SD work never counts
 // against the call budget); view_show records where the list goes between header and hints.
-enum { TTL_VIEW_STEP = 0, TTL_VIEW_LONG_STEP = 1, TTL_VIEW_SECTION_HOP = 2 };
+enum { TTL_VIEW_STEP = 0, TTL_VIEW_LONG_STEP = 1, TTL_VIEW_SECTION_HOP = 2, TTL_VIEW_NEXT_UNREAD = 3 };
 enum { TTL_VIEW_ARTICLES = 0, TTL_VIEW_SOURCE = 1, TTL_VIEW_SOURCES = 2, TTL_VIEW_ROW = 3 };
 // Loads In/<index> (TSV: filename, source, section, title[, lang]) and restores the cursor
 // (source number, row number; out of range = first article).
 TTL_IMPORT(view_open) int32_t ttl_view_open(const char* index, int32_t len, int32_t source, int32_t row);
-// direction: -1 or +1. STEP = next/previous article in the page, LONG_STEP = page then source.
+// direction: -1 or +1. STEP = next/previous article in the page, LONG_STEP = page then source,
+// NEXT_UNREAD (core 4) = the next unread article in list order, any source (direction ignored).
 TTL_IMPORT(view_nav) int32_t ttl_view_nav(int32_t kind, int32_t direction);
 TTL_IMPORT(view_get) int32_t ttl_view_get(int32_t which);
 // Opens the focused article's In/ file in the normal reader; Back returns to the app. Reaching

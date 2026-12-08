@@ -10,6 +10,7 @@
 #include <mbedtls/sha256.h>
 
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
 
 #include "network/FirmwareBoardTag.h"
@@ -26,6 +27,18 @@ constexpr size_t kErase = 64 * 1024;
 constexpr uint32_t kManifestSlack = 4096;
 
 void logLine(const std::string& message) { ttlAppendSyncLog(message); }
+
+// One sync-log line where an OTA step stopped. The error text alone cannot tell a dead Wi-Fi link from a
+// cut-off download or a full heap: "ota diag stage=dl try=2 http=200 got=1234/5675104 heap=60000/45000"
+// (stage check|dl|write, HTTP status, bytes received/expected, free heap/largest block after the fetch).
+void logDiag(const char* stage, const int attempt, const int http, const size_t got, const size_t expected) {
+  char line[112];
+  snprintf(line, sizeof(line), "ota diag stage=%s try=%d http=%d got=%u/%u heap=%u/%u", stage, attempt, http,
+           static_cast<unsigned>(got), static_cast<unsigned>(expected), static_cast<unsigned>(ESP.getFreeHeap()),
+           static_cast<unsigned>(ESP.getMaxAllocHeap()));
+  LOG_ERR("TTL", "%s", line);
+  logLine(line);
+}
 
 bool heapForTls(uint32_t extra) {
   return ESP.getFreeHeap() >= HttpDownloader::MIN_TLS_FREE_HEAP + extra &&
@@ -215,7 +228,7 @@ struct PassResult {
 };
 
 PassResult downloadPass(const ttl::TtlFirmwareManifest& manifest, const esp_partition_t* dest, uint8_t* buffer,
-                        const TtlOtaCallbacks& callbacks) {
+                        const TtlOtaCallbacks& callbacks, const int attempt) {
   const size_t expected = static_cast<size_t>(manifest.size);
   SlotWriter writer(dest, expected, manifest.sha256, buffer);
   bool cancelled = false;
@@ -246,10 +259,10 @@ PassResult downloadPass(const ttl::TtlFirmwareManifest& manifest, const esp_part
   if (cancelled || stopRequested(callbacks)) {
     result.kind = PassKind::Cancelled;
   } else if (writer.error() != nullptr) {
+    logDiag("write", attempt, status, writer.written(), expected);
     result.message = writer.error();
   } else if (!httpOk || writer.written() != expected) {
-    LOG_ERR("TTL", "OTA download short or failed (%d): %u of %u B", status, static_cast<unsigned>(writer.written()),
-            static_cast<unsigned>(expected));
+    logDiag("dl", attempt, status, writer.written(), expected);
     result.kind = PassKind::ShortBody;
     result.message = "Network error";
   } else if (!writer.seal()) {
@@ -322,7 +335,7 @@ TtlOtaCheckResult ttlCheckFirmwareUpdate(const TtlOtaCallbacks& callbacks) {
   }
   if (overflow || !httpOk) {
     result.message = overflow ? "Bad update info" : "Network error";
-    LOG_ERR("TTL", "OTA check failed (%d)", status);
+    logDiag("check", 1, status, body.size(), 0);
     logLine(std::string("ota failed ") + result.message);
     return result;
   }
@@ -374,7 +387,7 @@ TtlOtaInstallResult ttlInstallFirmwareUpdate(const ttl::TtlFirmwareManifest& man
   }
   if (!heapForTls(0)) return failInstall("Low memory");
 
-  PassResult pass = downloadPass(manifest, dest, buffer.get(), callbacks);
+  PassResult pass = downloadPass(manifest, dest, buffer.get(), callbacks, 1);
   if (pass.kind == PassKind::ShortBody) {
     logLine("ota short body, retrying");
     if (!pauseBeforeRetry(callbacks)) {
@@ -382,7 +395,7 @@ TtlOtaInstallResult ttlInstallFirmwareUpdate(const ttl::TtlFirmwareManifest& man
     } else if (!heapForTls(0)) {
       return failInstall("Low memory");
     } else {
-      pass = downloadPass(manifest, dest, buffer.get(), callbacks);
+      pass = downloadPass(manifest, dest, buffer.get(), callbacks, 2);
     }
   }
   if (pass.kind == PassKind::Cancelled) {

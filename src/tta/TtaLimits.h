@@ -29,8 +29,9 @@ inline constexpr uint8_t kMaxPackageEntries = 4;
 inline constexpr uint32_t kCallBudgetMs = 1000;  // watchdog per export call
 inline constexpr uint32_t kMaxOutFileBytes = 64 * 1024;
 inline constexpr uint8_t kMaxOutFiles = 8;  // so Out/ stays <= 512 KB
-inline constexpr uint16_t kCoreBuild = 3;   // manifest minCore is compared with this (3 = v2 + view_refresh)
-inline constexpr uint8_t kAbi = 2;          // host API version; manifest abi must be <= this
+inline constexpr uint16_t kCoreBuild =
+    4;                              // manifest minCore is compared with this (4 = v2 + view_refresh + next-unread)
+inline constexpr uint8_t kAbi = 2;  // host API version; manifest abi must be <= this
 inline constexpr const char* kAppsRoot = "/TTL/System/Apps/";
 inline constexpr const char* kNewsAppId = "news";     // the News app: news sync writes into its In/
 inline constexpr const char* kInboxDir = ".inbox";    // Apps/.inbox/*.tta: packages waiting to be installed
