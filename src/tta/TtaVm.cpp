@@ -52,7 +52,7 @@ bool Vm::fail(const char* error) {
 }
 
 bool Vm::load(std::unique_ptr<uint8_t[]> code, const uint32_t size, const VmLimits& limits, const HostImport* imports,
-              const size_t importCount, const uint8_t granted, void* user) {
+              const size_t importCount, const uint16_t granted, void* user) {
   reset();
   error_ = nullptr;
   callBudgetMs_ = limits.callBudgetMs;

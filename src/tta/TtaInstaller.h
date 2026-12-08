@@ -33,6 +33,9 @@ InstallResult installPackage(const InstallRequest& request);
 // Boot: finish or undo an install that was cut short. One stat when nothing is pending.
 bool recoverInstall();
 
+// sha256 of a whole file, read in small chunks (packages, generic In files).
+bool hashFile(const std::string& path, uint8_t (&digest)[32]);
+
 // Apps/.inbox/*.tta, installed with the optional sidecar <name>.tta.sha256. Installed files are
 // removed; rejected ones are renamed <name>.tta.rejected.
 uint8_t inboxCount();

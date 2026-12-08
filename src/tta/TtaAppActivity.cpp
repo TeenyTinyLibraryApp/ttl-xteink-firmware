@@ -23,6 +23,7 @@
 #include "tta/TtaDocs.h"
 #include "tta/TtaLimits.h"
 #include "tta/TtaRegistry.h"
+#include "tta/engine/Engine.h"
 #include "ttl/TtlSyncCore.h"
 #include "ttl/TtlSyncLog.h"
 #include "ttl/TtlSystemFiles.h"
@@ -79,6 +80,7 @@ bool TtaAppActivity::start() {
     return false;
   }
   Storage.mkdir(tta::appPath(appId_, "Out").c_str());
+  tta::engine::settle();  // counters current before the app reads them
   host_.appId = appId_;
   host_.view = this;
   host_.statePath = tta::appPath(appId_, "Out", "state.json");
@@ -112,6 +114,8 @@ void TtaAppActivity::runFrame(const int32_t button, const int32_t kind) {
   bool refresh = false;
   {
     RenderLock lock(*this);  // the render task reads host_.list, list_ and error_
+    // Rows view: Up/Left and Down/Right move the focus before the app hears the button.
+    if (host_.rows && button >= 2 && button <= 5) host_.rows->move(button == 2 || button == 4 ? -1 : 1);
     bool ok = button == 0 || vm_.call(tta::Export::Button, button, kind);
     if (ok) {
       if (const char* reason = serveListRequest()) {
@@ -215,6 +219,8 @@ void TtaAppActivity::onExit() {
   flushValues(host_);
   vm_.reset();
   list_.reset();
+  host_.rows.reset();
+  tta::engine::settle();
   const uint32_t heapAfter = ESP.getFreeHeap();
   syncLog("tta %s exit free=%u delta=%d", appId_.c_str(), static_cast<unsigned>(heapAfter),
           static_cast<int>(heapAfter) - static_cast<int>(heapBefore_));
@@ -283,6 +289,9 @@ void TtaAppActivity::render(RenderLock&&) {
         }
         break;
       }
+      case tta::DrawOp::Rows:
+        drawRows(metrics, width);
+        break;
       case tta::DrawOp::Hints: {
         const char* parts[4] = {"", "", "", ""};
         char* cursor = text;
@@ -300,4 +309,19 @@ void TtaAppActivity::render(RenderLock&&) {
     }
   }
   renderer.displayBuffer(HalDisplay::FAST_REFRESH);
+}
+
+void TtaAppActivity::drawRows(const ThemeMetrics& metrics, const int width) const {
+  const tta::Rows* rows = host_.rows.get();
+  const int top = metrics.topPadding + metrics.headerHeight;
+  const Rect area{0, top, width, renderer.getScreenHeight() - top - metrics.buttonHintsHeight};
+  const int count = rows ? rows->size() : 0;
+  if (count == 0) return;
+  const int fit = std::max(1, (area.height - metrics.verticalSpacing) / (metrics.menuRowHeight + metrics.menuSpacing));
+  const int visible = std::min(count, fit);
+  const int focus = std::max(0, static_cast<int>(rows->focus()));
+  const int first = std::clamp(focus - visible + 1, 0, count - visible);
+  GUI.drawButtonMenu(
+      renderer, area, visible, rows->focus() < 0 ? -1 : focus - first,
+      [rows, first](const int i) { return rows->label(first + i); }, [](int) { return UIIcon::None; });
 }

@@ -14,8 +14,8 @@
 // the render task (or a web simulator, or a Home widget cache) replays the list. Fixed size, no heap.
 namespace tta {
 
-// View = the firmware list (host API v2): drawn between the header and the hints.
-enum class DrawOp : uint8_t { Header, Text, BigText, Hints, View };
+// View = the firmware list (host API v2), Rows = the rows view (v3): drawn between the header and the hints.
+enum class DrawOp : uint8_t { Header, Text, BigText, Hints, View, Rows };
 
 struct DrawItem {
   DrawOp op;

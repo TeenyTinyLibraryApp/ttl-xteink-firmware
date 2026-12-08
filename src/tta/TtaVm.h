@@ -34,7 +34,7 @@ struct HostImport {
   const char* signature;  // wasm3 form, all i32: "i()", "i(ii)", ...
   uint8_t argc;           // number of i32 arguments (<= kMaxImportArgs)
   HostFn fn;
-  uint8_t permission;  // bit the app must be granted; 0 = always linked
+  uint16_t permission;  // bit the app must be granted; 0 = always linked
 };
 
 using ClockFn = uint32_t (*)();
@@ -58,7 +58,7 @@ class Vm {
   // Takes the module bytes (the runner reads them lazily, so they live as long as the VM). Imports
   // whose permission is not in `granted` are left unlinked: the app traps if it calls one.
   bool load(std::unique_ptr<uint8_t[]> code, uint32_t size, const VmLimits& limits, const HostImport* imports,
-            size_t importCount, uint8_t granted, void* user);
+            size_t importCount, uint16_t granted, void* user);
   bool call(Export which, int32_t a = 0, int32_t b = 0);
   bool call(const char* name, const int32_t* args, uint32_t argc, int32_t* result = nullptr);
   void reset();

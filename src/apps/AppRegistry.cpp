@@ -1,8 +1,13 @@
 #include "apps/AppRegistry.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <iterator>
 #include <utility>
+
+#if TTA_ENABLED
+#include "tta/engine/Engine.h"
+#endif
 
 namespace apps {
 namespace {
@@ -39,6 +44,18 @@ const BuiltinApp* byHomeItem(const HomeMenuItem item) {
 
 const BuiltinApp* byActivityName(const std::string& name) {
   return findApp([&name](const BuiltinApp& app) { return name == app.activityName; });
+}
+
+const char* homeLabel(const BuiltinApp& app) {
+#if TTA_ENABLED
+  const int32_t badge = app.homeItem == HomeMenuItem::TTA_APPS ? tta::engine::badge() : 0;
+  if (badge > 0) {
+    static char text[16];
+    snprintf(text, sizeof(text), "%s (%d)", app.label, static_cast<int>(badge));
+    return text;
+  }
+#endif
+  return app.label;
 }
 
 }  // namespace apps

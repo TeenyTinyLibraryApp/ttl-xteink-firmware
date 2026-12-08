@@ -298,11 +298,15 @@ TEST(TtaManifest, StatusGatesCoreAndSize) {
   EXPECT_EQ(tta::appStatus(m, 1000), tta::AppStatus::Ok);
   EXPECT_EQ(tta::appStatus(m, tta::kMaxAppBytes), tta::AppStatus::Ok);
   EXPECT_EQ(tta::appStatus(m, tta::kMaxAppBytes + 1), tta::AppStatus::TooBig);
-  ASSERT_TRUE(tta::parseManifest(R"({"schema":1,"id":"a","minCore":5})", m));
+  ASSERT_TRUE(tta::parseManifest(R"({"schema":1,"id":"a","minCore":6})", m));
   EXPECT_EQ(tta::appStatus(m, 1000), tta::AppStatus::NeedsUpdate);
-  ASSERT_TRUE(tta::parseManifest(R"({"schema":1,"id":"a","abi":2,"minCore":4})", m));  // v2 + next-unread (this build)
+  ASSERT_TRUE(tta::parseManifest(R"({"schema":1,"id":"a","abi":2,"minCore":4})", m));  // News 1.3.0 still runs
   EXPECT_EQ(tta::appStatus(m, 1000), tta::AppStatus::Ok);
-  ASSERT_TRUE(tta::parseManifest(R"({"schema":1,"id":"a","abi":3})", m));
+  ASSERT_TRUE(tta::parseManifest(R"({"schema":1,"id":"a","abi":3,"minCore":5,"permissions":["stats","clock"]})",
+                                 m));  // v3 (this build)
+  EXPECT_EQ(m.permissions, tta::kPermStats | tta::kPermClock);
+  EXPECT_EQ(tta::appStatus(m, 1000), tta::AppStatus::Ok);
+  ASSERT_TRUE(tta::parseManifest(R"({"schema":1,"id":"a","abi":4})", m));
   EXPECT_EQ(tta::appStatus(m, 1000), tta::AppStatus::NeedsUpdate);
 }
 

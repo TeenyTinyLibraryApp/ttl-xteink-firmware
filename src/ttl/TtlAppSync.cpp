@@ -8,16 +8,23 @@
 #include <HalStorage.h>
 
 #include <algorithm>
+#include <cstring>
+#include <utility>
 #include <vector>
 
+#include "CrossPointSettings.h"
 #include "network/HttpDownloader.h"
 #include "tta/TtaInstaller.h"
 #include "tta/TtaLimits.h"
+#include "tta/TtaManifest.h"
 #include "tta/TtaRegistry.h"
 #include "tta/TtaSyncPlan.h"
+#include "tta/engine/Engine.h"
+#include "tta/engine/EngineCore.h"
 #include "ttl/TtlSyncCore.h"
 #include "ttl/TtlSyncNet.h"
 #include "ttl/TtlSyncStore.h"
+#include "util/Timezones.h"
 
 using namespace ttlsync;
 
@@ -114,6 +121,17 @@ void uninstall(Sync& sync, const tta::WantedApp& wanted) {
   }
 }
 
+// PUT one Out file. 401/403 marks the token bad.
+bool putOut(Sync& sync, const std::string& id, const std::string& name, const std::string& path) {
+  std::string reply;
+  int status = 0;
+  const bool sent =
+      HttpDownloader::putFile(tta::appOutUrl(sync.server, id, name), path, sync.headers(), reply, &status);
+  sync.result.unauthorized = sync.result.unauthorized || status == 401 || status == 403;
+  if (!sent) logLine("app " + id + ": Out " + name + " not sent (" + std::to_string(status) + ")");
+  return sent;
+}
+
 // Every parked Out file goes up once; a file is deleted only after the portal answered 2xx.
 void uploadParkedOut(Sync& sync) {
   const std::string root = std::string(tta::kAppsRoot) + tta::kPendingDir;
@@ -127,19 +145,167 @@ void uploadParkedOut(Sync& sync) {
         break;
       }
       const std::string path = folder + "/Out/" + name;
-      std::string reply;
-      int status = 0;
-      const bool sent = tta::isSafeFileName(name) && HttpDownloader::putFile(tta::appOutUrl(sync.server, id, name),
-                                                                             path, sync.headers(), reply, &status);
-      sync.result.unauthorized = sync.result.unauthorized || status == 401 || status == 403;
-      if (sent || !tta::isSafeFileName(name)) {
+      if (!tta::isSafeFileName(name) || putOut(sync, id, name, path)) {
         Storage.remove(path.c_str());
       } else {
         keep = true;
-        logLine("app " + id + ": Out " + name + " not sent (" + std::to_string(status) + ")");
       }
     }
     if (!keep) Storage.removeDir(folder.c_str());
+  }
+}
+
+// "<id>/<name>\t<value>" lines on the SD card: what the generic sync last sent (Out hashes) or got
+// (In sha256s). Small (<= 16 apps x 8 files), loaded once per sync.
+class Ledger {
+ public:
+  explicit Ledger(const char* path) : path_(path) {
+    std::string text;
+    if (!Storage.readFileToString("TTL", path_, 16 * 1024, text)) return;
+    size_t start = 0;
+    while (start < text.size()) {
+      const size_t end = std::min(text.find('\n', start), text.size());
+      const size_t tab = text.find('\t', start);
+      if (tab < end) rows_.emplace_back(text.substr(start, tab - start), text.substr(tab + 1, end - tab - 1));
+      start = end + 1;
+    }
+  }
+  const std::string* get(const std::string& key) const {
+    const auto it = find(key);
+    return it == rows_.end() ? nullptr : &it->second;
+  }
+  void set(const std::string& key, std::string value) {
+    const auto it = find(key);
+    if (it != rows_.end() && it->second == value) return;
+    if (it != rows_.end()) {
+      it->second = std::move(value);
+    } else {
+      rows_.emplace_back(key, std::move(value));
+    }
+    dirty_ = true;
+  }
+  // Keys of one app ("<id>/..."), for dropping files the portal no longer lists.
+  std::vector<std::string> keysOf(const std::string& id) const {
+    std::vector<std::string> keys;
+    for (const auto& row : rows_) {
+      if (row.first.compare(0, id.size() + 1, id + "/") == 0) keys.push_back(row.first);
+    }
+    return keys;
+  }
+  void erase(const std::string& key) {
+    const auto it = find(key);
+    if (it == rows_.end()) return;
+    rows_.erase(it);
+    dirty_ = true;
+  }
+  void save() const {
+    if (!dirty_) return;
+    std::string text;
+    for (const auto& row : rows_) text += row.first + "\t" + row.second + "\n";
+    Storage.mkdir("/TTL/System/Engine");
+    HalFile file = Storage.open(path_, O_WRONLY | O_CREAT | O_TRUNC);
+    if (file) file.write(reinterpret_cast<const uint8_t*>(text.data()), text.size());
+  }
+
+ private:
+  using Rows = std::vector<std::pair<std::string, std::string>>;
+  Rows::const_iterator find(const std::string& key) const {
+    return std::find_if(rows_.begin(), rows_.end(), [&key](const auto& row) { return row.first == key; });
+  }
+  Rows::iterator find(const std::string& key) {
+    return std::find_if(rows_.begin(), rows_.end(), [&key](const auto& row) { return row.first == key; });
+  }
+  const char* path_;
+  Rows rows_;
+  bool dirty_ = false;
+};
+
+// FNV-1a of a file's bytes and size, as hex: "changed since the last upload" without a copy.
+std::string fileHash(const std::string& path) {
+  HalFile file;
+  if (!Storage.openFileForRead("TTL", path, file)) return {};
+  uint8_t chunk[256];
+  uint32_t hash = 2166136261u;
+  for (int n = file.read(chunk, sizeof(chunk)); n > 0; n = file.read(chunk, sizeof(chunk))) {
+    hash = tta::engine::fnv1a(chunk, static_cast<size_t>(n), hash);
+  }
+  return std::to_string(hash) + ":" + std::to_string(file.size());
+}
+
+// Out/ files of installed apps with "out.write" that changed since they were last sent.
+void uploadAppOut(Sync& sync) {
+  Ledger sent("/TTL/System/Engine/out.tsv");
+  for (const tta::AppEntry& app : tta::scanApps()) {
+    tta::Manifest manifest;
+    if (!tta::readManifest(app.id, manifest) || (manifest.permissions & tta::kPermOutWrite) == 0) continue;
+    for (const std::string& name : listNames(tta::appPath(app.id, "Out"), false)) {
+      if (sync.stop() || !waitForHeap(sync.callbacks)) return sent.save();
+      if (!tta::isSafeFileName(name)) continue;
+      const std::string path = tta::appPath(app.id, "Out", name);
+      const std::string key = std::string(app.id) + "/" + name;
+      const std::string hash = fileHash(path);
+      const std::string* last = sent.get(key);
+      if (!hash.empty() && (!last || *last != hash) && putOut(sync, app.id, name, path)) sent.set(key, hash);
+    }
+  }
+  sent.save();
+}
+
+bool sameDigest(const std::string& path, const std::string& hex) {
+  uint8_t want[32];
+  uint8_t got[32];
+  return tta::parseHexDigest(hex, want) && tta::hashFile(path, got) && std::memcmp(want, got, sizeof(want)) == 0;
+}
+
+// Generic In delivery: the portal's In/ files for each installed app, sha256-checked. Only files this
+// path delivered are ever removed (the ledger), so In/ files written by other code are left alone.
+void pullAppIn(Sync& sync, const std::vector<tta::WantedApp>& wanted) {
+  Ledger got("/TTL/System/Engine/in.tsv");
+  for (const tta::WantedApp& app : wanted) {
+    if (app.uninstall || !app.hasIn || !Storage.exists(tta::appPath(app.id, "System").c_str())) continue;
+    Storage.mkdir(tta::appPath(app.id, "In").c_str());
+    for (const tta::InFile& file : app.in) {
+      if (sync.stop() || !waitForHeap(sync.callbacks)) return got.save();
+      const std::string key = app.id + "/" + file.name;
+      const std::string path = tta::appPath(app.id, "In", file.name);
+      const std::string* last = got.get(key);
+      if (last && *last == file.sha256 && Storage.exists(path.c_str())) continue;
+      const std::string part = path + ".part";
+      const auto result = HttpDownloader::downloadToFile(tta::appInUrl(sync.server, app.id, file.name), part, nullptr,
+                                                         sync.callbacks.cancel, "", "", sync.headers(), false);
+      sync.result.unauthorized = sync.result.unauthorized || result == HttpDownloader::UNAUTHORIZED;
+      if (result == HttpDownloader::OK && sameDigest(part, file.sha256)) {
+        Storage.remove(path.c_str());
+        if (Storage.rename(part.c_str(), path.c_str())) got.set(key, file.sha256);
+      } else {
+        logLine("app " + app.id + ": In " + file.name + " failed");
+      }
+      Storage.remove(part.c_str());
+    }
+    for (const std::string& key : got.keysOf(app.id)) {
+      const std::string name = key.substr(app.id.size() + 1);
+      const bool listed =
+          std::any_of(app.in.begin(), app.in.end(), [&name](const tta::InFile& f) { return f.name == name; });
+      if (listed) continue;
+      Storage.remove(tta::appPath(app.id, "In", name).c_str());
+      got.erase(key);
+    }
+  }
+  got.save();
+}
+
+// The account's UTC offset fills CrossPoint's timezone setting once, while the user never chose one
+// (on boards without an RTC the setting is not shown on the device). Same clock everyone reads.
+void applyTimezone(const int32_t tzMinutes) {
+  if (tzMinutes == tta::kNoTimezone || SETTINGS.clockTimezone < timezones::count()) return;
+  const TimezoneInfo* table = timezones::table();
+  for (size_t i = 0; i < timezones::count(); ++i) {
+    if (table[i].stdOffsetQ * 15 != tzMinutes) continue;
+    SETTINGS.clockTimezone = static_cast<uint8_t>(i);
+    SETTINGS.saveToFile();
+    timezones::applyToClock();
+    logLine("timezone " + std::string(table[i].name));
+    return;
   }
 }
 
@@ -188,9 +354,10 @@ TtlAppSyncResult ttlRunAppSync(const TtlSyncCallbacks& callbacks, const std::str
   int status = 0;
   const ManifestFetch fetched = fetchManifest(tta::appListUrl(sync.server), token, payload, status, kMaxListBytes);
   std::vector<tta::WantedApp> wanted;
+  int32_t tzMinutes = tta::kNoTimezone;
   if (fetched == ManifestFetch::Unauthorized) {
     sync.result.unauthorized = true;
-  } else if (fetched != ManifestFetch::Ok || !tta::parseWantedApps(payload, wanted)) {
+  } else if (fetched != ManifestFetch::Ok || !tta::parseWantedApps(payload, wanted, &tzMinutes)) {
     ++sync.result.failed;
     logLine("apps: list failed (" + std::to_string(status) + ")");
   } else {
@@ -219,6 +386,10 @@ TtlAppSyncResult ttlRunAppSync(const TtlSyncCallbacks& callbacks, const std::str
   payload.clear();
   payload.shrink_to_fit();
 
+  applyTimezone(tzMinutes);
+  if (!sync.stop()) pullAppIn(sync, wanted);
+  tta::engine::onSync();  // counters + Out/stats.tsv before the uploads
+  if (!sync.stop()) uploadAppOut(sync);
   if (!sync.stop()) uploadParkedOut(sync);  // before the report: that is what lets the portal forget a removal
   if (!sync.stop()) report(sync, wanted);
 

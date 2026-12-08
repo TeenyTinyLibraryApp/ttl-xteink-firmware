@@ -7,6 +7,7 @@
 
 #include "tta/TtaLimits.h"
 #include "tta/TtaRegistry.h"
+#include "tta/engine/Engine.h"
 #include "ttl/TtlSyncCore.h"
 #include "ttl/TtlSystemFiles.h"
 
@@ -30,7 +31,9 @@ bool markDocRead(const std::string& appId, const std::string_view filename) {
   loadDocRead(appId, read);
   const size_t before = read.size();
   read = ttl::ttlMarkNewsRead(std::move(read), std::string(filename));
-  return read.size() == before || saveDocRead(appId, read);
+  if (read.size() == before) return true;  // already read: counted once
+  engine::add(engine::kArticles);
+  return saveDocRead(appId, read);
 }
 
 }  // namespace tta

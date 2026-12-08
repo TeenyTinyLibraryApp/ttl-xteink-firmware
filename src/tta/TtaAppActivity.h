@@ -14,6 +14,8 @@
 #include "tta/TtaView.h"
 #include "tta/TtaVm.h"
 
+struct ThemeMetrics;
+
 // Runs one installed Teeny Tiny App (opened from the Apps list). Lifecycle: load (manifest, memory
 // cap, module), run on the main loop (button -> tta_on_button, then tta_on_draw records a display
 // list; render() replays it; each call has a watchdog deadline), unload (tta_on_exit, values saved,
@@ -41,6 +43,7 @@ class TtaAppActivity final : public Activity, private tta::ListView {
   // Loads the requested list (render lock held). nullptr, or a short reason that stops the app.
   const char* serveListRequest();
   void showDocument();
+  void drawRows(const ThemeMetrics& metrics, int width) const;
 
   // tta::ListView
   void openList(std::string_view index, int32_t source, int32_t row) override;
@@ -61,5 +64,5 @@ class TtaAppActivity final : public Activity, private tta::ListView {
   bool refreshRequested_ = false;
   bool fromDoc_ = false;
   uint32_t heapBefore_ = 0;
-  uint8_t permissions_ = 0;
+  uint16_t permissions_ = 0;
 };

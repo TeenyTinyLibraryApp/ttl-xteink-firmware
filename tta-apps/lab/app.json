@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "id": "lab",
+  "name": "Lab",
+  "version": "0.1.0",
+  "build": 1,
+  "summary": "Engine test: counters, clock, list",
+  "icon": "Recent",
+  "abi": 3,
+  "minCore": 5,
+  "entry": "app.wasm",
+  "memory": { "linear": 8192, "stack": 2048 },
+  "permissions": ["ui", "input", "store", "in.read", "out.write", "stats", "clock"],
+  "surfaces": { "page": true }
+}

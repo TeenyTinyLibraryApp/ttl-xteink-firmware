@@ -15,15 +15,16 @@ namespace {
 
 struct PermissionName {
   const char* name;
-  uint8_t bit;
+  uint16_t bit;
 };
 constexpr PermissionName kPermissionNames[] = {
     {"ui", kPermUi},          {"input", kPermInput},        {"store", kPermStore},
     {"in.read", kPermInRead}, {"out.write", kPermOutWrite}, {"view", kPermView},
+    {"stats", kPermStats},    {"clock", kPermClock},
 };
 
 // Names -> bits; false on an unknown name, a non-string entry or a non-list value (missing = none).
-bool parsePermissions(const JsonVariantConst value, uint8_t& bits) {
+bool parsePermissions(const JsonVariantConst value, uint16_t& bits) {
   bits = 0;
   if (value.isNull()) return true;
   if (!value.is<JsonArrayConst>()) return false;

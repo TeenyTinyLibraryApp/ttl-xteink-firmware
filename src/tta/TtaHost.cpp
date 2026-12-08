@@ -16,6 +16,7 @@
 #include "tta/TtaLimits.h"
 #include "tta/TtaManifest.h"
 #include "tta/TtaRegistry.h"
+#include "tta/engine/Engine.h"
 
 namespace tta {
 namespace {
@@ -144,6 +145,46 @@ int32_t outRemove(HostCall& call, const int32_t* a) {
   return !path.empty() && Storage.remove(path.c_str()) ? 0 : -1;
 }
 
+// Host API v3: engine counters, clock, badge, rows view.
+int32_t statGet(HostCall&, const int32_t* a) { return engine::stat(a[0], a[1]); }
+int32_t timeNow(HostCall&, const int32_t* a) { return engine::timeNow(a[0]); }
+int32_t badgeSet(HostCall&, const int32_t* a) {
+  engine::setBadge(a[0]);
+  return 0;
+}
+
+// The app's rows, created on first use. nullptr (the call fails) when the heap is short.
+Rows* rowsOf(HostCall& call) {
+  HostState& state = stateOf(call);
+  if (!state.rows) state.rows.reset(new (std::nothrow) Rows());
+  return state.rows.get();
+}
+int32_t rowsClear(HostCall& call, const int32_t*) {
+  Rows* rows = rowsOf(call);
+  if (!rows) return -1;
+  rows->clear();
+  return 0;
+}
+int32_t rowsAdd(HostCall& call, const int32_t* a) {
+  const char* text = call.span(a[3], a[4]);
+  Rows* rows = text ? rowsOf(call) : nullptr;
+  return rows ? rows->add(a[0], a[1], a[2], text, static_cast<size_t>(a[4])) : -1;
+}
+int32_t rowsSet(HostCall& call, const int32_t* a) {
+  Rows* rows = rowsOf(call);
+  return rows && rows->set(a[0], a[1], a[2]) ? 0 : -1;
+}
+// cppcheck-suppress constParameterCallback ; must match HostFn
+int32_t rowsGet(HostCall& call, const int32_t* a) {
+  const Rows* rows = stateOf(call).rows.get();
+  if (!rows) return -1;
+  return a[0] == 0 ? rows->focus() : a[0] == 1 ? rows->size() : -1;
+}
+// cppcheck-suppress constParameterCallback ; must match HostFn
+int32_t rowsShow(HostCall& call, const int32_t*) {
+  return stateOf(call).list.add(DrawOp::Rows, 0, 0, nullptr, 0) ? 0 : -1;
+}
+
 // cppcheck-suppress constParameterCallback ; must match HostFn
 int32_t exitApp(HostCall& call, const int32_t*) {
   stateOf(call).exitRequested = true;
@@ -177,6 +218,15 @@ constexpr HostImport kImports[] = {
     {"view_doc", "i()", 0, viewDoc, kPermView},
     {"view_show", "i()", 0, viewShow, kPermView},
     {"view_refresh", "i()", 0, viewRefresh, kPermView},  // core 3
+    // v3 (core 5)
+    {"stat_get", "i(ii)", 2, statGet, kPermStats},
+    {"time_now", "i(i)", 1, timeNow, kPermClock},
+    {"badge_set", "i(i)", 1, badgeSet, kPermUi},
+    {"rows_clear", "i()", 0, rowsClear, kPermUi},
+    {"rows_add", "i(iiiii)", 5, rowsAdd, kPermUi},
+    {"rows_set", "i(iii)", 3, rowsSet, kPermUi},
+    {"rows_get", "i(i)", 1, rowsGet, kPermUi},
+    {"rows_show", "i()", 0, rowsShow, kPermUi},
 };
 
 }  // namespace

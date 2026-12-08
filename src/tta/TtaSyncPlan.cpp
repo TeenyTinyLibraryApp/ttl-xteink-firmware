@@ -22,10 +22,12 @@ uint32_t asBuild(const JsonVariantConst value) { return value.is<uint32_t>() ? v
 
 }  // namespace
 
-bool parseWantedApps(const std::string_view json, std::vector<WantedApp>& out) {
+bool parseWantedApps(const std::string_view json, std::vector<WantedApp>& out, int32_t* tzMinutes) {
   out.clear();
+  if (tzMinutes) *tzMinutes = kNoTimezone;
   JsonDocument filter;
   filter["apps"][0] = true;
+  filter["tz_offset_min"] = true;
   JsonDocument doc;
   if (deserializeJson(doc, json.data(), json.size(), DeserializationOption::Filter(filter)) !=
       DeserializationError::Ok) {
@@ -33,6 +35,10 @@ bool parseWantedApps(const std::string_view json, std::vector<WantedApp>& out) {
   }
   const JsonArrayConst rows = doc["apps"].as<JsonArrayConst>();
   if (rows.isNull()) return false;
+  if (tzMinutes && doc["tz_offset_min"].is<int32_t>()) {
+    const int32_t tz = doc["tz_offset_min"].as<int32_t>();
+    if (tz >= -720 && tz <= 840) *tzMinutes = tz;
+  }
   for (const JsonObjectConst row : rows) {
     if (out.size() >= kMaxRows) break;
     WantedApp app;
@@ -50,6 +56,15 @@ bool parseWantedApps(const std::string_view json, std::vector<WantedApp>& out) {
       if (app.build == 0 || app.size == 0 || app.size > kMaxPackageBytes || !parseHexDigest(app.sha256, digest))
         continue;
       app.installable = row["installable"] | true;
+      app.hasIn = row["in"].is<JsonArrayConst>();
+      for (const JsonObjectConst file : row["in"].as<JsonArrayConst>()) {
+        InFile in{file["name"] | "", file["size"].as<uint32_t>(), file["sha256"] | ""};
+        uint8_t inDigest[32];
+        if (app.in.size() < kMaxInFiles && isSafeFileName(in.name) && in.size <= kMaxInFileBytes &&
+            parseHexDigest(in.sha256, inDigest)) {
+          app.in.push_back(std::move(in));
+        }
+      }
     } else {
       continue;
     }
@@ -94,6 +109,10 @@ std::string appDownloadUrl(const std::string& server, const std::string& id, con
 
 std::string appOutUrl(const std::string& server, const std::string& id, const std::string& name) {
   return server + "/api/device/apps/" + id + "/out?name=" + name;  // ids and names are [A-Za-z0-9._-]
+}
+
+std::string appInUrl(const std::string& server, const std::string& id, const std::string& name) {
+  return server + "/api/device/apps/" + id + "/in?name=" + name;
 }
 
 std::string appReportUrl(const std::string& server) { return server + "/api/device/apps/report"; }

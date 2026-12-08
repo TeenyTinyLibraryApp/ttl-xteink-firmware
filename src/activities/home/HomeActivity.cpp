@@ -670,7 +670,7 @@ void HomeActivity::render(RenderLock&&) {
     addRow(hasPlugins ? tr(STR_PLUGINS) : tr(STR_OPDS_BROWSER), hasPlugins ? Plugins : Book);
   }
   addRow(tr(STR_FILE_TRANSFER), Transfer);
-  for (const auto& app : builtinApps) addRow(app.label, app.icon);
+  for (const auto& app : builtinApps) addRow(apps::homeLabel(app), app.icon);
   addRow(tr(STR_SETTINGS_TITLE), Settings);
 
   const Rect menuArea = menuRect();

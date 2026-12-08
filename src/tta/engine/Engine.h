@@ -1,0 +1,35 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Teeny Tiny Library contributors
+
+#pragma once
+
+#include <cstdint>
+#include <string>
+
+#include "tta/engine/EngineCore.h"
+
+// Teeny Tiny Apps engine (ABI 3): daily counters kept by the firmware, so apps never run in the
+// background. Sources: the reader's page-turn hook, CrossPoint's reading-session log (minutes,
+// books opened and finished), app documents marked read, and TTL Sync. Files live in
+// /TTL/System/Engine/. Local time is the system clock under CrossPoint's timezone setting.
+// Main loop only.
+namespace tta::engine {
+
+// ReaderActivity::notePageTurn hook: counts forward page turns that follow >= 2 s of reading.
+void onPageTurn(bool forward, bool succeeded);
+void add(Stat stat, uint32_t n = 1);
+// Reads new reading sessions and writes pending counters (app open/exit, sync).
+void settle();
+// End of a TTL Sync: counts it, settles, refreshes Out/stats.tsv of every app with "stats".
+void onSync();
+
+// ABI 3 helpers. stat(): dayOffset 0 = today .. kDays - 1; -1 for bad arguments.
+int32_t stat(int32_t kind, int32_t dayOffset);
+int32_t timeNow(int32_t which);
+int32_t utcOffsetMinutes();
+
+// Home badge (one per device, set by the app last opened): shown only on the day it was set.
+void setBadge(int32_t value);
+int32_t badge();
+
+}  // namespace tta::engine

@@ -165,22 +165,6 @@ Inflated inflateModule(ZipFile& zip, const std::string& name, const size_t size,
   return zip.readFileToStream(name.c_str(), sink, kChunkBytes) ? Inflated::Ok : Inflated::Bad;
 }
 
-// sha256 of a whole file, read in small chunks.
-bool hashFile(const std::string& path, uint8_t (&digest)[32]) {
-  HalFile file;
-  if (!Storage.openFileForRead("TTA", path, file)) return false;
-  mbedtls_sha256_context sha;
-  mbedtls_sha256_init(&sha);
-  mbedtls_sha256_starts(&sha, 0);
-  uint8_t chunk[256];
-  for (int n = file.read(chunk, sizeof(chunk)); n > 0; n = file.read(chunk, sizeof(chunk))) {
-    mbedtls_sha256_update(&sha, chunk, static_cast<size_t>(n));
-  }
-  mbedtls_sha256_finish(&sha, digest);
-  mbedtls_sha256_free(&sha);
-  return true;
-}
-
 // Zip members: "app.json" / "<entry>", or both under "System/". Counts entries (capped).
 struct Members {
   uint8_t entries = 0;
@@ -391,6 +375,22 @@ InboxReport installInbox() {
     Storage.remove((path + ".sha256").c_str());  // the sidecar only belonged to this package
   }
   return report;
+}
+
+// sha256 of a whole file, read in small chunks.
+bool hashFile(const std::string& path, uint8_t (&digest)[32]) {
+  HalFile file;
+  if (!Storage.openFileForRead("TTA", path, file)) return false;
+  mbedtls_sha256_context sha;
+  mbedtls_sha256_init(&sha);
+  mbedtls_sha256_starts(&sha, 0);
+  uint8_t chunk[256];
+  for (int n = file.read(chunk, sizeof(chunk)); n > 0; n = file.read(chunk, sizeof(chunk))) {
+    mbedtls_sha256_update(&sha, chunk, static_cast<size_t>(n));
+  }
+  mbedtls_sha256_finish(&sha, digest);
+  mbedtls_sha256_free(&sha);
+  return true;
 }
 
 }  // namespace tta

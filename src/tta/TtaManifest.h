@@ -14,13 +14,15 @@
 namespace tta {
 
 // Permission bits (manifest "permissions"); also the HostImport::permission column.
-enum Permission : uint8_t {
+enum Permission : uint16_t {
   kPermUi = 1u << 0,        // "ui"
   kPermInput = 1u << 1,     // "input": buttons reach tta_on_button
   kPermStore = 1u << 2,     // "store": store_get / store_set
   kPermInRead = 1u << 3,    // "in.read": In/ files
   kPermOutWrite = 1u << 4,  // "out.write": Out/ files
   kPermView = 1u << 5,      // "view": firmware list view + document open (host API v2)
+  kPermStats = 1u << 6,     // "stats": stat_get + Out/stats.tsv kept by the engine (host API v3)
+  kPermClock = 1u << 7,     // "clock": time_now (host API v3)
 };
 
 struct Manifest {
@@ -33,7 +35,7 @@ struct Manifest {
   uint32_t build = 0;
   uint16_t minCore = 0;
   uint8_t abi = 1;
-  uint8_t permissions = 0;
+  uint16_t permissions = 0;
   bool hasModuleSha = false;
   uint8_t moduleSha[32] = {};  // optional "sha256": hash of the entry module
   VmLimits limits{};

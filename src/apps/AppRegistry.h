@@ -25,5 +25,7 @@ inline constexpr size_t kBuiltinAppCount = TTA_ENABLED ? 3 : 2;
 AppList all();
 const BuiltinApp* byHomeItem(HomeMenuItem item);
 const BuiltinApp* byActivityName(const std::string& name);
+// Home row text: the label, plus the Teeny Tiny Apps badge on the Apps row ("Apps (2)") when set today.
+const char* homeLabel(const BuiltinApp& app);
 
 }  // namespace apps

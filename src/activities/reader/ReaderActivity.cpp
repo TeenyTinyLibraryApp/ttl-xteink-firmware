@@ -27,6 +27,7 @@
 #if TTA_ENABLED
 #include "tta/TtaDocs.h"
 #include "tta/TtaLimits.h"
+#include "tta/engine/Engine.h"
 #endif
 #include "util/PluginEvents.h"
 
@@ -62,6 +63,9 @@ void ReaderActivity::disableFastInitialRefresh() { pagesUntilFullRefresh = 0; }
 void ReaderActivity::notePageTurn(const bool forward, const bool succeeded) {
   RenderLock lock(*this);
   readerSession.noteTurn(forward, succeeded);
+#if TTA_ENABLED
+  tta::engine::onPageTurn(forward, succeeded);
+#endif
 }
 
 void ReaderActivity::onEnter() {
