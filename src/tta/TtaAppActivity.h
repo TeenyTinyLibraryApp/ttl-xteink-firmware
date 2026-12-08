@@ -47,6 +47,7 @@ class TtaAppActivity final : public Activity, private tta::ListView {
   void navigate(tta::ViewNav kind, int32_t direction) override;
   int32_t query(tta::ViewQuery which) const override;
   void openDocument() override { docRequested_ = true; }
+  bool refreshFeed() override;
 
   std::string appId_;
   tta::Vm vm_;
@@ -57,6 +58,7 @@ class TtaAppActivity final : public Activity, private tta::ListView {
   int32_t listSource_ = 0;
   int32_t listRow_ = 0;
   bool docRequested_ = false;
+  bool refreshRequested_ = false;
   bool fromDoc_ = false;
   uint32_t heapBefore_ = 0;
   uint8_t permissions_ = 0;

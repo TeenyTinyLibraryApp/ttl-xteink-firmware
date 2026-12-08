@@ -421,12 +421,6 @@ void SettingsActivity::toggleSelectedSetting() {
       case SettingAction::OPDSBrowser:
         startActivityForResult(std::make_unique<OpdsServerListActivity>(renderer, mappedInput), resultHandler);
         break;
-      case SettingAction::DeliverNewspaper: {
-        ttl::TtlNewsResume resume;
-        resume.startRefresh = true;
-        activityManager.goToNews(std::move(resume));
-        break;
-      }
       case SettingAction::Network: {
         auto activity = makeUniqueNoThrow<WifiSelectionActivity>(renderer, mappedInput, false);
         if (!activity) {

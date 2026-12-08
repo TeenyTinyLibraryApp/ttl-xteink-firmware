@@ -9,13 +9,15 @@
 #include <vector>
 
 #include "activities/UiListActivity.h"
+#include "components/NewsDownloadView.h"
 #include "ttl/TtlOtaSession.h"
 #include "ttl/TtlSyncSession.h"
 
 // Full-page TTL Sync. Replacing Home frees the reader heap before any TLS call.
 class TtlSyncActivity final : public UiListActivity {
  public:
-  explicit TtlSyncActivity(GfxRenderer& renderer, MappedInputManager& mappedInput);
+  explicit TtlSyncActivity(GfxRenderer& renderer, MappedInputManager& mappedInput,
+                           TtlNewsStart newsStart = TtlNewsStart::None);
 
   bool preventAutoSleep() override { return screen_ == Screen::Busy || screen_ == Screen::Pair; }
   bool skipLoopDelay() override { return screen_ == Screen::Busy; }
@@ -27,8 +29,8 @@ class TtlSyncActivity final : public UiListActivity {
   enum class Screen { Menu, Busy, Result, Offer, Pair, PairExpired, Items };
   enum class BusyJob { Sync, Check, Install, Pair, Upload };
   enum class NetJob { Sync, News, Update, Pair, Upload };
-  enum class Row { Pair, Sync, News, KeepNews, Upload, Server, SignOut, Update };
-  static constexpr int kLoggedInRows = 7;
+  enum class Row { Pair, Sync, KeepNews, Upload, Server, SignOut, Update };
+  static constexpr int kLoggedInRows = 6;
   static constexpr int kLoggedOutRows = 5;
   static constexpr int kMaxRows = kLoggedInRows;
 
@@ -43,7 +45,6 @@ class TtlSyncActivity final : public UiListActivity {
   std::string rowValue(Row row) const;
   void editServer();
   void startSync();
-  void startNews();
   void startUploadSystemFiles();
   void runUploadSystemFiles();
   void runSync(bool news);
@@ -98,6 +99,8 @@ class TtlSyncActivity final : public UiListActivity {
   std::string pairNotice_;
   bool displayFetchAttempted_ = false;
   bool newsRun_ = false;
+  TtlNewsStart newsStart_ = TtlNewsStart::None;
+  NewsDownloadStatus download_;  // the article a news run is fetching
   bool openReaderOnExit_ = false;
   std::string itemsHeading_;
   std::vector<TtlSyncItem> items_;

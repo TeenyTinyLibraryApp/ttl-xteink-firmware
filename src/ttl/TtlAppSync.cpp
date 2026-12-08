@@ -99,7 +99,9 @@ void install(Sync& sync, const tta::WantedApp& wanted, const int index, const in
     logLine(std::string(installed.updated ? "app updated " : "app installed ") + installed.id + " " +
             installed.version);
   } else if (installed.error != tta::InstallError::NotNewer) {
-    sync.fail(wanted.id, tta::installErrorText(installed.error));
+    std::string text = tta::installErrorText(installed.error);
+    if (installed.error == tta::InstallError::NoMemory) text += " " + heapHint();  // free and largest block
+    sync.fail(wanted.id, text);
   }
 }
 

@@ -98,21 +98,6 @@ std::string appOutUrl(const std::string& server, const std::string& id, const st
 
 std::string appReportUrl(const std::string& server) { return server + "/api/device/apps/report"; }
 
-NewsMirrorPlan planNewsMirror(const std::vector<SizedFile>& wanted, const std::vector<SizedFile>& present) {
-  const auto find = [](const std::vector<SizedFile>& list, const std::string& name) {
-    return std::find_if(list.begin(), list.end(), [&name](const SizedFile& file) { return file.name == name; });
-  };
-  NewsMirrorPlan plan;
-  for (const SizedFile& file : wanted) {
-    const auto have = find(present, file.name);
-    if (have == present.end() || have->size != file.size) plan.copy.push_back(file.name);
-  }
-  for (const SizedFile& file : present) {
-    if (find(wanted, file.name) == wanted.end()) plan.remove.push_back(file.name);
-  }
-  return plan;
-}
-
 std::string downloadPath(const std::string& id) { return std::string(kAppsRoot) + kDownloadDir + "/" + id + ".tta"; }
 
 }  // namespace tta

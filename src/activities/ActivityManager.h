@@ -110,10 +110,10 @@ class ActivityManager {
   void goToTtlSync();
 #if TTA_ENABLED
   void goToTtaApps();
-  void goToTtaApp(std::string appId);  // back from a document the app opened
+  void goToTtaApp(std::string appId);  // back from a document the app opened, or News from Home
 #endif
-  void goToNews(std::string sourceName = {});
-  void goToNews(ttl::TtlNewsResume resume);
+  void goToNewsApp();                          // Home "Newspaper"
+  void goToNewsDelivery(bool resume = false);  // Deliver Now (resume = low-memory auto-resume)
   void goToReader(std::string path, bool allowFastInitialRefresh = false);
   void goToSleep(bool fromTimeout = false);
   void goToBoot();
