@@ -494,6 +494,7 @@ void TtlSyncActivity::beginPair() {
     RenderLock lock(*this);
     screen_ = Screen::Busy;
     busyJob_ = BusyJob::Pair;
+    clearFetchCard();
     statusTitle_.clear();
     cancelRequested_ = false;
     goHomeRequested_ = false;
@@ -607,6 +608,7 @@ void TtlSyncActivity::runUploadSystemFiles() {
     RenderLock lock(*this);
     screen_ = Screen::Busy;
     busyJob_ = BusyJob::Upload;
+    clearFetchCard();
     statusTitle_ = "Uploading";
   }
   requestUpdateAndWait();
@@ -760,6 +762,7 @@ void TtlSyncActivity::checkForUpdate() {
     RenderLock lock(*this);
     screen_ = Screen::Busy;
     busyJob_ = BusyJob::Check;
+    clearFetchCard();
     statusTitle_.clear();
     bookTotal_ = 0;
     cancelRequested_ = false;
@@ -863,8 +866,7 @@ void TtlSyncActivity::render(RenderLock&& lock) {
     char count[24] = "";
     if (bookTotal_ > 0) std::snprintf(count, sizeof(count), "%d / %d", index_, bookTotal_);
     GUI.drawHeader(renderer, Rect{0, metrics.topPadding, pageWidth, metrics.headerHeight},
-                   card_.heading.empty() ? fetchTitle_.c_str() : card_.heading.c_str(),
-                   count[0] ? count : nullptr);
+                   card_.heading.empty() ? fetchTitle_.c_str() : card_.heading.c_str(), count[0] ? count : nullptr);
     const int top = metrics.topPadding + metrics.headerHeight;
     drawFetchCard(renderer, 0, top, pageWidth, std::max(1, pageHeight - top - metrics.buttonHintsHeight), card_);
     const auto labels = mappedInput.mapLabels(tr(STR_CANCEL), "", "", "");

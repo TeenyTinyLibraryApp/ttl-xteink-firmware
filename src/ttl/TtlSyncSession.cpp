@@ -270,13 +270,10 @@ tta::FetchStatus runQueue(FetchRun& run, const TtlSyncCallbacks& callbacks) {
     }
     const std::string label = item.hasCard() ? tta::fetchTitle(item) : item.name;
     if (item.hasCard()) {
-      const TtlFetchCard card{run.heading,
-                              item.caption,
-                              item.logo.empty() ? std::string() : tta::appPath(run.appId, "In", item.logo),
-                              item.lang,
-                              item.before,
-                              item.big,
-                              item.after};
+      const TtlFetchCard card{
+          run.heading, item.caption, item.logo.empty() ? std::string() : tta::appPath(run.appId, "In", item.logo),
+          item.lang,   item.before,  item.big,
+          item.after};
       notify(callbacks, TtlSyncPhase::Download, ++index, total, label, &card);
       if (callbacks.onProgress != nullptr) callbacks.onProgress(0, static_cast<size_t>(item.expect), callbacks.ctx);
     }
@@ -297,7 +294,8 @@ tta::FetchStatus runQueue(FetchRun& run, const TtlSyncCallbacks& callbacks) {
   }
   file.close();
   if (status == tta::kFetchComplete) run.removed += pruneIn(run.appId, prefixes, keep);
-  HalFile out = Storage.open(tta::appPath(run.appId, "Out", tta::kFetchResultFile).c_str(), O_WRONLY | O_CREAT | O_TRUNC);
+  HalFile out =
+      Storage.open(tta::appPath(run.appId, "Out", tta::kFetchResultFile).c_str(), O_WRONLY | O_CREAT | O_TRUNC);
   if (out) {
     out.write(reinterpret_cast<const uint8_t*>(results.data()), results.size());
     out.close();
@@ -316,13 +314,18 @@ TtlSyncRunResult ttlRunAppFetch(const std::string& appId, const TtlSyncCallbacks
   notify(callbacks, TtlSyncPhase::Manifest, 0, 0, "");
   tta::FetchStatus status = runQueue(run, callbacks);
   bool appFailed = false;
+  bool deferred = false;
   for (int32_t stage = 1; stage < tta::kMaxFetchStages && !run.unpaired; ++stage) {
     int32_t next = 0;
     std::string error;
     const int32_t args[2] = {stage, status};
     if (!tta::runAppHook(appId, "tta_on_fetch", args, 2, next, error)) {
-      logLine("fetch " + appId + " app: " + error);
-      appFailed = true;
+      logLine("fetch " + appId + " app: " + error + (error == tta::kHookNoMemory ? " (deferred) " + heapHint() : ""));
+      if (error == tta::kHookNoMemory) {
+        deferred = true;  // the app finishes its list when it opens, on a fresh heap
+      } else {
+        appFailed = true;
+      }
       break;
     }
     if ((next & tta::kFetchRun) == 0 || status != tta::kFetchComplete) break;
@@ -344,6 +347,7 @@ TtlSyncRunResult ttlRunAppFetch(const std::string& appId, const TtlSyncCallbacks
     return done(false, false, run.saved + run.skipped > 0 ? "Low memory — tap Deliver Now to finish" : "Low memory");
   }
   if (status == tta::kFetchFailed || appFailed) return done(false, false, appFailed ? "App error" : "SD error");
+  if (deferred) return done(run.failed == 0, false, "Saved — list builds on open");
   return done(run.failed == 0, false, std::to_string(run.saved) + " new" + (run.failed > 0 ? ", some failed" : ""));
 }
 #else

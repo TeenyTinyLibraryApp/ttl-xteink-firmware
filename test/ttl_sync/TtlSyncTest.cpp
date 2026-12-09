@@ -21,7 +21,7 @@ std::string repoFile(const std::string& relative) { return readFile(std::string(
 }  // namespace
 
 TEST(TtlVersion, LabelIsTheRelease) {
-  EXPECT_STREQ(ttl::kVersionNumber, "0.12.0");
+  EXPECT_STREQ(ttl::kVersionNumber, "0.12.1");
   EXPECT_EQ(std::string(ttl::kVersionLabel), std::string("TTL ") + ttl::kVersionNumber);
   EXPECT_TRUE(ttl::kFirmwareOtaEnabled);
   EXPECT_STREQ(ttl::kDefaultServerUrl, "https://teenytinylibrary.app");
@@ -40,8 +40,8 @@ TEST(TtlVersion, LabelIsTheRelease) {
 
 TEST(TtlVersion, ReleaseSourcesKeepTheVersion) {
   const std::string ini = repoFile("platformio.ini");
-  EXPECT_NE(ini.find("version = 0.12.0"), std::string::npos);
-  EXPECT_NE(ini.find("-DTTL_VERSION_NUMBER=\\\"0.12.0\\\""), std::string::npos);
+  EXPECT_NE(ini.find("version = 0.12.1"), std::string::npos);
+  EXPECT_NE(ini.find("-DTTL_VERSION_NUMBER=\\\"0.12.1\\\""), std::string::npos);
   EXPECT_NE(ini.find("-DTTL_DISABLE_FIRMWARE_OTA=1"), std::string::npos);
   EXPECT_EQ(ini.find("-DCROSSPOINT_VERSION=\\\"${crosspoint.version}\\\""), std::string::npos);
   EXPECT_NE(ini.find("-DCROSSPOINT_VERSION=\\\"TTL ${crosspoint.version}\\\""), std::string::npos);
@@ -939,4 +939,16 @@ TEST(TtlOtaDiag091, FailedStepsLeaveOneSyncLogLine) {
   EXPECT_NE(ota.find("logDiag(\"write\", attempt,"), std::string::npos);
   EXPECT_NE(ota.find("logDiag(\"check\", 1, status, body.size(), 0)"), std::string::npos);
   EXPECT_NE(ota.find("callbacks, 2);"), std::string::npos);  // the retry carries its own try number
+}
+
+TEST(TtlSyncActivity0121, UploadUpdateAndPairDoNotPaintTheLastFetchCard) {
+  const std::string activity = repoFile("src/activities/ttl/TtlSyncActivity.cpp");
+  for (const char* job : {"BusyJob::Upload;", "BusyJob::Check;", "BusyJob::Pair;"}) {
+    EXPECT_NE(activity.find(std::string(job) + "\n    clearFetchCard();"), std::string::npos) << job;
+  }
+  const std::string header = repoFile("src/activities/ttl/TtlSyncActivity.h");
+  EXPECT_NE(header.find("fetchRun_ = false;\n    card_ = {};"), std::string::npos);
+  const std::string session = repoFile("src/ttl/TtlSyncSession.cpp");
+  EXPECT_NE(session.find("deferred = true;"), std::string::npos);  // no heap for a stage: not an App error
+  EXPECT_NE(session.find("Saved — list builds on open"), std::string::npos);
 }

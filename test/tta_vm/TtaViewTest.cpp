@@ -103,6 +103,7 @@ const tta::HostImport kImports[] = {
        return 0;
      },
      0},
+    {"in_size", "i(ii)", 2, [](tta::HostCall&, const int32_t*) { return -1; }, 0},  // no feed.tsv
     {"view_open", "i(iiii)", 4, tta::viewOpen, tta::kPermView},
     {"view_nav", "i(ii)", 2, tta::viewNav, tta::kPermView},
     {"view_get", "i(i)", 1, tta::viewGet, tta::kPermView},

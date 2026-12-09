@@ -31,7 +31,7 @@ const char* loadAppVm(const std::string& appId, Vm& vm, HostState& host, Manifes
   const uint32_t need = size + manifest.limits.linearBytes + manifest.limits.stackBytes + kVmOverheadBytes;
   if (need > kMaxVmBytes || ESP.getFreeHeap() < need + kHeapReserveBytes ||
       !ttl::ttlHeapHasRoom(manifest.limits.linearBytes + 1024)) {
-    return "not enough memory";
+    return kHookNoMemory;
   }
   Storage.mkdir(appPath(appId, "Out").c_str());
   engine::settle();  // counters current before the app reads them

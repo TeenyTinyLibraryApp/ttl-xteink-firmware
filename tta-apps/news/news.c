@@ -320,6 +320,7 @@ static int32_t newLogo(int32_t idLen) {
 
 // Stage 1: the queue of articles and logos.
 static int32_t writeArticleQueue(void) {
+  ttl_store_set(TTL_STR("ixf"), -1);  // a new run: the list is stale until stage 2 (or the next open) rebuilds it
   planArticles();
   outOpen(QUEUE);
   putz("T\tNewspaper\n");
@@ -460,7 +461,10 @@ static void writeIndex(int32_t complete) {
     putRaw('\n');
   }
   outFlush();
-  if (!outFailed) ttl_store_set(TTL_STR("ix"), 1);
+  if (!outFailed) {
+    ttl_store_set(TTL_STR("ix"), 1);
+    ttl_store_set(TTL_STR("ixf"), ttl_in_size(TTL_STR("feed.tsv")));  // the feed this list was built from
+  }
   if (complete) logLogos();
 }
 
@@ -518,6 +522,9 @@ static void saveCursor(void) {
 }
 
 TTL_EXPORT(tta_init) void tta_init(void) {
+  // A run that ran out of heap before stage 2 leaves the list stale: rebuild it here, on a fresh heap.
+  const int32_t feedSize = ttl_in_size(TTL_STR("feed.tsv"));
+  if (feedSize >= 0 && ttl_store_get(TTL_STR("ixf"), feedSize) != feedSize) writeIndex(1);
   advance = readStamp() > ttl_store_get(TTL_STR("rs"), 0x7fffffff);  // first run: nothing to advance
   const int32_t source = ttl_store_get(TTL_STR("src"), 0), at = ttl_store_get(TTL_STR("row"), 0);
   if (ttl_store_get(TTL_STR("ix"), 0)) {

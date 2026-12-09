@@ -16,8 +16,8 @@
 // Full-page TTL Sync. Replacing Home frees the reader heap before any TLS call.
 class TtlSyncActivity final : public UiListActivity {
  public:
-  explicit TtlSyncActivity(GfxRenderer& renderer, MappedInputManager& mappedInput,
-                           std::string fetchApp = "", bool fetchResume = false);
+  explicit TtlSyncActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, std::string fetchApp = "",
+                           bool fetchResume = false);
 
   bool preventAutoSleep() override { return screen_ == Screen::Busy || screen_ == Screen::Pair; }
   bool skipLoopDelay() override { return screen_ == Screen::Busy; }
@@ -47,6 +47,10 @@ class TtlSyncActivity final : public UiListActivity {
   void startUploadSystemFiles();
   void runUploadSystemFiles();
   void runSync(bool fetch);
+  void clearFetchCard() {  // a non-fetch job must not paint the last fetch card
+    fetchRun_ = false;
+    card_ = {};
+  }
   void showItems(const char* heading, std::vector<TtlSyncItem> items);
   void openItem(int index);
   void startPair();
@@ -98,11 +102,11 @@ class TtlSyncActivity final : public UiListActivity {
   std::string pairNotice_;
   bool displayFetchAttempted_ = false;
   bool fetchRun_ = false;
-  std::string fetchApp_;    // app fetch run (Deliver Now); empty = the TTL Sync menu
+  std::string fetchApp_;  // app fetch run (Deliver Now); empty = the TTL Sync menu
   bool fetchResume_ = false;
   std::string fetchTitle_;    // the app's name
   std::string fetchHeading_;  // "<name> list" while the first queue runs
-  TtlFetchCard card_;       // what a fetch run is downloading
+  TtlFetchCard card_;         // what a fetch run is downloading
   bool openReaderOnExit_ = false;
   std::string itemsHeading_;
   std::vector<TtlSyncItem> items_;

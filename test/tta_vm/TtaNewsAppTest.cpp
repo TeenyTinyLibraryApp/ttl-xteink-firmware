@@ -20,6 +20,7 @@ namespace {
 std::map<std::string, std::string> gIn, gOut;
 std::map<std::string, int32_t> gStore;
 std::vector<std::string> gLog;
+std::string gViewIndex;
 
 std::string nameOf(tta::HostCall& c, const int32_t* a) {
   const char* s = c.span(a[0], a[1]);
@@ -66,6 +67,12 @@ const tta::HostImport kImports[] = {
        return 0;
      },
      0},
+    {"view_open", "i(iiii)", 4,
+     [](tta::HostCall& c, const int32_t* a) {
+       gViewIndex = nameOf(c, a);
+       return 0;
+     },
+     0},
     {"sync_log", "i(ii)", 2,
      [](tta::HostCall& c, const int32_t* a) {
        gLog.push_back(nameOf(c, a));
@@ -83,6 +90,10 @@ struct NewsApp {
     EXPECT_TRUE(vm.load(std::move(code), sizeof(kNewsWasm), tta::VmLimits{16 * 1024, 2 * 1024}, kImports,
                         std::size(kImports), 0xffff, &state))
         << vm.error();
+  }
+  void init() {
+    int32_t result = 0;
+    EXPECT_TRUE(vm.call("tta_init", nullptr, 0, &result)) << vm.error();
   }
   int32_t fetch(int32_t stage, int32_t status) {
     const int32_t args[2] = {stage, status};
@@ -219,7 +230,8 @@ TEST(TtaNewsApp, CapsSixtyArticlesFairlyAcrossSources) {
   reset();
   NewsApp app;
   std::string text;
-  for (int i = 0; i < 50; ++i) text += "a" + std::to_string(i) + "\tBig\tTop\t10\tStory number " + std::to_string(i) + "\n";
+  for (int i = 0; i < 50; ++i)
+    text += "a" + std::to_string(i) + "\tBig\tTop\t10\tStory number " + std::to_string(i) + "\n";
   for (int i = 0; i < 20; ++i) text += "b" + std::to_string(i) + "\tSmall\tTop\t10\tOther story\n";
   gIn["feed.tsv"] = text;
   gOut["_fetched.tsv"] = "feed.tsv\tok\n";
@@ -258,10 +270,37 @@ TEST(TtaNewsApp, StageTwoWritesTheIndexOfArticlesOnTheCardAndTheLogoLines) {
   EXPECT_FALSE(gOut["_index.tsv"].empty());
 }
 
+TEST(TtaNewsApp, OpeningRebuildsAStaleListWhenStageTwoCouldNotRun) {
+  reset();
+  gViewIndex.clear();
+  NewsApp app;
+  gIn["feed.tsv"] = feed();
+  gIn["news-a1.epub"] = "x";
+  gOut["_fetched.tsv"] = "feed.tsv\tok\n";
+  EXPECT_NE(app.fetch(1, tta::kFetchComplete), 0);  // the queue is written; stage 2 never ran (no heap)
+  EXPECT_EQ(gStore["ixf"], -1);
+  EXPECT_TRUE(gOut["_index.tsv"].empty());
+  gOut["_fetched.tsv"] = "news-a1.epub\tok\nlogo-bbc-7.bmp\tok\nlogo-bbc-tamil-3.bmp\tok\n";
+  gLog.clear();
+  app.init();  // the next open, on a fresh heap
+  EXPECT_NE(gOut["_index.tsv"].find("news-a1.epub\tBBC News\tWorld\tTHREE WEEKS OF HELL"), std::string::npos);
+  EXPECT_EQ(gStore["ix"], 1);
+  EXPECT_EQ(gStore["ixf"], static_cast<int32_t>(gIn["feed.tsv"].size()));
+  ASSERT_FALSE(gLog.empty());
+  EXPECT_EQ(gLog.back(), "logos want=2 got=2");
+  EXPECT_EQ(gViewIndex, "_index.tsv");
+
+  gOut["_index.tsv"] = "kept";  // list and feed agree: opening leaves the list alone
+  gLog.clear();
+  app.init();
+  EXPECT_EQ(gOut["_index.tsv"], "kept");
+  EXPECT_TRUE(gLog.empty());
+}
+
 TEST(TtaFetchPlan, ParsesQueueLines) {
   tta::FetchLine line;
-  ASSERT_TRUE(tta::parseFetchLine("G\t/api/device/news/a1\tnews-a1.epub\t1200\t0\t-\tBBC\tlogo-b-1.bmp\ten\tA\tBIG\tC\r",
-                                  line));
+  ASSERT_TRUE(tta::parseFetchLine(
+      "G\t/api/device/news/a1\tnews-a1.epub\t1200\t0\t-\tBBC\tlogo-b-1.bmp\ten\tA\tBIG\tC\r", line));
   EXPECT_EQ(line.kind, 'G');
   EXPECT_EQ(line.maxBytes, tta::kMaxFetchFileBytes);
   EXPECT_FALSE(line.always);
