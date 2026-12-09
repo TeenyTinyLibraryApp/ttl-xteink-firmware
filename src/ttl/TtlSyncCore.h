@@ -16,8 +16,8 @@
 
 namespace ttl {
 
-inline constexpr const char kVersionNumber[] = "0.11.0";
-inline constexpr const char kVersionLabel[] = "TTL 0.11.0";
+inline constexpr const char kVersionNumber[] = "0.12.0";
+inline constexpr const char kVersionLabel[] = "TTL 0.12.0";
 inline constexpr const char kDefaultServerUrl[] = "https://teenytinylibrary.app";
 inline constexpr const char kDeviceModel[] = "xteink-x4";
 inline constexpr const char kBookDirectory[] = "/TTL";
@@ -34,29 +34,9 @@ inline constexpr const char kLegacyCrashReportPath[] = "/crash_report.txt";
 inline constexpr const char kOutStatePath[] = "/TTL/System/In/out-state.txt";
 inline constexpr size_t kMaxSyncLogBytes = 12 * 1024;
 inline constexpr size_t kMaxCrashReportBytes = 8 * 1024;
-// Live news articles (one tiny EPUB each) and their index sit in the News app's In/ (N4, 0.9.0); files
-// the server no longer lists are deleted. Must equal tta::appPath(tta::kNewsAppId, "In") (unit-tested).
-inline constexpr const char kNewsDirectory[] = "/TTL/System/Apps/news/In";
-inline constexpr const char kNewsIndexPath[] = "/TTL/System/Apps/news/In/news-index.tsv";
-inline constexpr const char kNewsOutDirectory[] = "/TTL/System/Apps/news/Out";
-inline constexpr const char kNewsManifestPath[] = "/TTL/System/In/news-manifest.tsv";
-inline constexpr const char kLegacyNewsIndexPath[] = "/TTL/News/index.tsv";
-// The app's read list (tta::kReadListFile): the reader marks articles read here, sync prunes it.
-inline constexpr const char kNewsReadPath[] = "/TTL/System/Apps/news/Out/read.txt";
-// The built-in Newspaper's files before 0.9.0, moved once at boot (kNewsMigratedPath marks it done).
-inline constexpr const char kLegacyNewsDirectory[] = "/TTL/News";
-inline constexpr const char kLegacySystemNewsIndexPath[] = "/TTL/System/In/news-index.tsv";
-inline constexpr const char kLegacyNewsReadPath[] = "/TTL/System/In/news-read.txt";
-inline constexpr const char kLegacyNewsCursorPath[] = "/TTL/System/In/news-cursor.txt";
-inline constexpr const char kNewsMigratedPath[] = "/TTL/System/In/news-n4.done";
 inline constexpr const char kFetchRetryPath[] = "/TTL/System/In/fetch-retry.txt";
 // The app of the last fetch run (host API v4): the silent restart after the run lands back in it.
 inline constexpr const char kFetchAppPath[] = "/TTL/System/In/fetch-app.txt";
-// "Keep news on device" files before 0.11.0, removed once at boot.
-inline constexpr const char kLegacyNewsSeenPath[] = "/TTL/System/In/news-seen.tsv";
-inline constexpr const char kLegacyNewsExpiredPath[] = "/TTL/System/In/news-expired.txt";
-inline constexpr const char kNewsAllSection[] = "All";
-inline constexpr size_t kMaxNewsArticles = 60;
 // Portal OTA is offered from the TTL Sync screen. The GitHub updater stays
 // behind TTL_DISABLE_FIRMWARE_OTA so that path adds no flash.
 inline constexpr bool kFirmwareOtaEnabled = true;
@@ -84,7 +64,7 @@ struct TtlBook {
   bool hasFileSize = false;
 };
 
-struct TtlNewsIndexEntry {
+struct TtlDocIndexEntry {
   std::string filename;
   std::string source;
   std::string section;
@@ -94,22 +74,22 @@ struct TtlNewsIndexEntry {
 
 // Source, section, and article to restore when returning to the News page.
 // A position in the News list: source tab number and TOC row.
-struct TtlNewsPos {
+struct TtlDocPos {
   int source = 0;
   int row = 0;
   bool found = false;
 };
 
-struct TtlNewsResume {
+struct TtlDocResume {
   std::string source;
   std::string section;
   std::string articleFilename;
 };
 
-enum class TtlNewsTocKind : uint8_t { Section, Article };
+enum class TtlDocTocKind : uint8_t { Section, Article };
 
-struct TtlNewsTocRow {
-  TtlNewsTocKind kind = TtlNewsTocKind::Article;
+struct TtlDocTocRow {
+  TtlDocTocKind kind = TtlDocTocKind::Article;
   std::string label;
   std::string section;
   std::string filename;
@@ -119,14 +99,14 @@ struct TtlNewsTocRow {
 
 // Full-width Newspaper TOC for one source. Section headings are included only
 // when that source has two or more sections.
-std::vector<TtlNewsTocRow> ttlBuildNewsToc(const std::vector<TtlNewsIndexEntry>& entries, const std::string& source);
+std::vector<TtlDocTocRow> ttlBuildDocToc(const std::vector<TtlDocIndexEntry>& entries, const std::string& source);
 
 // Step to the previous/next article row (direction < 0 / > 0), skipping section
 // headings. Stays put at either end of the source. currentRow may be any row.
-int ttlNewsTocStepArticle(const std::vector<TtlNewsTocRow>& rows, int currentRow, int direction);
+int ttlDocTocStepArticle(const std::vector<TtlDocTocRow>& rows, int currentRow, int direction);
 
 // One screenful of TOC rows: [first, first + count).
-struct TtlNewsPage {
+struct TtlDocPage {
   int first = 0;
   int count = 0;
 };
@@ -136,30 +116,30 @@ struct TtlNewsPage {
 // split or clipped, every page holds at least one row, and a section heading
 // is never stranded at the bottom of a page (it moves to the next page with
 // its first article). Returns at least one page for a non-empty TOC.
-std::vector<TtlNewsPage> ttlPaginateNewsRows(const std::vector<TtlNewsTocRow>& rows, const std::vector<int>& heights,
-                                             int viewportHeight);
+std::vector<TtlDocPage> ttlPaginateDocRows(const std::vector<TtlDocTocRow>& rows, const std::vector<int>& heights,
+                                           int viewportHeight);
 
 // Index of the page holding row (clamped to the first/last page); 0 when there are no pages.
-int ttlNewsPageForRow(const std::vector<TtlNewsPage>& pages, int row);
+int ttlDocPageForRow(const std::vector<TtlDocPage>& pages, int row);
 
 // Long-press hop: first article of the previous/next section. currentRow is an
 // index into the TOC (section rows are snapped to the nearest article).
-int ttlNewsTocSectionHop(const std::vector<TtlNewsTocRow>& rows, int currentRow, int direction);
+int ttlDocTocSectionHop(const std::vector<TtlDocTocRow>& rows, int currentRow, int direction);
 // Circular short-press step inside the page holding currentRow: past the last
 // article of the page wraps to its first article, before the first wraps to
 // its last. Section headings are skipped. Empty pages = the whole TOC is one page.
-int ttlNewsStepArticleInPage(const std::vector<TtlNewsTocRow>& rows, const std::vector<TtlNewsPage>& pages,
-                             int currentRow, int direction);
+int ttlDocStepArticleInPage(const std::vector<TtlDocTocRow>& rows, const std::vector<TtlDocPage>& pages, int currentRow,
+                            int direction);
 // First article row on `page` (or the page's first row when it has no article).
-int ttlNewsFirstArticleOnPage(const std::vector<TtlNewsTocRow>& rows, const std::vector<TtlNewsPage>& pages, int page);
+int ttlDocFirstArticleOnPage(const std::vector<TtlDocTocRow>& rows, const std::vector<TtlDocPage>& pages, int page);
 // Long-press Left/Right target. Right: next page of this source, else page 0
 // of the next source (the last source wraps to the first). Left: previous page
 // of this source, else page 0 of the previous source (the first wraps to the last).
-struct TtlNewsNavTarget {
+struct TtlDocNavTarget {
   int source = 0;
   int page = 0;
 };
-TtlNewsNavTarget ttlNewsLongStep(int source, int sourceCount, int page, int pageCount, int direction);
+TtlDocNavTarget ttlDocLongStep(int source, int sourceCount, int page, int pageCount, int direction);
 
 enum class TtlBookAction { Download, Skip, Move };
 
@@ -170,30 +150,16 @@ bool ttlNormalizeServerUrl(const std::string& input, std::string& out, std::stri
 
 std::string ttlManifestUrl(const std::string& server);
 
-// GET /api/device/news?format=tsv (compact, no download URLs).
-std::string ttlNewsManifestUrl(const std::string& server);
-
-// GET {server}/api/device/news/{id}
-std::string ttlNewsArticleUrl(const std::string& server, const std::string& id);
-
-// True for a file name the news refresh owns: news-<id>.epub.
-bool ttlIsNewsFilename(const std::string& name);
-
-// True when the open file lives under /TTL/News/.
-bool ttlIsNewsBookPath(const std::string& path);
-
 // One TSV field: tabs and newlines become spaces.
 std::string ttlSanitizeTsvField(const std::string& value);
 
-std::string ttlFormatNewsIndexLine(const TtlNewsIndexEntry& entry);
-
 // Parses one news-index.tsv line: `filename\tsource\tsection\ttitle[\tlang]` (trailing CR allowed).
 // Returns false for a malformed line; blank lines are malformed too (callers skip them first).
-bool ttlParseNewsIndexLine(const char* line, TtlNewsIndexEntry& entry);
+bool ttlParseDocIndexLine(const char* line, TtlDocIndexEntry& entry);
 
 // Parses /TTL/System/In/news-index.tsv. Never throws: on out-of-memory the vector is cleared
 // and false is returned.
-bool ttlParseNewsIndex(const std::string& text, std::vector<TtlNewsIndexEntry>& entries);
+bool ttlParseDocIndex(const std::string& text, std::vector<TtlDocIndexEntry>& entries);
 
 // ---- v0.4.9: script-aware fonts and newspaper headlines ----
 // True when the UTF-8 text holds a Tamil code point (U+0B80..U+0BFF).
@@ -204,114 +170,67 @@ bool ttlNeedsTamilFont(const std::string& lang, const std::string& sample);
 // text needs no special script font or none is installed. Prefers names containing "Tamil".
 std::string ttlPickScriptFontFamily(const std::vector<std::string>& families, const std::string& lang,
                                     const std::string& sample);
-// Code points in a UTF-8 string.
-size_t ttlUtf8Length(const std::string& text);
-// Newspaper headline for the news download screen: the title around one 3-4 letter word drawn big
-// ("THREE WEEKS OF" / "HELL"). Letters are code points minus Tamil vowel signs and virama, so a Tamil
-// syllable counts once; words with digits are skipped. With no 3-4 letter word the shortest word wins.
-// The pick hashes the title, so every redraw of one article shows the same word.
-struct TtlHeadlineSplit {
-  std::string before;
-  std::string word;
-  std::string after;
-};
-TtlHeadlineSplit ttlSplitHeadline(const std::string& title);
 // True when any article (title, language or source) needs the Tamil font.
-bool ttlNewsHasTamil(const std::vector<TtlNewsIndexEntry>& entries);
+bool ttlDocHasTamil(const std::vector<TtlDocIndexEntry>& entries);
 
-// ---- v0.4.10: news memory guard, capped auto-resume, source logos ----
-// News downloads need less free heap than the shared TLS floor (40000): the X4 log showed runs
+// ---- fetch runs (host API v4): memory guard, capped auto-resume ----
+// Fetch runs need less free heap than the shared TLS floor (40000): the X4 log showed news runs
 // stopping at 32-34 KB free. The largest-block floor stays at 20000.
 inline constexpr uint32_t kFetchMinFreeHeap = 30000;
 inline constexpr uint32_t kFetchMinMaxAlloc = 20000;
 // Low-memory stops resume by themselves (after a silent restart) at most this many times in a row.
 inline constexpr int kFetchMaxAutoRetries = 3;
-inline constexpr const char kNewsSystemDirectory[] = "/TTL/System/News";
-inline constexpr const char kNewsLogoDirectory[] = "/TTL/System/News/Logos";
-inline constexpr const char kNewsLogoCodesPath[] = "/TTL/System/News/Logos/codes.tsv";
-inline constexpr size_t kMaxNewsLogos = 24;
-inline constexpr size_t kMaxNewsLogoId = 48;
-inline constexpr size_t kMaxNewsLogoCode = 16;
-inline constexpr int kNewsLogoSize = 32;
 
 bool ttlFetchHeapReady(uint32_t freeBytes, uint32_t largestBlock);
 
-// news-retry.txt holds "pending N" (a resume is scheduled, N = resumes so far) or "used N".
+// fetch-retry.txt holds "pending N" (a resume is scheduled, N = resumes so far) or "used N".
 // Legacy "pending"/"used" count as N = 1. Returns the text to write for one more resume, or ""
 // when `maxRetries` resumes have already run (wait for Deliver Now).
 std::string ttlRetryRequestText(const std::string& current, int maxRetries);
 // True when `current` schedules a resume; `next` is the "used N" text to write before running it.
 bool ttlRetryConsume(const std::string& current, std::string& next);
 
-// Manifest column 7 (v0.7.13 portals): "<sourceId>:<code>", or empty when the source has no logo.
-bool ttlParseNewsLogoToken(const std::string& token, std::string& sourceId, std::string& code);
-// [A-Za-z0-9_-], 1..kMaxNewsLogoId chars: safe as a FAT file name and a URL path segment.
-bool ttlIsSafeNewsLogoId(const std::string& sourceId);
-std::string ttlNewsLogoPath(const std::string& sourceId);
-std::string ttlNewsLogoUrl(const std::string& server, const std::string& sourceId, const std::string& code);
-
-struct TtlNewsLogoCode {
-  std::string sourceId;
-  std::string code;
-};
-// codes.tsv: "<sourceId>\t<code>" per line; bad lines are skipped, at most kMaxNewsLogos kept.
-std::vector<TtlNewsLogoCode> ttlParseNewsLogoCodes(const std::string& text);
-std::string ttlFormatNewsLogoCodes(const std::vector<TtlNewsLogoCode>& codes);
-// Download when the file is missing or the saved code differs.
-bool ttlNewsLogoNeedsDownload(const std::vector<TtlNewsLogoCode>& saved, const std::string& sourceId,
-                              const std::string& code, bool fileExists);
-void ttlSetNewsLogoCode(std::vector<TtlNewsLogoCode>& saved, const std::string& sourceId, const std::string& code);
-
 // Unique source names, in first-seen order.
-std::vector<std::string> ttlNewsSources(const std::vector<TtlNewsIndexEntry>& entries);
+std::vector<std::string> ttlDocSources(const std::vector<TtlDocIndexEntry>& entries);
 
 // Unique section names for one source, in first-seen order. Empty source = all.
-std::vector<std::string> ttlNewsSections(const std::vector<TtlNewsIndexEntry>& entries, const std::string& source);
+std::vector<std::string> ttlDocSections(const std::vector<TtlDocIndexEntry>& entries, const std::string& source);
 
 // Final path segment, or the whole string when there is no slash.
-std::string ttlNewsFilenameFromPath(const std::string& path);
+std::string ttlDocFilenameFromPath(const std::string& path);
 
 // news-read.txt: one article filename per line. Blank and # lines are ignored.
-bool ttlParseNewsRead(const std::string& text, std::vector<std::string>& filenames);
-std::string ttlFormatNewsRead(const std::vector<std::string>& filenames);
-bool ttlNewsIsRead(const std::vector<std::string>& filenames, const std::string& filename);
+bool ttlParseDocRead(const std::string& text, std::vector<std::string>& filenames);
+std::string ttlFormatDocRead(const std::vector<std::string>& filenames);
+bool ttlDocIsRead(const std::vector<std::string>& filenames, const std::string& filename);
 // The next unread article after (source, row) in list order: the rest of that source's TOC, then the
 // following sources, then the start of that source again (wraps once). found = false when all are read.
-TtlNewsPos ttlNewsNextUnread(const std::vector<TtlNewsIndexEntry>& entries, const std::vector<std::string>& sources,
-                             const std::vector<std::string>& read, int source, int row);
-std::vector<std::string> ttlMarkNewsRead(std::vector<std::string> filenames, const std::string& filename);
-std::vector<std::string> ttlPruneNewsRead(const std::vector<std::string>& filenames,
-                                          const std::vector<TtlNewsIndexEntry>& entries);
+TtlDocPos ttlDocNextUnread(const std::vector<TtlDocIndexEntry>& entries, const std::vector<std::string>& sources,
+                           const std::vector<std::string>& read, int source, int row);
+std::vector<std::string> ttlMarkDocRead(std::vector<std::string> filenames, const std::string& filename);
+std::vector<std::string> ttlPruneDocRead(const std::vector<std::string>& filenames,
+                                         const std::vector<TtlDocIndexEntry>& entries);
 
 // Next item in the section, else the first unread, else the current (or 0).
-int ttlNextNewsArticleIndex(const std::vector<TtlNewsIndexEntry>& articles, int currentIndex,
-                            const std::vector<std::string>& read);
+int ttlNextDocArticleIndex(const std::vector<TtlDocIndexEntry>& articles, int currentIndex,
+                           const std::vector<std::string>& read);
 
 // News cursor after the reader leaves `filename` (finished it, or pressed Back):
 // the next article in the source's TOC order, else the first unread article of
 // the source, else the same article. `saved` is the cursor the News page wrote
 // when it opened the article; its source wins when it names this article.
-TtlNewsResume ttlNewsResumeAfterArticle(const std::vector<TtlNewsIndexEntry>& entries,
-                                        const std::vector<std::string>& read, const std::string& filename,
-                                        const TtlNewsResume& saved);
+TtlDocResume ttlDocResumeAfterArticle(const std::vector<TtlDocIndexEntry>& entries,
+                                      const std::vector<std::string>& read, const std::string& filename,
+                                      const TtlDocResume& saved);
 
-std::string ttlFormatNewsResume(const TtlNewsResume& resume);
-bool ttlParseNewsResume(const std::string& text, TtlNewsResume& resume);
+std::string ttlFormatDocResume(const TtlDocResume& resume);
+bool ttlParseDocResume(const std::string& text, TtlDocResume& resume);
 
 // Absolute http(s) download_url wins. Otherwise GET {server}/api/sync/download/{id}.
 bool ttlBookDownloadUrl(const std::string& server, const TtlBook& book, std::string& out, std::string& error);
 
 // Accepts a JSON array of book objects. Unknown fields are ignored.
 bool ttlParseManifest(const std::string& json, std::vector<TtlBook>& books, std::string& error);
-
-// Compact news manifest: optional `#ttl-news-v1` header, then
-// `id\tsource\tsection\tsize\ttitle` per line. Filename and download URL
-// are derived from the id. Falls back to ttlParseManifest when the body is JSON.
-bool ttlParseNewsManifest(const std::string& payload, std::vector<TtlBook>& books, std::string& error);
-
-// When a news manifest is longer than maxArticles, keep a fair newest-first
-// share from every source instead of dropping quieter feeds off the end.
-void ttlCapNewsManifestFairly(std::vector<TtlBook>& books, size_t maxArticles);
 
 struct TtlFirmwareManifest {
   std::string device;

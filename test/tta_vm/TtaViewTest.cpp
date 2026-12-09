@@ -222,15 +222,6 @@ TEST(TtaView, NewsExplainsAnEmptyList) {
   EXPECT_EQ(view.docs, 0);
 }
 
-TEST(TtaView, NewsFilesAreTheNewsAppsFolders) {
-  EXPECT_EQ(tta::appPath(tta::kNewsAppId, "In"), ttl::kNewsDirectory);
-  EXPECT_EQ(tta::appPath(tta::kNewsAppId, "In", "news-index.tsv"), ttl::kNewsIndexPath);
-  EXPECT_EQ(tta::appPath(tta::kNewsAppId, "Out"), ttl::kNewsOutDirectory);
-  EXPECT_EQ(tta::appPath(tta::kNewsAppId, "Out", tta::kReadListFile), ttl::kNewsReadPath);
-  const auto doc = tta::docOfInPath(std::string(ttl::kNewsDirectory) + "/news-a.epub");
-  EXPECT_EQ(doc.appId, "news");  // the reader hands a finished article back to the app
-}
-
 TEST(TtaView, ViewImportsNeedThePermission) {
   gStore.clear();
   FakeView view;

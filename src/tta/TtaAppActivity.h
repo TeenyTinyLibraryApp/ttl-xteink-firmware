@@ -9,7 +9,7 @@
 #include <string_view>
 
 #include "activities/Activity.h"
-#include "components/NewsListView.h"
+#include "components/DocListView.h"
 #include "tta/TtaHost.h"
 #include "tta/TtaView.h"
 #include "tta/TtaVm.h"
@@ -22,7 +22,7 @@ struct ThemeMetrics;
 // VM freed). Back always leaves, so a broken app cannot trap the user; a trap stops only the app.
 //
 // Host API v2: also the app's list view (tta::ListView). The article list lives here, in a
-// NewsListView, not in the app: open/doc requests are recorded during a wasm call and served
+// DocListView, not in the app: open/doc requests are recorded during a wasm call and served
 // right after it returns, so SD reads and text wrap never count against the call budget.
 // `fromDoc` = reopened after reading a document: Back then goes to the Apps list.
 class TtaAppActivity final : public Activity, private tta::ListView {
@@ -56,7 +56,7 @@ class TtaAppActivity final : public Activity, private tta::ListView {
   tta::Vm vm_;
   tta::HostState host_;
   std::string error_;
-  std::unique_ptr<NewsListView> list_;
+  std::unique_ptr<DocListView> list_;
   std::string listIndex_;  // In/ file of a pending openList; empty = none
   int32_t listSource_ = 0;
   int32_t listRow_ = 0;

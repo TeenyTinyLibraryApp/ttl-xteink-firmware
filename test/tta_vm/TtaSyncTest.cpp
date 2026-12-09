@@ -135,14 +135,9 @@ TEST(TtaSyncPlan, ReportIsBoundedAndErrorsAreCut) {
 
 TEST(TtaSyncPlan, BuildsPortalUrlsFromTheConfiguredServerOnly) {
   const std::string server = "https://teenytinylibrary.app";
-  EXPECT_EQ(tta::appListUrl(server), server + "/api/device/apps?core=5&abi=3");
+  EXPECT_EQ(tta::appListUrl(server), server + "/api/device/apps?core=6&abi=4");
   EXPECT_EQ(tta::appDownloadUrl(server, "click", 7), server + "/api/device/apps/click/7/download");
   EXPECT_EQ(tta::appOutUrl(server, "click", "score.json"), server + "/api/device/apps/click/out?name=score.json");
   EXPECT_EQ(tta::appReportUrl(server), server + "/api/device/apps/report");
   EXPECT_EQ(tta::downloadPath("click"), "/TTL/System/Apps/.dl/click.tta");
-}
-
-TEST(TtaSyncPlan, NewsAppIdIsASafeFolderNameAndMatchesThePackedApp) {
-  EXPECT_TRUE(tta::isSafeAppId(tta::kNewsAppId));
-  EXPECT_EQ(tta::appPath(tta::kNewsAppId, "In", "news-index.tsv"), "/TTL/System/Apps/news/In/news-index.tsv");
 }

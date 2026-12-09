@@ -170,7 +170,7 @@ const char* TtaAppActivity::serveListRequest() {
   if (listIndex_.empty()) return nullptr;
   const std::string index = tta::appPath(appId_, tta::isLocalOutName(listIndex_) ? "Out" : "In", listIndex_);
   listIndex_.clear();
-  if (!list_) list_ = makeUniqueNoThrow<NewsListView>(renderer);
+  if (!list_) list_ = makeUniqueNoThrow<DocListView>(renderer);
   if (!list_) return "not enough memory";
   std::vector<std::string> read;
   tta::loadDocRead(appId_, read);
@@ -265,8 +265,7 @@ void TtaAppActivity::render(RenderLock&&) {
         if (list_ && !list_->empty()) {
           list_->draw(0, contentY, width, contentH);
         } else {
-          NewsListView::drawCenteredMessage(renderer, 0, contentY, width, contentH,
-                                            "Nothing here yet.");
+          DocListView::drawCenteredMessage(renderer, 0, contentY, width, contentH, "Nothing here yet.");
         }
         break;
       }

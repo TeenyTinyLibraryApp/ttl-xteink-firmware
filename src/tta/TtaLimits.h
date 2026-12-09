@@ -34,8 +34,9 @@ inline constexpr uint32_t kMaxFetchFileBytes = 512 * 1024;
 inline constexpr int kMaxFetchLines = 160;
 inline constexpr uint32_t kMaxFetchRunBytes = 4 * 1024 * 1024;
 inline constexpr int32_t kMaxFetchStages = 4;
-inline constexpr const char* kFetchQueueFile = "_fetch.tsv";    // Out/: written by the app
+inline constexpr const char* kFetchQueueFile = "_fetch.tsv";     // Out/: written by the app
 inline constexpr const char* kFetchResultFile = "_fetched.tsv";  // Out/: "<name>\t<result>" per G line
+inline constexpr const char* kDocIndexFile = "_index.tsv";       // Out/: a list-view app's own index
 inline constexpr uint32_t kMaxOutFileBytes = 64 * 1024;
 inline constexpr uint8_t kMaxOutFiles = 8;  // so Out/ stays <= 512 KB
 // Generic In delivery (host API v3): files the portal keeps for one app, same caps as Out.
@@ -46,7 +47,6 @@ inline constexpr uint8_t kMaxInFiles = kMaxOutFiles;
 inline constexpr uint16_t kCoreBuild = 6;
 inline constexpr uint8_t kAbi = 4;  // host API version; manifest abi must be <= this
 inline constexpr const char* kAppsRoot = "/TTL/System/Apps/";
-inline constexpr const char* kNewsAppId = "news";     // the News app: news sync writes into its In/
 inline constexpr const char* kInboxDir = ".inbox";    // Apps/.inbox/*.tta: packages waiting to be installed
 inline constexpr const char* kDownloadDir = ".dl";    // Apps/.dl/<id>.tta: a synced package on its way to the installer
 inline constexpr const char* kSwapJournal = ".swap";  // Apps/.swap: id of the app whose install is in flight

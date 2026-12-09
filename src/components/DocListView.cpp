@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Teeny Tiny Library contributors
 
-#include "components/NewsListView.h"
+#include "components/DocListView.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -69,56 +69,56 @@ void drawTick(const GfxRenderer& renderer, int cx, int cy, bool black) {
   renderer.drawLine(x2, y2, x3, y3, 2, black);
 }
 
-int firstArticleRow(const std::vector<ttl::TtlNewsTocRow>& toc, int start = 0) {
+int firstArticleRow(const std::vector<ttl::TtlDocTocRow>& toc, int start = 0) {
   for (int i = std::max(0, start); i < static_cast<int>(toc.size()); ++i) {
-    if (toc[static_cast<size_t>(i)].kind == ttl::TtlNewsTocKind::Article) return i;
+    if (toc[static_cast<size_t>(i)].kind == ttl::TtlDocTocKind::Article) return i;
   }
   return 0;
 }
 
 }  // namespace
 
-void NewsListView::load(const char* indexPath, const std::vector<std::string>& read) {
+void DocListView::load(const char* indexPath, const std::vector<std::string>& read) {
   entries_.clear();
   // Streamed, bounded and no-throw: a low-memory index read leaves the list empty instead of aborting.
-  if (!ttl::ttlLoadNewsIndexFile(indexPath, entries_)) entries_.clear();
-  read_ = ttl::ttlPruneNewsRead(read, entries_);
-  sources_ = ttl::ttlNewsSources(entries_);
+  if (!ttl::ttlLoadDocIndexFile(indexPath, entries_)) entries_.clear();
+  read_ = ttl::ttlPruneDocRead(read, entries_);
+  sources_ = ttl::ttlDocSources(entries_);
   sourceIndex_ = clampIndex(sourceIndex_, static_cast<int>(sources_.size()));
   rebuildToc();
 }
 
-void NewsListView::release() {
-  std::vector<ttl::TtlNewsIndexEntry>().swap(entries_);
-  std::vector<ttl::TtlNewsIndexEntry>().swap(articles_);
-  std::vector<ttl::TtlNewsTocRow>().swap(toc_);
-  std::vector<ttl::TtlNewsPage>().swap(pages_);
+void DocListView::release() {
+  std::vector<ttl::TtlDocIndexEntry>().swap(entries_);
+  std::vector<ttl::TtlDocIndexEntry>().swap(articles_);
+  std::vector<ttl::TtlDocTocRow>().swap(toc_);
+  std::vector<ttl::TtlDocPage>().swap(pages_);
   std::vector<std::string>().swap(read_);
   pagesSource_ = -1;
 }
 
-void NewsListView::applyScriptFont() const {
+void DocListView::applyScriptFont() const {
   // Tamil titles need a Tamil SD family registered as the UI fallback. Swap it in here, before
   // any Wi-Fi/TLS work, so the list and the download screen render Tamil instead of boxes.
-  if (!ttl::ttlNewsHasTamil(entries_))
+  if (!ttl::ttlDocHasTamil(entries_))
     return;  // keep whatever is loaded; the reader restores the saved font for other books
   ttl::ttlApplyScriptFont(renderer, "ta", "");
 }
 
-void NewsListView::rebuildToc() {
+void DocListView::rebuildToc() {
   articles_.clear();
   const std::string source = sources_.empty() ? "" : sources_[static_cast<size_t>(sourceIndex_)];
   for (const auto& entry : entries_) {
     if (!source.empty() && entry.source != source) continue;
     articles_.push_back(entry);
   }
-  toc_ = ttl::ttlBuildNewsToc(entries_, source);
+  toc_ = ttl::ttlBuildDocToc(entries_, source);
   pages_.clear();
   pagesSource_ = -1;
   focusRow_ = firstArticleRow(toc_);
 }
 
-void NewsListView::setSourceIndex(const int index) {
+void DocListView::setSourceIndex(const int index) {
   if (sources_.empty()) return;
   const int next = clampIndex(index, static_cast<int>(sources_.size()));
   if (next == sourceIndex_) return;
@@ -126,20 +126,20 @@ void NewsListView::setSourceIndex(const int index) {
   rebuildToc();
 }
 
-std::vector<ttl::TtlNewsPage> NewsListView::currentPages() const {
+std::vector<ttl::TtlDocPage> DocListView::currentPages() const {
   // Until the new source has been drawn its split is unknown: one page.
   if (pagesSource_ != sourceIndex_ || pages_.empty()) return {};
   return pages_;
 }
 
-int NewsListView::focusedArticleIndex() const {
+int DocListView::focusedArticleIndex() const {
   if (focusRow_ < 0 || focusRow_ >= static_cast<int>(toc_.size())) return -1;
   const auto& row = toc_[static_cast<size_t>(focusRow_)];
-  if (row.kind != ttl::TtlNewsTocKind::Article) return -1;
+  if (row.kind != ttl::TtlDocTocKind::Article) return -1;
   return row.articleIndex;
 }
 
-int NewsListView::articleRowHeight(const std::string& title, const int textWidth) const {
+int DocListView::articleRowHeight(const std::string& title, const int textWidth) const {
   const int font = UI_12_FONT_ID;
   const int lineH = renderer.getLineHeight(font);
   const auto lines = renderer.wrappedText(font, title.c_str(), std::max(8, textWidth), 3);
@@ -147,55 +147,55 @@ int NewsListView::articleRowHeight(const std::string& title, const int textWidth
   return count * lineH + 20;
 }
 
-void NewsListView::setCursor(const int source, const int row) {
+void DocListView::setCursor(const int source, const int row) {
   if (empty()) return;
   setSourceIndex(source);
   const bool isArticle = row >= 0 && row < static_cast<int>(toc_.size()) &&
-                         toc_[static_cast<size_t>(row)].kind == ttl::TtlNewsTocKind::Article;
+                         toc_[static_cast<size_t>(row)].kind == ttl::TtlDocTocKind::Article;
   focusRow_ = isArticle ? row : firstArticleRow(toc_);
 }
 
-const ttl::TtlNewsIndexEntry* NewsListView::focusedEntry() const {
+const ttl::TtlDocIndexEntry* DocListView::focusedEntry() const {
   const int article = focusedArticleIndex();
   if (article < 0 || article >= static_cast<int>(articles_.size())) return nullptr;
   return &articles_[static_cast<size_t>(article)];
 }
 
-void NewsListView::step(const int direction) {
+void DocListView::step(const int direction) {
   if (toc_.empty()) return;
   // Circular within the visible page: past the last item wraps to the first.
-  focusRow_ = ttl::ttlNewsStepArticleInPage(toc_, currentPages(), focusRow_, direction);
+  focusRow_ = ttl::ttlDocStepArticleInPage(toc_, currentPages(), focusRow_, direction);
 }
 
-void NewsListView::nextUnread() {
-  const auto next = ttl::ttlNewsNextUnread(entries_, sources_, read_, sourceIndex_, focusRow_);
+void DocListView::nextUnread() {
+  const auto next = ttl::ttlDocNextUnread(entries_, sources_, read_, sourceIndex_, focusRow_);
   if (next.found) setCursor(next.source, next.row);
 }
 
-void NewsListView::longStep(const int direction) {
+void DocListView::longStep(const int direction) {
   if (sources_.empty()) return;
   const auto pages = currentPages();
   const int pageCount = std::max(1, static_cast<int>(pages.size()));
-  const int page = pages.empty() ? 0 : ttl::ttlNewsPageForRow(pages, focusRow_);
-  const auto target = ttl::ttlNewsLongStep(sourceIndex_, static_cast<int>(sources_.size()), page, pageCount, direction);
+  const int page = pages.empty() ? 0 : ttl::ttlDocPageForRow(pages, focusRow_);
+  const auto target = ttl::ttlDocLongStep(sourceIndex_, static_cast<int>(sources_.size()), page, pageCount, direction);
   if (target.source != sourceIndex_) {
     setSourceIndex(target.source);  // lands on the new source's first article (page 0)
     return;
   }
   if (target.page != page) {
-    focusRow_ = ttl::ttlNewsFirstArticleOnPage(toc_, pages, target.page);
+    focusRow_ = ttl::ttlDocFirstArticleOnPage(toc_, pages, target.page);
   } else {
     focusRow_ = firstArticleRow(toc_);  // single source, single page: back to the top
   }
 }
 
-void NewsListView::hopSection(const int direction) {
+void DocListView::hopSection(const int direction) {
   if (toc_.empty()) return;
-  focusRow_ = ttl::ttlNewsTocSectionHop(toc_, focusRow_, direction);
+  focusRow_ = ttl::ttlDocTocSectionHop(toc_, focusRow_, direction);
 }
 
-void NewsListView::drawCenteredMessage(const GfxRenderer& renderer, const int x, const int y, const int width,
-                                       const int height, const char* message) {
+void DocListView::drawCenteredMessage(const GfxRenderer& renderer, const int x, const int y, const int width,
+                                      const int height, const char* message) {
   const int font = UI_12_FONT_ID;
   const auto lines = renderer.wrappedText(font, message, std::max(1, width - 24), 4);
   const int lineH = renderer.getLineHeight(font);
@@ -208,7 +208,7 @@ void NewsListView::drawCenteredMessage(const GfxRenderer& renderer, const int x,
   }
 }
 
-void NewsListView::drawBadge(const int cx, const int cy, const int number, const bool completed, const bool invert) {
+void DocListView::drawBadge(const int cx, const int cy, const int number, const bool completed, const bool invert) {
   const int radius = kBadgeSize / 2;
   const bool ink = !invert;
   if (completed) {
@@ -225,7 +225,7 @@ void NewsListView::drawBadge(const int cx, const int cy, const int number, const
   renderer.drawText(font, cx - textW / 2, cy - textH / 2, buf, ink);
 }
 
-void NewsListView::drawSourceTabs(const int x, const int y, const int width, const int height) {
+void DocListView::drawSourceTabs(const int x, const int y, const int width, const int height) {
   if (sources_.empty()) return;
   const int font = UI_10_FONT_ID;
   const int pad = 8;
@@ -269,7 +269,7 @@ void NewsListView::drawSourceTabs(const int x, const int y, const int width, con
   }
 }
 
-void NewsListView::drawToc(const int x, const int y, const int width, const int height) {
+void DocListView::drawToc(const int x, const int y, const int width, const int height) {
   const int titleFont = UI_12_FONT_ID;
   const int headingFont = UI_12_FONT_ID;
   const int textH = renderer.getLineHeight(titleFont);
@@ -284,18 +284,18 @@ void NewsListView::drawToc(const int x, const int y, const int width, const int 
   for (int i = 0; i < count; ++i) {
     const auto& row = toc_[static_cast<size_t>(i)];
     heights[static_cast<size_t>(i)] =
-        row.kind == ttl::TtlNewsTocKind::Section ? sectionH : articleRowHeight(row.label, textW);
+        row.kind == ttl::TtlDocTocKind::Section ? sectionH : articleRowHeight(row.label, textW);
   }
   if (focusRow_ < 0) focusRow_ = 0;
   if (focusRow_ >= count) focusRow_ = count - 1;
 
   // Discrete pages. When a source needs more than one, a dot row under the
   // tabs shows the page count and the active page, and costs the list some height.
-  auto pages = ttl::ttlPaginateNewsRows(toc_, heights, height);
+  auto pages = ttl::ttlPaginateDocRows(toc_, heights, height);
   int listY = y;
   int listH = height;
-  if (pages.size() > 1) pages = ttl::ttlPaginateNewsRows(toc_, heights, std::max(1, height - kPageDotsH));
-  const int page = ttl::ttlNewsPageForRow(pages, focusRow_);
+  if (pages.size() > 1) pages = ttl::ttlPaginateDocRows(toc_, heights, std::max(1, height - kPageDotsH));
+  const int page = ttl::ttlDocPageForRow(pages, focusRow_);
   pages_ = pages;
   pagesSource_ = sourceIndex_;
   if (pages.size() > 1) {
@@ -313,7 +313,7 @@ void NewsListView::drawToc(const int x, const int y, const int width, const int 
     const int rowH = heights[static_cast<size_t>(i)];
     if (cy + rowH > listY + listH && i > firstRow) break;  // never half-clip a row
     const auto& row = toc_[static_cast<size_t>(i)];
-    if (row.kind == ttl::TtlNewsTocKind::Section) {
+    if (row.kind == ttl::TtlDocTocKind::Section) {
       renderer.drawText(headingFont, x + 12, cy + (sectionH - headingH) / 2, row.label.c_str(), true,
                         EpdFontFamily::BOLD);
       cy += rowH;
@@ -323,7 +323,7 @@ void NewsListView::drawToc(const int x, const int y, const int width, const int 
     if (focused) GUI.drawHomeStyleSelection(renderer, Rect{x, cy, width, rowH});
     const int badgeCx = x + 12 + kBadgeSize / 2;
     const int badgeCy = cy + rowH / 2;
-    const bool completed = ttl::ttlNewsIsRead(read_, row.filename);
+    const bool completed = ttl::ttlDocIsRead(read_, row.filename);
     drawBadge(badgeCx, badgeCy, row.number, completed, focused && invert);
     const auto lines = renderer.wrappedText(titleFont, row.label.c_str(), textW, 3);
     int ty = cy + 10;
@@ -340,8 +340,8 @@ void NewsListView::drawToc(const int x, const int y, const int width, const int 
   }
 }
 
-void NewsListView::drawPageDots(const int x, const int y, const int width, const int height, const int pageCount,
-                                const int activePage) {
+void DocListView::drawPageDots(const int x, const int y, const int width, const int height, const int pageCount,
+                               const int activePage) {
   if (pageCount <= 1) return;
   const int pitch = std::max(2 * kPageDotRadius + 2, std::min(kPageDotPitch, (width - 24) / pageCount));
   const int total = pitch * (pageCount - 1);
@@ -357,7 +357,7 @@ void NewsListView::drawPageDots(const int x, const int y, const int width, const
   }
 }
 
-void NewsListView::draw(const int x, const int y, const int width, const int height) {
+void DocListView::draw(const int x, const int y, const int width, const int height) {
   if (empty()) return;
   drawSourceTabs(x, y, width, kSourceTabH);
   drawToc(x, y + kSourceTabH, width, std::max(1, height - kSourceTabH));

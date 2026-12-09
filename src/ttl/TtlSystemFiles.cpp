@@ -3,14 +3,13 @@
 
 #include "ttl/TtlSystemFiles.h"
 
-#include "tta/TtaLimits.h"
-
 #include <HalStorage.h>
 #include <Logging.h>
 #include <common/FsApiConstants.h>
 
 #include <algorithm>
 
+#include "tta/TtaLimits.h"
 #include "ttl/TtlSyncCore.h"
 #include "ttl/TtlSyncLog.h"
 
@@ -126,24 +125,8 @@ bool ttlEnsureSystemFolders() {
          ensureDir(kSystemOutDirectory);
 }
 
-namespace {
-void migrateNewsToApp();
-}  // namespace
-
 void ttlMigrateLegacySystemFiles() {
   if (!ttlEnsureSystemFolders()) return;
-  migrateNewsToApp();
-  // 0.11.0: "Keep news on device" is gone (the portal's 24 h window and the manifest prune decide); drop its files.
-  for (const char* path : {kLegacyNewsSeenPath, kLegacyNewsExpiredPath}) {
-    if (Storage.exists(path)) Storage.remove(path);
-  }
-
-  if (Storage.exists(kLegacyNewsIndexPath)) {
-    if (!moveOrCopy(kLegacyNewsIndexPath, kNewsIndexPath)) {
-      LOG_ERR("TTL", "Could not move news index");
-    }
-  }
-
   if (Storage.exists(kLegacySyncLogPath)) {
     if (!moveOrCopy(kLegacySyncLogPath, kSyncLogPath)) {
       LOG_ERR("TTL", "Could not move sync log");
@@ -244,9 +227,7 @@ bool ttlHeapHasRoom(const size_t bytes) {
 #endif
 }
 
-bool ttlLoadNewsIndex(std::vector<TtlNewsIndexEntry>& entries) { return ttlLoadNewsIndexFile(kNewsIndexPath, entries); }
-
-bool ttlLoadNewsIndexFile(const char* path, std::vector<TtlNewsIndexEntry>& entries) {
+bool ttlLoadDocIndexFile(const char* path, std::vector<TtlDocIndexEntry>& entries) {
   // Streamed line by line with bounded buffers: never holds the whole index as one string.
   entries.clear();
   if (!Storage.exists(path)) return true;
@@ -268,10 +249,10 @@ bool ttlLoadNewsIndexFile(const char* path, std::vector<TtlNewsIndexEntry>& entr
     if (skip) return true;
     if (entries.size() >= kMaxEntries) return true;
     if (!ttlHeapHasRoom(kMinFreeBlock)) return false;
-    TtlNewsIndexEntry entry;
-    if (!ttlParseNewsIndexLine(line, entry)) return true;  // skip one bad line, keep the rest
+    TtlDocIndexEntry entry;
+    if (!ttlParseDocIndexLine(line, entry)) return true;  // skip one bad line, keep the rest
     if (entries.size() == entries.capacity()) {
-      if (!ttlHeapHasRoom(kMinFreeBlock + (entries.capacity() + 16) * sizeof(TtlNewsIndexEntry))) return false;
+      if (!ttlHeapHasRoom(kMinFreeBlock + (entries.capacity() + 16) * sizeof(TtlDocIndexEntry))) return false;
       entries.reserve(entries.capacity() + 16);
     }
     entries.push_back(std::move(entry));
@@ -294,89 +275,18 @@ bool ttlLoadNewsIndexFile(const char* path, std::vector<TtlNewsIndexEntry>& entr
   if (ok && n > 0) ok = flush();
   file.close();
   if (!ok) {
-    LOG_ERR("TTL", "news index: low memory, %u entries dropped", static_cast<unsigned>(entries.size()));
-    std::vector<TtlNewsIndexEntry>().swap(entries);
+    LOG_ERR("TTL", "doc index: low memory, %u entries dropped", static_cast<unsigned>(entries.size()));
+    std::vector<TtlDocIndexEntry>().swap(entries);
   }
   return ok;
 }
 
-bool ttlLoadNewsRead(std::vector<std::string>& filenames) { return ttlLoadNewsReadFile(kNewsReadPath, filenames); }
-
-bool ttlLoadNewsReadFile(const char* path, std::vector<std::string>& filenames) {
+bool ttlLoadDocReadFile(const char* path, std::vector<std::string>& filenames) {
   filenames.clear();
   std::string text;
   if (!readSmallText(path, text, 4096)) return false;
-  return ttlParseNewsRead(text, filenames);
+  return ttlParseDocRead(text, filenames);
 }
-
-bool ttlSaveNewsRead(const std::vector<std::string>& filenames) {
-  return writeSmallText(kNewsReadPath, ttlFormatNewsRead(filenames));
-}
-
-void ttlPruneStoredNewsRead(const std::vector<TtlNewsIndexEntry>& entries) {
-  std::vector<std::string> read;
-  if (!ttlLoadNewsRead(read)) return;
-  const auto pruned = ttlPruneNewsRead(read, entries);
-  if (pruned != read) ttlSaveNewsRead(pruned);
-}
-
-namespace {
-
-// N4 (0.9.0): the built-in Newspaper's files move into the News app's folders, once. Articles are renamed
-// (same card: no copy, no extra space), read marks are merged, and nothing is deleted before its new copy
-// exists, so a cut only repeats the remaining steps on the next boot. The marker is written last.
-void migrateNewsToApp() {
-  if (Storage.exists(kNewsMigratedPath)) return;
-  if (!ensureDir(kNewsDirectory) || !ensureDir(kNewsOutDirectory)) return;
-  bool ok = true;
-
-  std::vector<std::string> names;  // listed first: renaming while iterating a FAT folder can skip entries
-  auto dir = Storage.open(kLegacyNewsDirectory);
-  if (dir && dir.isDirectory()) {
-    char name[128];
-    for (auto file = dir.openNextFile(); file; file = dir.openNextFile()) {
-      file.getName(name, sizeof(name));
-      if (!file.isDirectory() && ttlIsNewsFilename(name)) names.emplace_back(name);
-    }
-  }
-  if (dir) dir.close();
-  for (const auto& name : names) {
-    const std::string from = std::string(kLegacyNewsDirectory) + "/" + name;
-    const std::string to = std::string(kNewsDirectory) + "/" + name;
-    // The N2 mirror may already have put a copy in In/: keep that one.
-    if (Storage.exists(to.c_str()) ? Storage.remove(from.c_str()) : Storage.rename(from.c_str(), to.c_str())) continue;
-    LOG_ERR("TTL", "News move failed: %s", name.c_str());
-    ok = false;
-  }
-
-  // The system index is the newest (the mirror only copied it).
-  if (Storage.exists(kLegacySystemNewsIndexPath) && !Storage.replaceFile(kLegacySystemNewsIndexPath, kNewsIndexPath)) {
-    LOG_ERR("TTL", "News index move failed");
-    ok = false;
-  }
-
-  if (Storage.exists(kLegacyNewsReadPath)) {
-    std::vector<std::string> legacy;
-    std::vector<std::string> read;
-    ttlLoadNewsReadFile(kLegacyNewsReadPath, legacy);
-    ttlLoadNewsRead(read);
-    for (const auto& name : legacy) read = ttlMarkNewsRead(std::move(read), name);
-    if (ttlSaveNewsRead(read)) {
-      Storage.remove(kLegacyNewsReadPath);
-    } else {
-      ok = false;
-    }
-  }
-
-  if (Storage.exists(kLegacyNewsCursorPath)) Storage.remove(kLegacyNewsCursorPath);  // the app keeps its own cursor
-  if (Storage.exists(kLegacyNewsDirectory)) Storage.rmdir(kLegacyNewsDirectory);     // only when empty
-  if (ok && writeSmallText(kNewsMigratedPath, "1\n")) {
-    LOG_INF("TTL", "News moved to the News app: %u articles", static_cast<unsigned>(names.size()));
-    ttlAppendSyncLog("news moved to the News app: " + std::to_string(names.size()) + " articles");
-  }
-}
-
-}  // namespace
 
 bool ttlRequestFetchRetry() {
   std::string text;
@@ -406,21 +316,6 @@ std::string ttlFetchApp() {
 
 void ttlResetFetchRetry() {
   if (Storage.exists(kFetchRetryPath)) Storage.remove(kFetchRetryPath);
-}
-
-bool ttlEnsureNewsLogoFolder() {
-  return ttlEnsureSystemFolders() && ensureDir(kNewsSystemDirectory) && ensureDir(kNewsLogoDirectory);
-}
-
-std::vector<TtlNewsLogoCode> ttlLoadNewsLogoCodes() {
-  std::string text;
-  if (!readSmallText(kNewsLogoCodesPath, text, 4096)) return {};
-  return ttlParseNewsLogoCodes(text);
-}
-
-bool ttlSaveNewsLogoCodes(const std::vector<TtlNewsLogoCode>& codes) {
-  if (!ttlEnsureNewsLogoFolder()) return false;
-  return writeSmallText(kNewsLogoCodesPath, ttlFormatNewsLogoCodes(codes));
 }
 
 }  // namespace ttl

@@ -39,11 +39,6 @@ bool ttlApplyScriptFont(GfxRenderer& renderer, const std::string& lang, const st
   return savedIsTamil || SETTINGS.sessionFontFamilyName[0] != '\0';
 }
 
-void ttlApplyNewsScriptFont(GfxRenderer& renderer) {
-  std::vector<TtlNewsIndexEntry> entries;
-  if (ttlLoadNewsIndex(entries) && ttlNewsHasTamil(entries)) ttlApplyScriptFont(renderer, "ta", "");
-}
-
 int ttlTamilReaderFontId() {
   if (ttlPickScriptFontFamily({SETTINGS.readerFontFamilyName()}, "ta", "").empty()) return 0;
   return SETTINGS.getReaderFontId();

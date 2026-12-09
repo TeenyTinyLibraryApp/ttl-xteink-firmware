@@ -289,9 +289,9 @@ TEST(TtaPackage, ManifestRulesAbiMinCoreAndBuildOrder) {
   EXPECT_EQ(tta::checkManifest(manifestFrom(R"({"schema":1,"id":"a","build":1})"), v2, false),
             tta::InstallError::NotNewer);
   EXPECT_EQ(tta::checkManifest(manifestFrom(R"({"schema":1,"id":"a","build":1})"), v2, true), tta::InstallError::None);
-  EXPECT_EQ(tta::checkManifest(manifestFrom(R"({"schema":1,"id":"a","build":9,"minCore":6})"), none, false),
+  EXPECT_EQ(tta::checkManifest(manifestFrom(R"({"schema":1,"id":"a","build":9,"minCore":7})"), none, false),
             tta::InstallError::NeedsUpdate);
-  EXPECT_EQ(tta::checkManifest(manifestFrom(R"({"schema":1,"id":"a","build":9,"abi":4})"), none, true),
+  EXPECT_EQ(tta::checkManifest(manifestFrom(R"({"schema":1,"id":"a","build":9,"abi":5})"), none, true),
             tta::InstallError::NeedsUpdate);  // `force` never overrides the core check
 }
 

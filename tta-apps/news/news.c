@@ -57,10 +57,13 @@ static void put(const char* s, int32_t n) {
     out[outLen++] = (c == '\t' || c == '\n' || c == '\r') ? ' ' : c;  // fields never break the TSV
   }
 }
-static void putz(const char* s) { put(s, slen(s)); }
 static void putRaw(char c) {
   if (outLen == OUT_CAP) outFlush();
   out[outLen++] = c;
+}
+// Literals only: their tabs and newlines are the TSV structure.
+static void putz(const char* s) {
+  while (*s) putRaw(*s++);
 }
 static void putNum(uint32_t v) {
   char d[12];

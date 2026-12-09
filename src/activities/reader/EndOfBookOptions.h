@@ -15,10 +15,10 @@ class MappedInputManager;
 // plain-title look and behavior.
 class EndOfBookOptions : private UiAppHost {
  public:
-  enum class Action { None, Redraw, OpenBook, GoHome, LastPage, OpenNews };
+  enum class Action { None, Redraw, OpenBook, GoHome, LastPage, OpenApp };
 
   static constexpr size_t MAX_SUGGESTIONS = 3;
-  static constexpr size_t MAX_NEWS_SOURCES = 16;
+  static constexpr size_t MAX_APP_SOURCES = 16;
 
   explicit EndOfBookOptions(GfxRenderer& renderer);
 
@@ -51,7 +51,8 @@ class EndOfBookOptions : private UiAppHost {
 
   GfxRenderer& renderer;
   std::string folder;
-  bool newsMode = false;
+  bool appMode = false;
+  std::string appTitle;  // the app whose document this is (appMode)
   // Written by the render task in loadOnce(), immutable afterwards; the main task only
   // reads it after isLoaded is observed true (acquire), so no further locking is needed.
   std::vector<std::string> names;
@@ -64,7 +65,7 @@ class EndOfBookOptions : private UiAppHost {
   // buildListScreen(): names.size() is capped at MAX_SUGGESTIONS and never
   // changes afterward, so a fixed-capacity array avoids any heap allocation
   // for the row list, both at load time and every subsequent repaint.
-  static constexpr size_t MAX_ROWS = MAX_NEWS_SOURCES + 1;  // + the trailing "Home" row
+  static constexpr size_t MAX_ROWS = MAX_APP_SOURCES + 1;  // + the trailing "Home" row
   std::string rowLabels[MAX_ROWS];
   freeink::ui::ListItem rowItems[MAX_ROWS]{};
   size_t rowCount = 0;
@@ -74,5 +75,4 @@ class EndOfBookOptions : private UiAppHost {
   int tappedRow = -1;
 
   std::string fullPath(size_t index) const;
-  const std::string& newsSource(size_t index) const;
 };

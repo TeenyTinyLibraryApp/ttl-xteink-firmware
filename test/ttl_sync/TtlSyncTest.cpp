@@ -21,7 +21,7 @@ std::string repoFile(const std::string& relative) { return readFile(std::string(
 }  // namespace
 
 TEST(TtlVersion, LabelIsTheRelease) {
-  EXPECT_STREQ(ttl::kVersionNumber, "0.11.0");
+  EXPECT_STREQ(ttl::kVersionNumber, "0.12.0");
   EXPECT_EQ(std::string(ttl::kVersionLabel), std::string("TTL ") + ttl::kVersionNumber);
   EXPECT_TRUE(ttl::kFirmwareOtaEnabled);
   EXPECT_STREQ(ttl::kDefaultServerUrl, "https://teenytinylibrary.app");
@@ -40,8 +40,8 @@ TEST(TtlVersion, LabelIsTheRelease) {
 
 TEST(TtlVersion, ReleaseSourcesKeepTheVersion) {
   const std::string ini = repoFile("platformio.ini");
-  EXPECT_NE(ini.find("version = 0.11.0"), std::string::npos);
-  EXPECT_NE(ini.find("-DTTL_VERSION_NUMBER=\\\"0.11.0\\\""), std::string::npos);
+  EXPECT_NE(ini.find("version = 0.12.0"), std::string::npos);
+  EXPECT_NE(ini.find("-DTTL_VERSION_NUMBER=\\\"0.12.0\\\""), std::string::npos);
   EXPECT_NE(ini.find("-DTTL_DISABLE_FIRMWARE_OTA=1"), std::string::npos);
   EXPECT_EQ(ini.find("-DCROSSPOINT_VERSION=\\\"${crosspoint.version}\\\""), std::string::npos);
   EXPECT_NE(ini.find("-DCROSSPOINT_VERSION=\\\"TTL ${crosspoint.version}\\\""), std::string::npos);
@@ -73,18 +73,6 @@ TEST(TtlUrl, NormalizesThePortalRoot) {
   EXPECT_TRUE(out.empty());
   EXPECT_FALSE(ttl::ttlNormalizeServerUrl("ftp://teenytinylibrary.app", out, error));
   EXPECT_FALSE(ttl::ttlNormalizeServerUrl("https://teenytinylibrary.app/path?x=1", out, error));
-}
-
-TEST(TtlNews, UsesTheManifestShapedNewsList) {
-  EXPECT_EQ(ttl::ttlNewsManifestUrl("https://teenytinylibrary.app"),
-            "https://teenytinylibrary.app/api/device/news?format=tsv");
-  EXPECT_EQ(ttl::ttlNewsArticleUrl("https://teenytinylibrary.app", "d12c1ad18a58481a00dc"),
-            "https://teenytinylibrary.app/api/device/news/d12c1ad18a58481a00dc");
-  EXPECT_STREQ(ttl::kNewsDirectory, "/TTL/System/Apps/news/In");
-  EXPECT_STREQ(ttl::kNewsIndexPath, "/TTL/System/Apps/news/In/news-index.tsv");
-  EXPECT_STREQ(ttl::kLegacyNewsDirectory, "/TTL/News");
-  EXPECT_STREQ(ttl::kLegacySystemNewsIndexPath, "/TTL/System/In/news-index.tsv");
-  EXPECT_STREQ(ttl::kLegacyNewsIndexPath, "/TTL/News/index.tsv");
 }
 
 TEST(TtlSystemFiles, BuildsTheUploadUrl) {
@@ -130,14 +118,6 @@ TEST(TtlSystemFiles, CapsACrashReportToHeaderAndTail) {
   EXPECT_EQ(ttl::ttlCapDiagnosticText("short", 100), "short");
 }
 
-TEST(TtlNews, OwnsOnlyNewsArticleFiles) {
-  EXPECT_TRUE(ttl::ttlIsNewsFilename("news-0123456789abcdef0123.epub"));
-  EXPECT_FALSE(ttl::ttlIsNewsFilename("news-.epub"));
-  EXPECT_FALSE(ttl::ttlIsNewsFilename("Dune.epub"));
-  EXPECT_FALSE(ttl::ttlIsNewsFilename("news-abc.txt"));
-  EXPECT_FALSE(ttl::ttlIsNewsFilename("sub/news-abc.epub"));
-}
-
 TEST(TtlNews, ParsesOptionalSourceAndSection) {
   const char* json =
       "[{\"id\":\"a1\",\"title\":\"A tale\",\"author\":\"The Hindu\",\"filename\":\"news-a1.epub\","
@@ -150,78 +130,47 @@ TEST(TtlNews, ParsesOptionalSourceAndSection) {
   EXPECT_EQ(books[0].section, "Sport");
 }
 
-TEST(TtlNews, BuildsAndParsesTheHeadlineIndex) {
-  const std::string line = ttl::ttlFormatNewsIndexLine({"news-abc.epub", "BBC News", "World", "A story now"});
-  EXPECT_EQ(std::count(line.begin(), line.end(), '\t'), 3);
-  EXPECT_EQ(line.back(), '\n');
-  EXPECT_EQ(ttl::ttlSanitizeTsvField(std::string("A") + "\t" + "B\r\nC"), "A B  C");
-  EXPECT_EQ(ttl::ttlSanitizeTsvField("plain"), "plain");
-
-  std::vector<ttl::TtlNewsIndexEntry> entries;
-  const std::string text = std::string("news-a.epub") + "\t" + "The Hindu" + "\t" + "India" + "\t" + "First" + "\n" +
-                           "news-b.epub" + "\t" + "The Hindu" + "\t" + "Sport" + "\t" + "Second" + "\n" +
-                           "news-c.epub" + "\t" + "BBC News" + "\t" + "World" + "\t" + "Third" + "\n";
-  ASSERT_TRUE(ttl::ttlParseNewsIndex(text, entries));
-  ASSERT_EQ(entries.size(), 3u);
-  EXPECT_EQ(entries[0].source, "The Hindu");
-  EXPECT_EQ(entries[0].section, "India");
-  EXPECT_EQ(entries[0].title, "First");
-  const auto sources = ttl::ttlNewsSources(entries);
-  ASSERT_EQ(sources.size(), 2u);
-  EXPECT_EQ(sources[0], "The Hindu");
-  EXPECT_EQ(sources[1], "BBC News");
-  const auto sections = ttl::ttlNewsSections(entries, "The Hindu");
-  ASSERT_EQ(sections.size(), 2u);
-  EXPECT_EQ(sections[0], "India");
-  EXPECT_EQ(sections[1], "Sport");
-  EXPECT_TRUE(ttl::ttlIsNewsBookPath("/TTL/System/Apps/news/In/news-a.epub"));
-  EXPECT_FALSE(ttl::ttlIsNewsBookPath("/TTL/News/news-a.epub"));  // moved at boot in 0.9.0
-  EXPECT_FALSE(ttl::ttlIsNewsBookPath("/TTL/System/Apps/news/Input/news-a.epub"));
-  EXPECT_FALSE(ttl::ttlIsNewsBookPath("/TTL/System/Apps/news/In/"));
-  EXPECT_FALSE(ttl::ttlIsNewsBookPath("/TTL/Dune.epub"));
-}
-
 TEST(TtlNews, BuildsAFullWidthTocAndHopsSections) {
-  const std::vector<ttl::TtlNewsIndexEntry> entries = {
+  const std::vector<ttl::TtlDocIndexEntry> entries = {
       {"news-a.epub", "The Hindu", "India", "First India"}, {"news-b.epub", "The Hindu", "India", "Second India"},
       {"news-c.epub", "The Hindu", "Sport", "First Sport"}, {"news-d.epub", "The Hindu", "Sport", "Second Sport"},
       {"news-e.epub", "BBC News", "World", "Only World"},
   };
-  const auto hindu = ttl::ttlBuildNewsToc(entries, "The Hindu");
+  const auto hindu = ttl::ttlBuildDocToc(entries, "The Hindu");
   ASSERT_EQ(hindu.size(), 6u);
-  EXPECT_EQ(hindu[0].kind, ttl::TtlNewsTocKind::Section);
+  EXPECT_EQ(hindu[0].kind, ttl::TtlDocTocKind::Section);
   EXPECT_EQ(hindu[0].label, "India");
-  EXPECT_EQ(hindu[1].kind, ttl::TtlNewsTocKind::Article);
+  EXPECT_EQ(hindu[1].kind, ttl::TtlDocTocKind::Article);
   EXPECT_EQ(hindu[1].number, 1);
   EXPECT_EQ(hindu[1].articleIndex, 0);
   EXPECT_EQ(hindu[2].number, 2);
-  EXPECT_EQ(hindu[3].kind, ttl::TtlNewsTocKind::Section);
+  EXPECT_EQ(hindu[3].kind, ttl::TtlDocTocKind::Section);
   EXPECT_EQ(hindu[3].label, "Sport");
   EXPECT_EQ(hindu[4].number, 3);
   EXPECT_EQ(hindu[4].articleIndex, 2);
-  EXPECT_EQ(ttl::ttlNewsTocSectionHop(hindu, 1, 1), 4);
-  EXPECT_EQ(ttl::ttlNewsTocSectionHop(hindu, 4, 1), 4);
-  EXPECT_EQ(ttl::ttlNewsTocSectionHop(hindu, 4, -1), 1);
-  EXPECT_EQ(ttl::ttlNewsTocSectionHop(hindu, 1, -1), 1);
-  EXPECT_EQ(ttl::ttlNewsTocSectionHop(hindu, 0, 1), 4);
+  EXPECT_EQ(ttl::ttlDocTocSectionHop(hindu, 1, 1), 4);
+  EXPECT_EQ(ttl::ttlDocTocSectionHop(hindu, 4, 1), 4);
+  EXPECT_EQ(ttl::ttlDocTocSectionHop(hindu, 4, -1), 1);
+  EXPECT_EQ(ttl::ttlDocTocSectionHop(hindu, 1, -1), 1);
+  EXPECT_EQ(ttl::ttlDocTocSectionHop(hindu, 0, 1), 4);
 
-  const auto bbc = ttl::ttlBuildNewsToc(entries, "BBC News");
+  const auto bbc = ttl::ttlBuildDocToc(entries, "BBC News");
   ASSERT_EQ(bbc.size(), 1u);
-  EXPECT_EQ(bbc[0].kind, ttl::TtlNewsTocKind::Article);
+  EXPECT_EQ(bbc[0].kind, ttl::TtlDocTocKind::Article);
   EXPECT_EQ(bbc[0].label, "Only World");
   EXPECT_EQ(bbc[0].number, 1);
-  EXPECT_EQ(ttl::ttlNewsTocSectionHop(bbc, 0, 1), 0);
+  EXPECT_EQ(ttl::ttlDocTocSectionHop(bbc, 0, 1), 0);
 }
 
 TEST(TtlNews, ParsesEmptyOrMissingHeadlineIndexWithoutSources) {
-  std::vector<ttl::TtlNewsIndexEntry> entries;
-  EXPECT_TRUE(ttl::ttlParseNewsIndex("", entries));
+  std::vector<ttl::TtlDocIndexEntry> entries;
+  EXPECT_TRUE(ttl::ttlParseDocIndex("", entries));
   EXPECT_TRUE(entries.empty());
-  EXPECT_TRUE(ttl::ttlParseNewsIndex("\n\r\n", entries));
+  EXPECT_TRUE(ttl::ttlParseDocIndex("\n\r\n", entries));
   EXPECT_TRUE(entries.empty());
-  EXPECT_TRUE(ttl::ttlNewsSources(entries).empty());
-  EXPECT_TRUE(ttl::ttlNewsSections(entries, "The Hindu").empty());
-  EXPECT_TRUE(ttl::ttlNewsSections({}, "").empty());
+  EXPECT_TRUE(ttl::ttlDocSources(entries).empty());
+  EXPECT_TRUE(ttl::ttlDocSections(entries, "The Hindu").empty());
+  EXPECT_TRUE(ttl::ttlDocSections({}, "").empty());
 }
 
 TEST(TtlSyncError, DescribesRejectedTokensAndBookErrors) {
@@ -462,134 +411,45 @@ TEST(TtlLog, SummaryAndLinesStaySingleLine) {
   EXPECT_EQ(ttl::ttlFormatLogLine("2026-01-01T00:00:00Z", "saved\nTamil"), "2026-01-01T00:00:00Z saved Tamil");
 }
 
-TEST(TtlNewsRead, MarksLoadsAndPrunesCompletedFilenames) {
-  EXPECT_STREQ(ttl::kNewsReadPath, "/TTL/System/Apps/news/Out/read.txt");
-  EXPECT_STREQ(ttl::kLegacyNewsReadPath, "/TTL/System/In/news-read.txt");
-  EXPECT_STREQ(ttl::kLegacyNewsCursorPath, "/TTL/System/In/news-cursor.txt");
-  EXPECT_EQ(ttl::ttlNewsFilenameFromPath("/TTL/News/news-abc.epub"), "news-abc.epub");
-  EXPECT_EQ(ttl::ttlNewsFilenameFromPath("news-abc.epub"), "news-abc.epub");
-
-  std::vector<std::string> read;
-  EXPECT_TRUE(ttl::ttlParseNewsRead("# comment\nnews-a.epub\n\nnews-b.epub\nnews-a.epub\n", read));
-  EXPECT_EQ(read, (std::vector<std::string>{"news-a.epub", "news-b.epub"}));
-  EXPECT_TRUE(ttl::ttlNewsIsRead(read, "news-a.epub"));
-  EXPECT_FALSE(ttl::ttlNewsIsRead(read, "news-c.epub"));
-  EXPECT_EQ(ttl::ttlFormatNewsRead(read), "news-a.epub\nnews-b.epub\n");
-
-  const auto marked = ttl::ttlMarkNewsRead(read, "news-c.epub");
-  EXPECT_EQ(marked, (std::vector<std::string>{"news-a.epub", "news-b.epub", "news-c.epub"}));
-  EXPECT_EQ(ttl::ttlMarkNewsRead(marked, "news-a.epub"), marked);
-
-  std::vector<ttl::TtlNewsIndexEntry> entries;
-  entries.push_back({"news-a.epub", "The Hindu", "Top", "One"});
-  entries.push_back({"news-c.epub", "The Hindu", "World", "Three"});
-  EXPECT_EQ(ttl::ttlPruneNewsRead(marked, entries), (std::vector<std::string>{"news-a.epub", "news-c.epub"}));
-}
-
-TEST(TtlNewsRead, SelectsTheNextArticleInTheSection) {
-  std::vector<ttl::TtlNewsIndexEntry> articles = {
+TEST(TtlDocRead, SelectsTheNextArticleInTheSection) {
+  std::vector<ttl::TtlDocIndexEntry> articles = {
       {"news-a.epub", "The Hindu", "Top", "One"},
       {"news-b.epub", "The Hindu", "Top", "Two"},
       {"news-c.epub", "The Hindu", "Top", "Three"},
   };
   const std::vector<std::string> none;
-  EXPECT_EQ(ttl::ttlNextNewsArticleIndex(articles, 0, none), 1);
-  EXPECT_EQ(ttl::ttlNextNewsArticleIndex(articles, 1, none), 2);
+  EXPECT_EQ(ttl::ttlNextDocArticleIndex(articles, 0, none), 1);
+  EXPECT_EQ(ttl::ttlNextDocArticleIndex(articles, 1, none), 2);
 
   // Last item: prefer the first unread (A was just marked read).
-  const auto afterC = ttl::ttlMarkNewsRead(none, "news-c.epub");
-  EXPECT_EQ(ttl::ttlNextNewsArticleIndex(articles, 2, afterC), 0);
+  const auto afterC = ttl::ttlMarkDocRead(none, "news-c.epub");
+  EXPECT_EQ(ttl::ttlNextDocArticleIndex(articles, 2, afterC), 0);
 
-  const auto aAndC = ttl::ttlMarkNewsRead(afterC, "news-a.epub");
-  EXPECT_EQ(ttl::ttlNextNewsArticleIndex(articles, 2, aAndC), 1);
+  const auto aAndC = ttl::ttlMarkDocRead(afterC, "news-a.epub");
+  EXPECT_EQ(ttl::ttlNextDocArticleIndex(articles, 2, aAndC), 1);
 
-  const auto all = ttl::ttlMarkNewsRead(aAndC, "news-b.epub");
-  EXPECT_EQ(ttl::ttlNextNewsArticleIndex(articles, 2, all), 2);
-  EXPECT_EQ(ttl::ttlNextNewsArticleIndex({}, 0, none), 0);
+  const auto all = ttl::ttlMarkDocRead(aAndC, "news-b.epub");
+  EXPECT_EQ(ttl::ttlNextDocArticleIndex(articles, 2, all), 2);
+  EXPECT_EQ(ttl::ttlNextDocArticleIndex({}, 0, none), 0);
 
-  ttl::TtlNewsResume resume;
+  ttl::TtlDocResume resume;
   resume.source = "The Hindu";
   resume.section = "All";
   resume.articleFilename = "news-b.epub";
-  EXPECT_EQ(ttl::ttlFormatNewsResume(resume), "The Hindu\tAll\tnews-b.epub\n");
-  ttl::TtlNewsResume parsed;
-  EXPECT_TRUE(ttl::ttlParseNewsResume("The Hindu\tAll\tnews-b.epub\n", parsed));
+  EXPECT_EQ(ttl::ttlFormatDocResume(resume), "The Hindu\tAll\tnews-b.epub\n");
+  ttl::TtlDocResume parsed;
+  EXPECT_TRUE(ttl::ttlParseDocResume("The Hindu\tAll\tnews-b.epub\n", parsed));
   EXPECT_EQ(parsed.source, "The Hindu");
   EXPECT_EQ(parsed.section, "All");
   EXPECT_EQ(parsed.articleFilename, "news-b.epub");
 }
 
-TEST(TtlNews, ParsesACompactTsvManifest) {
-  const char* tsv =
-      "#ttl-news-v1\n"
-      "abc123\tThe Hindu\tTop\t4321\tA headline with a long wrap title\n"
-      "def456\tBBC News\tWorld\t1111\tSecond story\n"
-      "\n"
-      "ghi789\tArs Technica\t\t2000\tTabs  become spaces already\n";
-  std::vector<ttl::TtlBook> books;
-  std::string error;
-  ASSERT_TRUE(ttl::ttlParseNewsManifest(tsv, books, error)) << error;
-  ASSERT_EQ(books.size(), 3u);
-  EXPECT_EQ(books[0].id, "abc123");
-  EXPECT_EQ(books[0].source, "The Hindu");
-  EXPECT_EQ(books[0].section, "Top");
-  EXPECT_EQ(books[0].fileSize, 4321u);
-  EXPECT_TRUE(books[0].hasFileSize);
-  EXPECT_EQ(books[0].title, "A headline with a long wrap title");
-  EXPECT_EQ(books[0].filename, "news-abc123.epub");
-  EXPECT_TRUE(books[0].downloadUrl.empty());
-  EXPECT_EQ(books[1].source, "BBC News");
-  EXPECT_EQ(books[2].section, "Top");
-  EXPECT_EQ(books[2].filename, "news-ghi789.epub");
-
-  const char* json =
-      "[{\"id\":\"zzz999\",\"title\":\"JSON fallback\",\"source\":\"Al Jazeera\",\"section\":\"World\","
-      "\"filename\":\"news-zzz999.epub\",\"file_size\":9}]";
-  books.clear();
-  ASSERT_TRUE(ttl::ttlParseNewsManifest(json, books, error)) << error;
-  ASSERT_EQ(books.size(), 1u);
-  EXPECT_EQ(books[0].id, "zzz999");
-  EXPECT_EQ(books[0].source, "Al Jazeera");
-}
-
-TEST(TtlNews, CapsAManifestFairlyAcrossSources) {
-  std::vector<ttl::TtlBook> books;
-  const char* sources[] = {"The Hindu", "BBC News", "Ars Technica"};
-  for (int i = 0; i < 12; ++i) {
-    for (const char* source : sources) {
-      ttl::TtlBook book;
-      book.source = source;
-      book.author = source;
-      book.title = std::string(source) + " " + std::to_string(i);
-      book.filename = std::string("news-") + source[0] + std::to_string(i) + ".epub";
-      books.push_back(std::move(book));
-    }
-  }
-  ASSERT_EQ(books.size(), 36u);
-  ttl::ttlCapNewsManifestFairly(books, 12);
-  ASSERT_EQ(books.size(), 12u);
-  int hindu = 0, bbc = 0, ars = 0;
-  for (const auto& book : books) {
-    if (book.source == "The Hindu")
-      ++hindu;
-    else if (book.source == "BBC News")
-      ++bbc;
-    else if (book.source == "Ars Technica")
-      ++ars;
-  }
-  EXPECT_EQ(hindu, 4);
-  EXPECT_EQ(bbc, 4);
-  EXPECT_EQ(ars, 4);
-  ttl::ttlCapNewsManifestFairly(books, 12);
-  EXPECT_EQ(books.size(), 12u);
-}
-
 namespace {
 
-std::vector<ttl::TtlNewsTocRow> articleRows(int count) {
-  std::vector<ttl::TtlNewsTocRow> rows(static_cast<size_t>(count));
+std::vector<ttl::TtlDocTocRow> articleRows(int count) {
+  std::vector<ttl::TtlDocTocRow> rows(static_cast<size_t>(count));
   for (int i = 0; i < count; ++i) {
-    rows[static_cast<size_t>(i)].kind = ttl::TtlNewsTocKind::Article;
+    rows[static_cast<size_t>(i)].kind = ttl::TtlDocTocKind::Article;
     rows[static_cast<size_t>(i)].articleIndex = i;
     rows[static_cast<size_t>(i)].number = i + 1;
   }
@@ -598,27 +458,27 @@ std::vector<ttl::TtlNewsTocRow> articleRows(int count) {
 
 }  // namespace
 
-TEST(TtlNewsPaging, StepsArticlesAndSkipsHeadingsWithoutWrapping) {
-  const std::vector<ttl::TtlNewsIndexEntry> entries = {
+TEST(TtlDocPaging, StepsArticlesAndSkipsHeadingsWithoutWrapping) {
+  const std::vector<ttl::TtlDocIndexEntry> entries = {
       {"news-a.epub", "The Hindu", "India", "A"},
       {"news-b.epub", "The Hindu", "India", "B"},
       {"news-c.epub", "The Hindu", "Sport", "C"},
   };
-  const auto rows = ttl::ttlBuildNewsToc(entries, "The Hindu");  // India, A, B, Sport, C
+  const auto rows = ttl::ttlBuildDocToc(entries, "The Hindu");  // India, A, B, Sport, C
   ASSERT_EQ(rows.size(), 5u);
-  EXPECT_EQ(ttl::ttlNewsTocStepArticle(rows, 1, 1), 2);
-  EXPECT_EQ(ttl::ttlNewsTocStepArticle(rows, 2, 1), 4);  // jumps over the Sport heading
-  EXPECT_EQ(ttl::ttlNewsTocStepArticle(rows, 4, 1), 4);  // clamps at the last article
-  EXPECT_EQ(ttl::ttlNewsTocStepArticle(rows, 4, -1), 2);
-  EXPECT_EQ(ttl::ttlNewsTocStepArticle(rows, 1, -1), 1);  // clamps at the first article
-  EXPECT_EQ(ttl::ttlNewsTocStepArticle(rows, 0, 1), 1);   // from a heading
-  EXPECT_EQ(ttl::ttlNewsTocStepArticle({}, 0, 1), 0);
+  EXPECT_EQ(ttl::ttlDocTocStepArticle(rows, 1, 1), 2);
+  EXPECT_EQ(ttl::ttlDocTocStepArticle(rows, 2, 1), 4);  // jumps over the Sport heading
+  EXPECT_EQ(ttl::ttlDocTocStepArticle(rows, 4, 1), 4);  // clamps at the last article
+  EXPECT_EQ(ttl::ttlDocTocStepArticle(rows, 4, -1), 2);
+  EXPECT_EQ(ttl::ttlDocTocStepArticle(rows, 1, -1), 1);  // clamps at the first article
+  EXPECT_EQ(ttl::ttlDocTocStepArticle(rows, 0, 1), 1);   // from a heading
+  EXPECT_EQ(ttl::ttlDocTocStepArticle({}, 0, 1), 0);
 }
 
-TEST(TtlNewsPaging, SplitsRowsIntoDiscretePages) {
+TEST(TtlDocPaging, SplitsRowsIntoDiscretePages) {
   const auto rows = articleRows(7);
   const std::vector<int> heights(7, 100);
-  const auto pages = ttl::ttlPaginateNewsRows(rows, heights, 350);  // 3 rows per page
+  const auto pages = ttl::ttlPaginateDocRows(rows, heights, 350);  // 3 rows per page
   ASSERT_EQ(pages.size(), 3u);
   EXPECT_EQ(pages[0].first, 0);
   EXPECT_EQ(pages[0].count, 3);
@@ -626,41 +486,41 @@ TEST(TtlNewsPaging, SplitsRowsIntoDiscretePages) {
   EXPECT_EQ(pages[1].count, 3);
   EXPECT_EQ(pages[2].first, 6);
   EXPECT_EQ(pages[2].count, 1);
-  EXPECT_EQ(ttl::ttlNewsPageForRow(pages, 0), 0);
-  EXPECT_EQ(ttl::ttlNewsPageForRow(pages, 2), 0);
-  EXPECT_EQ(ttl::ttlNewsPageForRow(pages, 3), 1);
-  EXPECT_EQ(ttl::ttlNewsPageForRow(pages, 6), 2);
-  EXPECT_EQ(ttl::ttlNewsPageForRow(pages, 99), 2);
-  EXPECT_EQ(ttl::ttlNewsPageForRow({}, 3), 0);
+  EXPECT_EQ(ttl::ttlDocPageForRow(pages, 0), 0);
+  EXPECT_EQ(ttl::ttlDocPageForRow(pages, 2), 0);
+  EXPECT_EQ(ttl::ttlDocPageForRow(pages, 3), 1);
+  EXPECT_EQ(ttl::ttlDocPageForRow(pages, 6), 2);
+  EXPECT_EQ(ttl::ttlDocPageForRow(pages, 99), 2);
+  EXPECT_EQ(ttl::ttlDocPageForRow({}, 3), 0);
 
   // Everything fits: one page, so the UI draws no dots.
-  EXPECT_EQ(ttl::ttlPaginateNewsRows(rows, heights, 700).size(), 1u);
-  EXPECT_TRUE(ttl::ttlPaginateNewsRows({}, {}, 700).empty());
+  EXPECT_EQ(ttl::ttlPaginateDocRows(rows, heights, 700).size(), 1u);
+  EXPECT_TRUE(ttl::ttlPaginateDocRows({}, {}, 700).empty());
 }
 
-TEST(TtlNewsPaging, TallRowsGetTheirOwnPageAndHeadingsStayWithTheirArticle) {
+TEST(TtlDocPaging, TallRowsGetTheirOwnPageAndHeadingsStayWithTheirArticle) {
   const auto rows = articleRows(2);
-  EXPECT_EQ(ttl::ttlPaginateNewsRows(rows, {900, 50}, 300).size(), 2u);
+  EXPECT_EQ(ttl::ttlPaginateDocRows(rows, {900, 50}, 300).size(), 2u);
 
-  const std::vector<ttl::TtlNewsIndexEntry> entries = {
+  const std::vector<ttl::TtlDocIndexEntry> entries = {
       {"news-a.epub", "S", "One", "A"},
       {"news-b.epub", "S", "One", "B"},
       {"news-c.epub", "S", "Two", "C"},
   };
-  const auto toc = ttl::ttlBuildNewsToc(entries, "S");  // One, A, B, Two, C
+  const auto toc = ttl::ttlBuildDocToc(entries, "S");  // One, A, B, Two, C
   ASSERT_EQ(toc.size(), 5u);
   // Page 1 would end on the "Two" heading; the heading moves to page 2 with C.
-  const auto pages = ttl::ttlPaginateNewsRows(toc, {40, 100, 100, 40, 100}, 290);
+  const auto pages = ttl::ttlPaginateDocRows(toc, {40, 100, 100, 40, 100}, 290);
   ASSERT_EQ(pages.size(), 2u);
   EXPECT_EQ(pages[0].first, 0);
   EXPECT_EQ(pages[0].count, 3);
   EXPECT_EQ(pages[1].first, 3);
   EXPECT_EQ(pages[1].count, 2);
-  EXPECT_EQ(toc[static_cast<size_t>(pages[1].first)].kind, ttl::TtlNewsTocKind::Section);
+  EXPECT_EQ(toc[static_cast<size_t>(pages[1].first)].kind, ttl::TtlDocTocKind::Section);
 }
 
-TEST(TtlNewsBack, SelectsTheNextArticleOfTheSourceInTocOrder) {
-  const std::vector<ttl::TtlNewsIndexEntry> entries = {
+TEST(TtlDocBack, SelectsTheNextArticleOfTheSourceInTocOrder) {
+  const std::vector<ttl::TtlDocIndexEntry> entries = {
       {"news-a.epub", "The Hindu", "India", "A"},
       {"news-b.epub", "The Hindu", "India", "B"},
       {"news-c.epub", "The Hindu", "Sport", "C"},
@@ -668,59 +528,59 @@ TEST(TtlNewsBack, SelectsTheNextArticleOfTheSourceInTocOrder) {
   };
   const std::vector<std::string> none;
 
-  ttl::TtlNewsResume saved;
+  ttl::TtlDocResume saved;
   saved.source = "The Hindu";
   saved.section = "India";
   saved.articleFilename = "news-a.epub";
-  auto resume = ttl::ttlNewsResumeAfterArticle(entries, none, "news-a.epub", saved);
+  auto resume = ttl::ttlDocResumeAfterArticle(entries, none, "news-a.epub", saved);
   EXPECT_EQ(resume.source, "The Hindu");
   EXPECT_EQ(resume.articleFilename, "news-b.epub");
   EXPECT_EQ(resume.section, "India");
 
   // The next article may sit in the next section of the same source.
   saved.articleFilename = "news-b.epub";
-  resume = ttl::ttlNewsResumeAfterArticle(entries, none, "news-b.epub", saved);
+  resume = ttl::ttlDocResumeAfterArticle(entries, none, "news-b.epub", saved);
   EXPECT_EQ(resume.articleFilename, "news-c.epub");
   EXPECT_EQ(resume.section, "Sport");
 
   // Without a saved cursor the source comes from the index.
-  resume = ttl::ttlNewsResumeAfterArticle(entries, none, "news-a.epub", {});
+  resume = ttl::ttlDocResumeAfterArticle(entries, none, "news-a.epub", {});
   EXPECT_EQ(resume.source, "The Hindu");
   EXPECT_EQ(resume.articleFilename, "news-b.epub");
 
   // Last article: wrap to the first unread, else stay put. Never leaves the source.
   saved.articleFilename = "news-c.epub";
-  resume = ttl::ttlNewsResumeAfterArticle(entries, {"news-a.epub"}, "news-c.epub", saved);
+  resume = ttl::ttlDocResumeAfterArticle(entries, {"news-a.epub"}, "news-c.epub", saved);
   EXPECT_EQ(resume.articleFilename, "news-b.epub");
-  resume = ttl::ttlNewsResumeAfterArticle(entries, {"news-a.epub", "news-b.epub", "news-c.epub"}, "news-c.epub", saved);
+  resume = ttl::ttlDocResumeAfterArticle(entries, {"news-a.epub", "news-b.epub", "news-c.epub"}, "news-c.epub", saved);
   EXPECT_EQ(resume.articleFilename, "news-c.epub");
   EXPECT_EQ(resume.source, "The Hindu");
 
   // A single-article source stays on that article.
-  resume = ttl::ttlNewsResumeAfterArticle(entries, none, "news-d.epub", {});
+  resume = ttl::ttlDocResumeAfterArticle(entries, none, "news-d.epub", {});
   EXPECT_EQ(resume.source, "BBC News");
   EXPECT_EQ(resume.articleFilename, "news-d.epub");
 
   // An article the index no longer lists keeps its name so the News page falls back to the top.
-  resume = ttl::ttlNewsResumeAfterArticle(entries, none, "news-gone.epub", {});
+  resume = ttl::ttlDocResumeAfterArticle(entries, none, "news-gone.epub", {});
   EXPECT_EQ(resume.articleFilename, "news-a.epub");
 }
 
-TEST(TtlNewsWiring, ReaderBackSweepAndButtonsFollowTheContract) {
+TEST(TtlDocWiring, ReaderBackSweepAndButtonsFollowTheContract) {
   const std::string reader = repoFile("src/activities/reader/ReaderActivity.cpp");
   EXPECT_EQ(reader.find("goToNews"), std::string::npos);  // News articles take the list-view app path
   EXPECT_NE(reader.find("tta::markDocRead(appId, doc.file)"), std::string::npos);
   EXPECT_NE(reader.find("returnToList(false)"), std::string::npos);  // Back leaves an article unread
   EXPECT_NE(reader.find("opensFromList() && mappedInput.homeButtonAction()"), std::string::npos);
 
-  // The list itself (tabs, TOC, page dots, stepping) is the shared NewsListView, driven by the News app.
-  const std::string view = repoFile("src/components/NewsListView.cpp");
+  // The list itself (tabs, TOC, page dots, stepping) is the shared DocListView, driven by the News app.
+  const std::string view = repoFile("src/components/DocListView.cpp");
   EXPECT_NE(view.find("drawPageDots("), std::string::npos);
   const std::string app = repoFile("src/tta/TtaAppActivity.cpp");
   EXPECT_NE(app.find("kLongPressMs = 500"), std::string::npos);  // same hold as the built-in list had
 
   const std::string session = repoFile("src/ttl/TtlSyncSession.cpp");
-  EXPECT_EQ(session.find("ttlSweepNewsRetention"), std::string::npos);  // 0.11.0: Keep news on device removed
+  EXPECT_EQ(session.find("ttlSweepDocRetention"), std::string::npos);  // 0.11.0: Keep news on device removed
 
   const std::string manager = repoFile("src/activities/ActivityManager.cpp");
   EXPECT_NE(manager.find("mappedInput.setPowerNavigation(isForegroundReader()"), std::string::npos);
@@ -841,67 +701,67 @@ TEST(TtlFolders, LibraryFolderGrouping) {
 
 // ---- v0.4.8: circular News navigation and long Left/Right paging ----------------
 
-TEST(TtlNewsCircular, ShortStepsWrapWithinThePage) {
+TEST(TtlDocCircular, ShortStepsWrapWithinThePage) {
   const auto rows = articleRows(6);
-  const std::vector<ttl::TtlNewsPage> pages = {{0, 3}, {3, 3}};
-  EXPECT_EQ(ttl::ttlNewsStepArticleInPage(rows, pages, 0, 1), 1);
-  EXPECT_EQ(ttl::ttlNewsStepArticleInPage(rows, pages, 2, 1), 0);   // last -> first of the same page
-  EXPECT_EQ(ttl::ttlNewsStepArticleInPage(rows, pages, 0, -1), 2);  // first -> last of the same page
-  EXPECT_EQ(ttl::ttlNewsStepArticleInPage(rows, pages, 5, 1), 3);
-  EXPECT_EQ(ttl::ttlNewsStepArticleInPage(rows, pages, 3, -1), 5);
+  const std::vector<ttl::TtlDocPage> pages = {{0, 3}, {3, 3}};
+  EXPECT_EQ(ttl::ttlDocStepArticleInPage(rows, pages, 0, 1), 1);
+  EXPECT_EQ(ttl::ttlDocStepArticleInPage(rows, pages, 2, 1), 0);   // last -> first of the same page
+  EXPECT_EQ(ttl::ttlDocStepArticleInPage(rows, pages, 0, -1), 2);  // first -> last of the same page
+  EXPECT_EQ(ttl::ttlDocStepArticleInPage(rows, pages, 5, 1), 3);
+  EXPECT_EQ(ttl::ttlDocStepArticleInPage(rows, pages, 3, -1), 5);
   // No page split yet: the whole TOC is one page.
-  EXPECT_EQ(ttl::ttlNewsStepArticleInPage(rows, {}, 5, 1), 0);
-  EXPECT_EQ(ttl::ttlNewsStepArticleInPage({}, pages, 0, 1), 0);
+  EXPECT_EQ(ttl::ttlDocStepArticleInPage(rows, {}, 5, 1), 0);
+  EXPECT_EQ(ttl::ttlDocStepArticleInPage({}, pages, 0, 1), 0);
 }
 
-TEST(TtlNewsCircular, WrapSkipsSectionHeadings) {
-  const std::vector<ttl::TtlNewsIndexEntry> entries = {
+TEST(TtlDocCircular, WrapSkipsSectionHeadings) {
+  const std::vector<ttl::TtlDocIndexEntry> entries = {
       {"news-a.epub", "The Hindu", "India", "A"},
       {"news-b.epub", "The Hindu", "India", "B"},
       {"news-c.epub", "The Hindu", "Sport", "C"},
   };
-  const auto rows = ttl::ttlBuildNewsToc(entries, "The Hindu");  // India, A, B, Sport, C
-  const std::vector<ttl::TtlNewsPage> pages = {{0, 5}};
-  EXPECT_EQ(ttl::ttlNewsStepArticleInPage(rows, pages, 4, 1), 1);
-  EXPECT_EQ(ttl::ttlNewsStepArticleInPage(rows, pages, 1, -1), 4);
-  EXPECT_EQ(ttl::ttlNewsStepArticleInPage(rows, pages, 2, 1), 4);
-  EXPECT_EQ(ttl::ttlNewsStepArticleInPage(rows, pages, 0, 1), 1);  // heading snaps to its article
-  EXPECT_EQ(ttl::ttlNewsFirstArticleOnPage(rows, pages, 0), 1);
+  const auto rows = ttl::ttlBuildDocToc(entries, "The Hindu");  // India, A, B, Sport, C
+  const std::vector<ttl::TtlDocPage> pages = {{0, 5}};
+  EXPECT_EQ(ttl::ttlDocStepArticleInPage(rows, pages, 4, 1), 1);
+  EXPECT_EQ(ttl::ttlDocStepArticleInPage(rows, pages, 1, -1), 4);
+  EXPECT_EQ(ttl::ttlDocStepArticleInPage(rows, pages, 2, 1), 4);
+  EXPECT_EQ(ttl::ttlDocStepArticleInPage(rows, pages, 0, 1), 1);  // heading snaps to its article
+  EXPECT_EQ(ttl::ttlDocFirstArticleOnPage(rows, pages, 0), 1);
 }
 
-TEST(TtlNewsCircular, LongLeftRightTurnPagesThenSources) {
+TEST(TtlDocCircular, LongLeftRightTurnPagesThenSources) {
   // 3 sources; the current one has 3 pages.
-  auto t = ttl::ttlNewsLongStep(1, 3, 0, 3, 1);
+  auto t = ttl::ttlDocLongStep(1, 3, 0, 3, 1);
   EXPECT_EQ(t.source, 1);
   EXPECT_EQ(t.page, 1);
-  t = ttl::ttlNewsLongStep(1, 3, 2, 3, 1);  // last page -> next source, page 0
+  t = ttl::ttlDocLongStep(1, 3, 2, 3, 1);  // last page -> next source, page 0
   EXPECT_EQ(t.source, 2);
   EXPECT_EQ(t.page, 0);
-  t = ttl::ttlNewsLongStep(2, 3, 0, 1, 1);  // last source wraps to the first
+  t = ttl::ttlDocLongStep(2, 3, 0, 1, 1);  // last source wraps to the first
   EXPECT_EQ(t.source, 0);
   EXPECT_EQ(t.page, 0);
-  t = ttl::ttlNewsLongStep(1, 3, 2, 3, -1);
+  t = ttl::ttlDocLongStep(1, 3, 2, 3, -1);
   EXPECT_EQ(t.source, 1);
   EXPECT_EQ(t.page, 1);
-  t = ttl::ttlNewsLongStep(1, 3, 0, 3, -1);  // page 0 -> previous source
+  t = ttl::ttlDocLongStep(1, 3, 0, 3, -1);  // page 0 -> previous source
   EXPECT_EQ(t.source, 0);
   EXPECT_EQ(t.page, 0);
-  t = ttl::ttlNewsLongStep(0, 3, 0, 2, -1);  // first source wraps to the last
+  t = ttl::ttlDocLongStep(0, 3, 0, 2, -1);  // first source wraps to the last
   EXPECT_EQ(t.source, 2);
   EXPECT_EQ(t.page, 0);
-  t = ttl::ttlNewsLongStep(0, 0, 0, 0, 1);
+  t = ttl::ttlDocLongStep(0, 0, 0, 0, 1);
   EXPECT_EQ(t.source, 0);
   EXPECT_EQ(t.page, 0);
 
   const auto rows = articleRows(6);
-  const std::vector<ttl::TtlNewsPage> pages = {{0, 3}, {3, 3}};
-  EXPECT_EQ(ttl::ttlNewsFirstArticleOnPage(rows, pages, 1), 3);
+  const std::vector<ttl::TtlDocPage> pages = {{0, 3}, {3, 3}};
+  EXPECT_EQ(ttl::ttlDocFirstArticleOnPage(rows, pages, 1), 3);
 }
 
 TEST(TtlV048Wiring, SettingsMovedAndFoldersWired) {
   const std::string settings = repoFile("src/activities/settings/SettingsActivity.cpp");
   EXPECT_EQ(settings.find("deliver.nameText = \"Deliver Newspaper Now\""), std::string::npos);
-  EXPECT_EQ(settings.find("ttlNewsKeepDays) return SettingsSection::Network"), std::string::npos);
+  EXPECT_EQ(settings.find("ttlDocKeepDays) return SettingsSection::Network"), std::string::npos);
   const std::string sync = repoFile("src/activities/ttl/TtlSyncActivity.cpp");
   EXPECT_EQ(sync.find("\"Deliver Newspaper Now\""), std::string::npos);  // N4: Deliver Now is on Home and in News
   EXPECT_EQ(sync.find("\"Keep news on device\""), std::string::npos);
@@ -911,70 +771,33 @@ TEST(TtlV048Wiring, SettingsMovedAndFoldersWired) {
   EXPECT_NE(session.find("library::markLibraryIndexDirty()"), std::string::npos);
   const std::string library = repoFile("src/activities/library/LibraryListActivity.cpp");
   EXPECT_NE(library.find("FOLDERS_TAB"), std::string::npos);
-  const std::string news = repoFile("src/components/NewsListView.cpp");
-  EXPECT_NE(news.find("ttlNewsStepArticleInPage"), std::string::npos);
-  EXPECT_NE(news.find("ttlNewsLongStep"), std::string::npos);
+  const std::string news = repoFile("src/components/DocListView.cpp");
+  EXPECT_NE(news.find("ttlDocStepArticleInPage"), std::string::npos);
+  EXPECT_NE(news.find("ttlDocLongStep"), std::string::npos);
 }
 
 // ---- v0.4.9: no-throw streamed news index, Tamil fonts, newspaper headlines ----
 
-TEST(TtlNewsIndex049, ParsesSixColumnLangAndLegacyLines) {
-  ttl::TtlNewsIndexEntry entry;
+TEST(TtlDocIndex049, ParsesSixColumnLangAndLegacyLines) {
+  ttl::TtlDocIndexEntry entry;
   // Device index with the language column (written from the portal's 6-column TSV).
-  ASSERT_TRUE(ttl::ttlParseNewsIndexLine(
+  ASSERT_TRUE(ttl::ttlParseDocIndexLine(
       "news-a.epub\tBBC Tamil\tTop\t\xE0\xAE\xA4\xE0\xAE\xAE\xE0\xAE\xBF\xE0\xAE\xB4\tta\r", entry));
   EXPECT_EQ(entry.filename, "news-a.epub");
   EXPECT_EQ(entry.source, "BBC Tamil");
   EXPECT_EQ(entry.title, "\xE0\xAE\xA4\xE0\xAE\xAE\xE0\xAE\xBF\xE0\xAE\xB4");
   EXPECT_EQ(entry.lang, "ta");
   // Legacy 4-column line: no language, title untouched.
-  ASSERT_TRUE(ttl::ttlParseNewsIndexLine("news-b.epub\tArs Technica\t\tHello world", entry));
+  ASSERT_TRUE(ttl::ttlParseDocIndexLine("news-b.epub\tArs Technica\t\tHello world", entry));
   EXPECT_EQ(entry.lang, "");
   EXPECT_EQ(entry.section, "Top");
   EXPECT_EQ(entry.title, "Hello world");
   // Extra columns never leak into the language.
-  ASSERT_TRUE(ttl::ttlParseNewsIndexLine("news-c.epub\tS\tX\tT\ten\tfuture", entry));
+  ASSERT_TRUE(ttl::ttlParseDocIndexLine("news-c.epub\tS\tX\tT\ten\tfuture", entry));
   EXPECT_EQ(entry.lang, "en");
-  EXPECT_FALSE(ttl::ttlParseNewsIndexLine("news-d.epub\tonly\ttwo", entry));
-  EXPECT_FALSE(ttl::ttlParseNewsIndexLine("", entry));
-  EXPECT_FALSE(ttl::ttlParseNewsIndexLine(nullptr, entry));
-}
-
-TEST(TtlNewsIndex049, FormatRoundTripsLangAndStaysLegacyWithout) {
-  ttl::TtlNewsIndexEntry entry;
-  entry.filename = "news-x.epub";
-  entry.source = "The Hindu Tamil";
-  entry.section = "Top";
-  entry.title = "Title";
-  EXPECT_EQ(ttl::ttlFormatNewsIndexLine(entry), "news-x.epub\tThe Hindu Tamil\tTop\tTitle\n");
-  entry.lang = "ta";
-  const std::string line = ttl::ttlFormatNewsIndexLine(entry);
-  EXPECT_EQ(line, "news-x.epub\tThe Hindu Tamil\tTop\tTitle\tta\n");
-  std::vector<ttl::TtlNewsIndexEntry> entries;
-  ASSERT_TRUE(ttl::ttlParseNewsIndex(line + "news-y.epub\tBBC\tWorld\tOld\n", entries));
-  ASSERT_EQ(entries.size(), 2u);
-  EXPECT_EQ(entries[0].lang, "ta");
-  EXPECT_EQ(entries[1].lang, "");
-}
-
-TEST(TtlNewsIndex049, CrashFixStreamsTheIndexAndSkipsTheSecondSweep) {
-  const std::string files = repoFile("src/ttl/TtlSystemFiles.cpp");
-  const size_t loader = files.find("bool ttlLoadNewsIndex(");
-  ASSERT_NE(loader, std::string::npos);
-  const size_t loaderEnd = files.find("\n}\n", loader);
-  const std::string body = files.substr(loader, loaderEnd - loader);
-  EXPECT_EQ(body.find("readFileToString"), std::string::npos);  // no whole-file string
-  EXPECT_NE(body.find("ttlParseNewsIndexLine"), std::string::npos);
-  EXPECT_NE(body.find("ttlHeapHasRoom"), std::string::npos);
-  EXPECT_EQ(files.find("48 * 1024"), std::string::npos);
-
-  const std::string core = repoFile("src/ttl/TtlSyncCore.cpp");
-  EXPECT_NE(core.find("catch (const std::bad_alloc&)"), std::string::npos);
-
-  const std::string session = repoFile("src/ttl/TtlSyncSession.cpp");
-  EXPECT_NE(session.find("ttl::ttlLoadNewsIndex(written)"), std::string::npos);
-  const std::string endOfBook = repoFile("src/activities/reader/EndOfBookOptions.cpp");
-  EXPECT_NE(endOfBook.find("ttl::ttlLoadNewsIndex(entries)"), std::string::npos);
+  EXPECT_FALSE(ttl::ttlParseDocIndexLine("news-d.epub\tonly\ttwo", entry));
+  EXPECT_FALSE(ttl::ttlParseDocIndexLine("", entry));
+  EXPECT_FALSE(ttl::ttlParseDocIndexLine(nullptr, entry));
 }
 
 TEST(TtlScript049, DetectsTamilScriptAndLanguage) {
@@ -1015,51 +838,9 @@ TEST(TtlScript049, PicksAnInstalledTamilFamilyOnlyForTamil) {
             std::string::npos);
 }
 
-TEST(TtlHeadline011, SplitsAroundOneShortWord) {
-  EXPECT_EQ(ttl::ttlUtf8Length("abc"), 3u);
-  EXPECT_EQ(ttl::ttlUtf8Length("\xE0\xAE\xA4\xE0\xAE\xAE"), 2u);
-
-  auto split = ttl::ttlSplitHeadline("THREE WEEKS OF HELL");
-  EXPECT_EQ(split.before, "THREE WEEKS OF");
-  EXPECT_EQ(split.word, "HELL");
-  EXPECT_EQ(split.after, "");
-  // Same title, same pick (redraws must not jump); the pick is always a 3-4 letter word.
-  const std::string title = "Nvidia shares fall further as Huang's affair delays financial filing";
-  split = ttl::ttlSplitHeadline(title);
-  EXPECT_EQ(split.word, ttl::ttlSplitHeadline(title).word);
-  EXPECT_EQ(split.word, "fall");  // the only 3-4 letter word ("Huang's" has 6 letters)
-  EXPECT_EQ(
-      split.before + (split.before.empty() ? "" : " ") + split.word + (split.after.empty() ? "" : " ") + split.after,
-      title);
-  // Digits and punctuation are not letters: "2027" and "-" never win.
-  EXPECT_EQ(ttl::ttlSplitHeadline("2027 - Lucid Gravity").word, "Lucid");
-  // No 3-4 letter word: the shortest word.
-  EXPECT_EQ(ttl::ttlSplitHeadline("Extraordinary headlines").word, "headlines");
-  EXPECT_EQ(ttl::ttlSplitHeadline("").word, "");
-  EXPECT_EQ(ttl::ttlSplitHeadline("   ").before, "");
-
-  // Tamil counts syllables: "புலி" (pu-li) is 4 code points but 2 letters, "கேமரா" is 3 letters.
-  const std::string tamil =
-      "\xE0\xAE\xAA\xE0\xAF\x81\xE0\xAE\xB2\xE0\xAE\xBF \xE0\xAE\x95\xE0\xAF\x87\xE0\xAE\xAE\xE0\xAE\xB0\xE0\xAE\xBE";
-  split = ttl::ttlSplitHeadline(tamil);
-  EXPECT_EQ(split.word, "\xE0\xAE\x95\xE0\xAF\x87\xE0\xAE\xAE\xE0\xAE\xB0\xE0\xAE\xBE");
-  EXPECT_EQ(split.before, "\xE0\xAE\xAA\xE0\xAF\x81\xE0\xAE\xB2\xE0\xAE\xBF");
-
-  std::vector<ttl::TtlNewsIndexEntry> entries = {{"news-a.epub", "BBC", "Top", "Hello", "en"}};
-  EXPECT_FALSE(ttl::ttlNewsHasTamil(entries));
-  entries.push_back({"news-b.epub", "BBC Tamil", "Top", "x", "ta"});
-  EXPECT_TRUE(ttl::ttlNewsHasTamil(entries));
-
-  const std::string news = repoFile("src/components/NewsDownloadView.cpp");
-  EXPECT_NE(news.find("void drawNewsDownload("), std::string::npos);
-  EXPECT_NE(news.find("ttl::ttlSplitHeadline(status.title)"), std::string::npos);
-  const std::string sync = repoFile("src/activities/ttl/TtlSyncActivity.cpp");
-  EXPECT_NE(sync.find("ttl::ttlApplyNewsScriptFont(renderer)"), std::string::npos);
-}
-
 // ---- v0.4.10: news memory guard, capped auto-resume, source logos ----
 
-TEST(TtlNewsMemory0410, NewsFloorIsLowerThanTlsButKeepsTheBlockCheck) {
+TEST(TtlDocMemory0410, NewsFloorIsLowerThanTlsButKeepsTheBlockCheck) {
   EXPECT_EQ(ttl::kFetchMinFreeHeap, 30000u);
   EXPECT_EQ(ttl::kFetchMinMaxAlloc, 20000u);
   EXPECT_TRUE(ttl::ttlFetchHeapReady(32856, 23540));  // the v0.4.9 log line that stopped a run
@@ -1072,7 +853,7 @@ TEST(TtlNewsMemory0410, NewsFloorIsLowerThanTlsButKeepsTheBlockCheck) {
   EXPECT_NE(downloader.find("MIN_TLS_FREE_HEAP = 40000"), std::string::npos);  // OTA and book sync unchanged
 }
 
-TEST(TtlNewsRetry0410, ResumesAreCappedAndCounted) {
+TEST(TtlDocRetry0410, ResumesAreCappedAndCounted) {
   EXPECT_EQ(ttl::ttlRetryRequestText("", 3), "pending 1");
   std::string next;
   EXPECT_TRUE(ttl::ttlRetryConsume("pending 1", next));
@@ -1087,132 +868,70 @@ TEST(TtlNewsRetry0410, ResumesAreCappedAndCounted) {
   EXPECT_EQ(next, "used 1");
 }
 
-TEST(TtlNewsLogo0410, ParsesTokensAndBuildsSafePaths) {
-  std::string id;
-  std::string code;
-  EXPECT_TRUE(ttl::ttlParseNewsLogoToken("src-bbc-news:a1b2c3d4", id, code));
-  EXPECT_EQ(id, "src-bbc-news");
-  EXPECT_EQ(code, "a1b2c3d4");
-  EXPECT_FALSE(ttl::ttlParseNewsLogoToken("", id, code));
-  EXPECT_FALSE(ttl::ttlParseNewsLogoToken("src-bbc-news:", id, code));
-  EXPECT_FALSE(ttl::ttlParseNewsLogoToken("../x:abc", id, code));
-  EXPECT_FALSE(ttl::ttlParseNewsLogoToken("src:abcdefghijklmnopq", id, code));
-  EXPECT_EQ(ttl::ttlNewsLogoPath("src-bbc-news"), "/TTL/System/News/Logos/src-bbc-news.bmp");
-  EXPECT_EQ(ttl::ttlNewsLogoUrl("https://teenytinylibrary.app/", "src-bbc-news", "a1b2"),
-            "https://teenytinylibrary.app/api/device/news/logo/src-bbc-news?v=a1b2");
-}
-
-TEST(TtlNewsLogo0410, DownloadsOnlyMissingOrChangedLogos) {
-  auto codes = ttl::ttlParseNewsLogoCodes("src-a\tc1\n# bad\nsrc-b\tc2\r\nbad line\n../x\tc3\n");
-  ASSERT_EQ(codes.size(), 2u);
-  EXPECT_FALSE(ttl::ttlNewsLogoNeedsDownload(codes, "src-a", "c1", true));
-  EXPECT_TRUE(ttl::ttlNewsLogoNeedsDownload(codes, "src-a", "c1", false));
-  EXPECT_TRUE(ttl::ttlNewsLogoNeedsDownload(codes, "src-a", "c9", true));
-  EXPECT_TRUE(ttl::ttlNewsLogoNeedsDownload(codes, "src-new", "c1", true));
-  ttl::ttlSetNewsLogoCode(codes, "src-a", "c9");
-  ttl::ttlSetNewsLogoCode(codes, "src-c", "c3");
-  EXPECT_EQ(ttl::ttlFormatNewsLogoCodes(codes), "src-a\tc9\nsrc-b\tc2\nsrc-c\tc3\n");
-  std::vector<ttl::TtlNewsLogoCode> many;
-  for (size_t i = 0; i < ttl::kMaxNewsLogos + 5; ++i) ttl::ttlSetNewsLogoCode(many, "s" + std::to_string(i), "c");
-  EXPECT_EQ(many.size(), ttl::kMaxNewsLogos);
-}
-
-TEST(TtlNewsLogo0410, ScreenStreamsBmpOnlyAndLogosComeAfterArticles) {
-  const std::string session = repoFile("src/ttl/TtlSyncSession.cpp");
-  const size_t loopEnd = session.find("if (completeRun) downloadNewsLogos(callbacks, token);");
-  ASSERT_NE(loopEnd, std::string::npos);
-  EXPECT_LT(session.find("logLine(\"saved \" + label);"), loopEnd);
-  EXPECT_NE(session.find("logos skipped: low memory"), std::string::npos);
-  const std::string screen = repoFile("src/components/NewsDownloadView.cpp");
+TEST(TtlFetchCard, DrawsBmpLogosOnly) {
+  const std::string screen = repoFile("src/components/FetchCardView.cpp");
   EXPECT_NE(screen.find("Bitmap bitmap(file);"), std::string::npos);
   EXPECT_EQ(screen.find("Png"), std::string::npos);
   EXPECT_EQ(screen.find("Jpeg"), std::string::npos);
   EXPECT_EQ(screen.find("drawLine("), std::string::npos);  // no rule under the name
   const std::string sync = repoFile("src/activities/ttl/TtlSyncActivity.cpp");
   EXPECT_NE(sync.find("count[0] ? count : nullptr"), std::string::npos);
-  EXPECT_NE(sync.find("drawNewsDownload(renderer"), std::string::npos);
-}
-
-TEST(TtlNewsN4, OneStoreAndAOneTimeGuardedMove) {
-  const std::string session = repoFile("src/ttl/TtlSyncSession.cpp");
-  EXPECT_EQ(session.find("ttlMirrorNewsToApp"), std::string::npos);  // no dual-write
-  EXPECT_FALSE(std::ifstream(std::string(TTL_REPO_ROOT) + "/src/activities/ttl/TtlNewsActivity.cpp").good());
-  const std::string files = repoFile("src/ttl/TtlSystemFiles.cpp");
-  const size_t move = files.find("void migrateNewsToApp() {");
-  ASSERT_NE(move, std::string::npos);
-  const size_t guard = files.find("if (Storage.exists(kNewsMigratedPath)) return;", move);
-  const size_t rename = files.find("Storage.rename(from.c_str(), to.c_str())", move);
-  const size_t merge = files.find("ttlMarkNewsRead(std::move(read), name)", move);
-  const size_t marker = files.find("writeSmallText(kNewsMigratedPath", move);
-  ASSERT_NE(guard, std::string::npos);
-  EXPECT_LT(guard, rename);
-  EXPECT_LT(rename, merge);
-  EXPECT_LT(merge, marker);  // the marker is the last step
-  EXPECT_NE(files.find("if (ok && writeSmallText(kNewsMigratedPath"), std::string::npos);
-  EXPECT_NE(files.find("migrateNewsToApp();\n", files.find("void ttlMigrateLegacySystemFiles() {")), std::string::npos);
-  const std::string sync = repoFile("src/activities/ttl/TtlSyncActivity.cpp");
-  EXPECT_EQ(sync.find("Deliver Newspaper Now"), std::string::npos);  // one Deliver Now: Home and the app
-  EXPECT_NE(sync.find("silentRestartToNews()"), std::string::npos);
-  const std::string installer = repoFile("src/tta/TtaInstaller.cpp");
-  EXPECT_EQ(installer.find("kInstallHeapBytes"), std::string::npos);
-  EXPECT_NE(installer.find("ttlHeapHasRoom(size + kInflateStateBytes)"), std::string::npos);
-  EXPECT_NE(repoFile("src/ttl/TtlAppSync.cpp").find("text += \" \" + heapHint()"), std::string::npos);
+  EXPECT_NE(sync.find("drawFetchCard(renderer"), std::string::npos);
 }
 
 // ---- 0.10.0: next unread article, OTA diagnostics, migration log line -------------
 
 namespace {
-std::vector<ttl::TtlNewsIndexEntry> twoSourceEntries() {
-  std::vector<ttl::TtlNewsIndexEntry> entries;
+std::vector<ttl::TtlDocIndexEntry> twoSourceEntries() {
+  std::vector<ttl::TtlDocIndexEntry> entries;
   for (const char* name : {"a1", "a2", "a3"}) entries.push_back({name, "Alpha", "World", name});
   for (const char* name : {"b1", "b2"}) entries.push_back({name, "Beta", "World", name});
   return entries;
 }
 }  // namespace
 
-TEST(TtlNewsNextUnread, WalksTheListInOrderAcrossSourcesAndWrapsOnce) {
+TEST(TtlDocNextUnread, WalksTheListInOrderAcrossSourcesAndWrapsOnce) {
   const auto entries = twoSourceEntries();
   const std::vector<std::string> sources = {"Alpha", "Beta"};
-  auto next = ttl::ttlNewsNextUnread(entries, sources, {}, 0, 0);  // one section: rows are the articles
+  auto next = ttl::ttlDocNextUnread(entries, sources, {}, 0, 0);  // one section: rows are the articles
   EXPECT_TRUE(next.found);
   EXPECT_EQ(next.source, 0);
   EXPECT_EQ(next.row, 1);
-  next = ttl::ttlNewsNextUnread(entries, sources, {"a2"}, 0, 0);  // read articles are skipped
+  next = ttl::ttlDocNextUnread(entries, sources, {"a2"}, 0, 0);  // read articles are skipped
   EXPECT_EQ(next.row, 2);
-  next = ttl::ttlNewsNextUnread(entries, sources, {"a2", "a3"}, 0, 0);  // rest of Alpha is read: Beta's first
+  next = ttl::ttlDocNextUnread(entries, sources, {"a2", "a3"}, 0, 0);  // rest of Alpha is read: Beta's first
   EXPECT_EQ(next.source, 1);
   EXPECT_EQ(next.row, 0);
-  next = ttl::ttlNewsNextUnread(entries, sources, {"b1", "b2"}, 1, 0);  // end: wraps to the start of Alpha
+  next = ttl::ttlDocNextUnread(entries, sources, {"b1", "b2"}, 1, 0);  // end: wraps to the start of Alpha
   EXPECT_EQ(next.source, 0);
   EXPECT_EQ(next.row, 0);
-  next = ttl::ttlNewsNextUnread(entries, sources, {"a1", "a2", "a3", "b2"}, 1, 1);  // wraps to the one left
+  next = ttl::ttlDocNextUnread(entries, sources, {"a1", "a2", "a3", "b2"}, 1, 1);  // wraps to the one left
   EXPECT_EQ(next.source, 1);
   EXPECT_EQ(next.row, 0);
 }
 
-TEST(TtlNewsNextUnread, StaysPutWhenEverythingIsReadOrTheListIsEmpty) {
+TEST(TtlDocNextUnread, StaysPutWhenEverythingIsReadOrTheListIsEmpty) {
   const auto entries = twoSourceEntries();
   const std::vector<std::string> sources = {"Alpha", "Beta"};
-  EXPECT_FALSE(ttl::ttlNewsNextUnread(entries, sources, {"a1", "a2", "a3", "b1", "b2"}, 0, 1).found);
-  EXPECT_FALSE(ttl::ttlNewsNextUnread({}, {}, {}, 0, 0).found);
+  EXPECT_FALSE(ttl::ttlDocNextUnread(entries, sources, {"a1", "a2", "a3", "b1", "b2"}, 0, 1).found);
+  EXPECT_FALSE(ttl::ttlDocNextUnread({}, {}, {}, 0, 0).found);
   // Past the end of a source: wraps to the start of the list.
-  const auto past = ttl::ttlNewsNextUnread(entries, sources, {}, 1, 99);
+  const auto past = ttl::ttlDocNextUnread(entries, sources, {}, 1, 99);
   EXPECT_TRUE(past.found);
   EXPECT_EQ(past.source, 0);
   EXPECT_EQ(past.row, 0);
-  const auto single = ttl::ttlNewsNextUnread(entries, {}, {"a1"}, 0, 0);  // no source tabs: one list of everything
+  const auto single = ttl::ttlDocNextUnread(entries, {}, {"a1"}, 0, 0);  // no source tabs: one list of everything
   EXPECT_TRUE(single.found);
   EXPECT_EQ(single.row, 1);
 }
 
-TEST(TtlNewsNextUnread, TheAppAsksForItAfterAFinishedArticle) {
-  const std::string view = repoFile("src/components/NewsListView.cpp");
-  EXPECT_NE(view.find("ttl::ttlNewsNextUnread(entries_, sources_, read_, sourceIndex_, focusRow_)"), std::string::npos);
+TEST(TtlDocNextUnread, TheAppAsksForItAfterAFinishedArticle) {
+  const std::string view = repoFile("src/components/DocListView.cpp");
+  EXPECT_NE(view.find("ttl::ttlDocNextUnread(entries_, sources_, read_, sourceIndex_, focusRow_)"), std::string::npos);
   EXPECT_NE(repoFile("src/tta/TtaAppActivity.cpp").find("case tta::kViewNextUnread:"), std::string::npos);
   EXPECT_NE(repoFile("tta-apps/news/news.c").find("ttl_view_nav(TTL_VIEW_NEXT_UNREAD, 1)"), std::string::npos);
-  EXPECT_NE(repoFile("tta-apps/news/app.json").find("\"minCore\": 4"), std::string::npos);  // needs core 4
+  EXPECT_NE(repoFile("tta-apps/news/app.json").find("\"minCore\": 6"), std::string::npos);  // needs core 6
 }
-
 TEST(TtlOtaDiag091, FailedStepsLeaveOneSyncLogLine) {
   const std::string ota = repoFile("src/ttl/TtlOtaSession.cpp");
   EXPECT_NE(ota.find("\"ota diag stage=%s try=%d http=%d got=%u/%u heap=%u/%u\""), std::string::npos);
@@ -1220,8 +939,4 @@ TEST(TtlOtaDiag091, FailedStepsLeaveOneSyncLogLine) {
   EXPECT_NE(ota.find("logDiag(\"write\", attempt,"), std::string::npos);
   EXPECT_NE(ota.find("logDiag(\"check\", 1, status, body.size(), 0)"), std::string::npos);
   EXPECT_NE(ota.find("callbacks, 2);"), std::string::npos);  // the retry carries its own try number
-  const std::string files = repoFile("src/ttl/TtlSystemFiles.cpp");
-  const size_t marker = files.find("writeSmallText(kNewsMigratedPath");
-  ASSERT_NE(marker, std::string::npos);
-  EXPECT_NE(files.find("ttlAppendSyncLog(\"news moved to the News app: \"", marker), std::string::npos);
 }

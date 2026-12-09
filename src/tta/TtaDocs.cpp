@@ -14,12 +14,12 @@
 namespace tta {
 
 bool loadDocRead(const std::string& appId, std::vector<std::string>& filenames) {
-  return ttl::ttlLoadNewsReadFile(appPath(appId, "Out", kReadListFile).c_str(), filenames);
+  return ttl::ttlLoadDocReadFile(appPath(appId, "Out", kReadListFile).c_str(), filenames);
 }
 
 bool saveDocRead(const std::string& appId, const std::vector<std::string>& filenames) {
   const std::string path = appPath(appId, "Out", kReadListFile);
-  const std::string text = ttl::ttlFormatNewsRead(filenames);
+  const std::string text = ttl::ttlFormatDocRead(filenames);
   const bool exists = Storage.exists(path.c_str());
   if (!outWriteFits(static_cast<uint32_t>(text.size()), exists, outFileCount(appId))) return false;
   HalFile file = Storage.open(path.c_str(), O_RDWR | O_CREAT | O_TRUNC);
@@ -30,7 +30,7 @@ bool markDocRead(const std::string& appId, const std::string_view filename) {
   std::vector<std::string> read;
   loadDocRead(appId, read);
   const size_t before = read.size();
-  read = ttl::ttlMarkNewsRead(std::move(read), std::string(filename));
+  read = ttl::ttlMarkDocRead(std::move(read), std::string(filename));
   if (read.size() == before) return true;  // already read: counted once
   engine::add(engine::kArticles);
   return saveDocRead(appId, read);

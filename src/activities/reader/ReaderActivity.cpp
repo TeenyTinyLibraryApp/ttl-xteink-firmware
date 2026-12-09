@@ -258,7 +258,7 @@ bool ReaderActivity::handleEndOfBookMenu(const bool suppressConfirmRelease) {
     case EndOfBookOptions::Action::OpenBook:
       activityManager.goToReader(openPath);
       return true;
-    case EndOfBookOptions::Action::OpenNews:
+    case EndOfBookOptions::Action::OpenApp:
       returnToList(true);  // finished: marked read, back to the News app (it keeps its own cursor)
       return true;
     case EndOfBookOptions::Action::GoHome:

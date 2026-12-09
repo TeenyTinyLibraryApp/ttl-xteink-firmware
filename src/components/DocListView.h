@@ -15,9 +15,9 @@
 // can never drift. It owns the data and the focus cursor and draws into a rectangle; the owner
 // supplies the files (index path, read list) and the chrome (header, button hints). Not thread
 // safe: callers hold the activity's RenderLock around navigation, like any other drawing state.
-class NewsListView {
+class DocListView {
  public:
-  explicit NewsListView(GfxRenderer& renderer) : renderer(renderer) {}
+  explicit DocListView(GfxRenderer& renderer) : renderer(renderer) {}
 
   // Streams the TSV index (bounded, no-throw; unreadable = empty) and prunes `read` to articles
   // still in it. The cursor lands on the first article of the first source.
@@ -42,7 +42,7 @@ class NewsListView {
   int sourceCount() const { return static_cast<int>(sources_.size()); }
   int focusRow() const { return focusRow_; }
   int articleCount() const { return static_cast<int>(articles_.size()); }
-  const ttl::TtlNewsIndexEntry* focusedEntry() const;  // nullptr when nothing is focused
+  const ttl::TtlDocIndexEntry* focusedEntry() const;  // nullptr when nothing is focused
 
   void draw(int x, int y, int width, int height);
   static void drawCenteredMessage(const GfxRenderer& renderer, int x, int y, int width, int height,
@@ -51,7 +51,7 @@ class NewsListView {
  private:
   void rebuildToc();
   void setSourceIndex(int index);
-  std::vector<ttl::TtlNewsPage> currentPages() const;
+  std::vector<ttl::TtlDocPage> currentPages() const;
   int focusedArticleIndex() const;
   int articleRowHeight(const std::string& title, int textWidth) const;
   void drawSourceTabs(int x, int y, int width, int height);
@@ -60,13 +60,13 @@ class NewsListView {
   void drawBadge(int cx, int cy, int number, bool completed, bool invert);
 
   GfxRenderer& renderer;
-  std::vector<ttl::TtlNewsIndexEntry> entries_;
+  std::vector<ttl::TtlDocIndexEntry> entries_;
   std::vector<std::string> sources_;
-  std::vector<ttl::TtlNewsIndexEntry> articles_;
-  std::vector<ttl::TtlNewsTocRow> toc_;
+  std::vector<ttl::TtlDocIndexEntry> articles_;
+  std::vector<ttl::TtlDocTocRow> toc_;
   // Page split of toc_ from the last draw (row heights need the renderer);
   // pagesSource_ is the source it was computed for (-1 = none yet).
-  std::vector<ttl::TtlNewsPage> pages_;
+  std::vector<ttl::TtlDocPage> pages_;
   int pagesSource_ = -1;
   std::vector<std::string> read_;
   int sourceIndex_ = 0;

@@ -19,8 +19,7 @@ struct TtlSystemOutFile {
 };
 
 bool ttlEnsureSystemFolders();
-// Boot: moves old file locations into place (incl. the one-time N4 move of the built-in Newspaper's
-// articles, index and read marks into the News app's In/ and Out/).
+// Boot: moves old file locations into place (the sync log).
 void ttlMigrateLegacySystemFiles();
 // Copies src to dest through dest + ".tmp", so a power cut never leaves a half file under dest.
 bool ttlCopyFileAtomic(const char* src, const char* dest);
@@ -29,22 +28,15 @@ bool ttlMarkSystemFileUploaded(const char* filename);
 bool ttlSystemFileIsUploaded(const char* filename);
 std::vector<TtlSystemOutFile> ttlPendingSystemUploads();
 
-bool ttlLoadNewsRead(std::vector<std::string>& filenames);
 // Same format, any path (Teeny Tiny Apps keep their own read list in Out/).
-bool ttlLoadNewsReadFile(const char* path, std::vector<std::string>& filenames);
-bool ttlSaveNewsRead(const std::vector<std::string>& filenames);
-void ttlPruneStoredNewsRead(const std::vector<TtlNewsIndexEntry>& entries);
+bool ttlLoadDocReadFile(const char* path, std::vector<std::string>& filenames);
 
-// Streams /TTL/System/In/news-index.tsv line by line (bounded buffers, no whole-file string).
-// Returns false and leaves `entries` empty when the file cannot be read or heap runs low;
-// never aborts on out-of-memory.
-bool ttlLoadNewsIndex(std::vector<TtlNewsIndexEntry>& entries);
 // Same TSV, any path (an app's In/ index). Missing file = empty and true.
-bool ttlLoadNewsIndexFile(const char* path, std::vector<TtlNewsIndexEntry>& entries);
+bool ttlLoadDocIndexFile(const char* path, std::vector<TtlDocIndexEntry>& entries);
 // True when the largest free 8-bit heap block is at least `bytes` (always true off-device).
 bool ttlHeapHasRoom(size_t bytes);
 
-// After a news sync runs out of heap mid-download, schedule a resume on the next News open
+// After an app fetch run runs out of heap mid-download, schedule a resume on the next app open
 // (the refresh ends in a silent restart, so the heap is fresh). Capped at kFetchMaxAutoRetries
 // in a row; a complete run or a user-started refresh resets the count.
 bool ttlRequestFetchRetry();
@@ -52,10 +44,5 @@ bool ttlConsumeFetchRetry();
 void ttlResetFetchRetry();
 bool ttlSetFetchApp(const std::string& appId);
 std::string ttlFetchApp();  // empty when none (or not a safe app id)
-
-// Source logos: /TTL/System/News/Logos/<sourceId>.bmp plus codes.tsv (sourceId -> version code).
-bool ttlEnsureNewsLogoFolder();
-std::vector<TtlNewsLogoCode> ttlLoadNewsLogoCodes();
-bool ttlSaveNewsLogoCodes(const std::vector<TtlNewsLogoCode>& codes);
 
 }  // namespace ttl
