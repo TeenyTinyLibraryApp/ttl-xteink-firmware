@@ -468,13 +468,8 @@ static void writeIndex(int32_t complete) {
   if (complete) logLogos();
 }
 
-// Stage 0: Tamil anywhere in the current list (lang "ta" or Tamil letters) preloads the Tamil font.
-static int32_t listHasTamil(void) {
-  if (ttl_store_get(TTL_STR("ix"), 0)) {
-    readOpen(INDEX, 1);
-  } else {
-    readOpen(TTL_STR("news-index.tsv"), 0);
-  }
+// Tamil anywhere in the file readOpen() points at (lang "ta" or Tamil letters).
+static int32_t openHasTamil(void) {
   int32_t len;
   while ((len = nextLine()) >= 0) {
     for (int32_t i = 0; i + 2 < len; ++i) {
@@ -484,6 +479,22 @@ static int32_t listHasTamil(void) {
     if (len >= 3 && line[len - 3] == '\t' && line[len - 2] == 't' && line[len - 1] == 'a') return 1;
   }
   return 0;
+}
+
+// Stage 0: the current list decides the Tamil preload.
+static int32_t listHasTamil(void) {
+  if (ttl_store_get(TTL_STR("ix"), 0)) {
+    readOpen(INDEX, 1);
+  } else {
+    readOpen(TTL_STR("news-index.tsv"), 0);
+  }
+  return openHasTamil();
+}
+
+// Stage 1: the fresh feed decides it (the first run has no list to look at).
+static int32_t feedHasTamil(void) {
+  readOpen(FEED, 0);
+  return openHasTamil();
 }
 
 TTL_EXPORT(tta_on_fetch) int32_t tta_on_fetch(int32_t stage, int32_t status) {
@@ -501,7 +512,9 @@ TTL_EXPORT(tta_on_fetch) int32_t tta_on_fetch(int32_t stage, int32_t status) {
       ttl_sync_log(TTL_STR("news: no new list"));
       return 0;
     }
-    return writeArticleQueue();
+    const int32_t tamil = feedHasTamil();
+    const int32_t run = writeArticleQueue();
+    return run && tamil ? run | TTL_FETCH_TAMIL << 8 : run;
   }
   if (stage == 2 && status != TTL_FETCH_FAILED) writeIndex(status == TTL_FETCH_COMPLETE);
   return 0;

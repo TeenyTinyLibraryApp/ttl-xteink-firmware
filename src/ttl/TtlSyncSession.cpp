@@ -329,6 +329,8 @@ TtlSyncRunResult ttlRunAppFetch(const std::string& appId, const TtlSyncCallbacks
       break;
     }
     if ((next & tta::kFetchRun) == 0 || status != tta::kFetchComplete) break;
+    if (tta::fetchScript(next) != 0 && callbacks.applyScript)
+      callbacks.applyScript(callbacks.ctx, tta::fetchScript(next));
     status = runQueue(run, callbacks);
   }
   if (status == tta::kFetchLowMemory) {
@@ -347,8 +349,10 @@ TtlSyncRunResult ttlRunAppFetch(const std::string& appId, const TtlSyncCallbacks
     return done(false, false, run.saved + run.skipped > 0 ? "Low memory — tap Deliver Now to finish" : "Low memory");
   }
   if (status == tta::kFetchFailed || appFailed) return done(false, false, appFailed ? "App error" : "SD error");
-  if (deferred) return done(run.failed == 0, false, "Saved — list builds on open");
-  return done(run.failed == 0, false, std::to_string(run.saved) + " new" + (run.failed > 0 ? ", some failed" : ""));
+  // Failed articles are retried next run: a run that saved something (or only deferred the list) is a success.
+  if (deferred) return done(true, false, "Saved — list builds on open");
+  return done(run.failed == 0 || run.saved > 0, false,
+              std::to_string(run.saved) + " new" + (run.failed > 0 ? ", some failed" : ""));
 }
 #else
 TtlSyncRunResult ttlRunAppFetch(const std::string&, const TtlSyncCallbacks&) {

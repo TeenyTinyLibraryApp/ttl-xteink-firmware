@@ -81,10 +81,7 @@ void TtlSyncActivity::onEnter() {
     showResult(true, false, "Nothing to fetch");
     return;
   }
-  if (tta::fetchScript(next) == tta::kFetchScriptTamil) {
-    RenderLock lock(*this);
-    ttl::ttlApplyScriptFont(renderer, "ta", "");  // before Wi-Fi/TLS: Tamil text on the cards
-  }
+  applyScript(tta::fetchScript(next));  // before Wi-Fi/TLS: Tamil text on the cards
 #endif
   if (!TTL_STORE.hasToken()) {
     showResult(false, false, "Pair with code");
@@ -389,6 +386,16 @@ void TtlSyncActivity::activateIndex(const int index) {
       showFirmwareAlert();
       return;
   }
+}
+
+void TtlSyncActivity::applyScript(const int32_t script) {
+#if TTA_ENABLED
+  if (script != tta::kFetchScriptTamil) return;
+  RenderLock lock(*this);
+  ttl::ttlApplyScriptFont(renderer, "ta", "");
+#else
+  (void)script;
+#endif
 }
 
 void TtlSyncActivity::showFirmwareAlert() {
@@ -712,6 +719,9 @@ void TtlSyncActivity::runSync(const bool fetch) {
     }
     self->requestUpdateAndWait();
   };
+  callbacks.applyScript = [](void* ctx, const int32_t script) {
+    static_cast<TtlSyncActivity*>(ctx)->applyScript(script);
+  };
   callbacks.releaseMemory = [](void* ctx) {
     auto* self = static_cast<TtlSyncActivity*>(ctx);
     RenderLock lock(*self);
@@ -979,7 +989,7 @@ void TtlSyncActivity::render(RenderLock&& lock) {
     if (!resultMessage_.empty()) {
       renderer.drawCenteredText(UI_10_FONT_ID, centerY + metrics.verticalSpacing, resultMessage_.c_str());
     }
-    const auto labels = mappedInput.mapLabels(tr(STR_BACK), tr(STR_BACK), "", "");
+    const auto labels = mappedInput.mapLabels(tr(STR_BACK), "", "", "");
     GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
   } else if (screen_ == Screen::Pair) {
     drawBigText(renderer, pairCode_, centerY - lineHeight);

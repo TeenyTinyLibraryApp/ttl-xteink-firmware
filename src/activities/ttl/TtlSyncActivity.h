@@ -63,6 +63,7 @@ class TtlSyncActivity final : public UiListActivity {
   bool tlsHeapOk() const;
   void startUpdateCheck();
   void showFirmwareAlert();
+  void applyScript(int32_t script);  // loads the script font a fetch stage asked for
   void checkForUpdate();
   void startInstall();
   void connectThen(NetJob job);

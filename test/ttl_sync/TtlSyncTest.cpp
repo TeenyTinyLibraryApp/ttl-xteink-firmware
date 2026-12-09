@@ -21,7 +21,7 @@ std::string repoFile(const std::string& relative) { return readFile(std::string(
 }  // namespace
 
 TEST(TtlVersion, LabelIsTheRelease) {
-  EXPECT_STREQ(ttl::kVersionNumber, "0.13.0");
+  EXPECT_STREQ(ttl::kVersionNumber, "0.13.1");
   EXPECT_EQ(std::string(ttl::kVersionLabel), std::string("TTL ") + ttl::kVersionNumber);
   EXPECT_TRUE(ttl::kFirmwareOtaEnabled);
   EXPECT_STREQ(ttl::kDefaultServerUrl, "https://teenytinylibrary.app");
@@ -40,8 +40,8 @@ TEST(TtlVersion, LabelIsTheRelease) {
 
 TEST(TtlVersion, ReleaseSourcesKeepTheVersion) {
   const std::string ini = repoFile("platformio.ini");
-  EXPECT_NE(ini.find("version = 0.13.0"), std::string::npos);
-  EXPECT_NE(ini.find("-DTTL_VERSION_NUMBER=\\\"0.13.0\\\""), std::string::npos);
+  EXPECT_NE(ini.find("version = 0.13.1"), std::string::npos);
+  EXPECT_NE(ini.find("-DTTL_VERSION_NUMBER=\\\"0.13.1\\\""), std::string::npos);
   EXPECT_NE(ini.find("-DTTL_DISABLE_FIRMWARE_OTA=1"), std::string::npos);
   EXPECT_EQ(ini.find("-DCROSSPOINT_VERSION=\\\"${crosspoint.version}\\\""), std::string::npos);
   EXPECT_NE(ini.find("-DCROSSPOINT_VERSION=\\\"TTL ${crosspoint.version}\\\""), std::string::npos);
@@ -954,7 +954,7 @@ TEST(TtlSyncActivity0121, UploadUpdateAndPairDoNotPaintTheLastFetchCard) {
 }
 
 TEST(TtlUpdates013, FormatParseIgnoreAndCompare) {
-  const std::vector<ttl::TtlUpdate> updates = {{'F', "", 0, "0.13.0", "Update\talerts"},
+  const std::vector<ttl::TtlUpdate> updates = {{'F', "", 0, "0.13.1", "Update\talerts"},
                                                {'A', "news", 6, "2.0.1", "Fixes"}};
   const std::string text = ttl::ttlFormatUpdates(updates);
   std::vector<ttl::TtlUpdate> parsed = ttl::ttlParseUpdates(text + "junk\nA\tx\t0\tv\n");
@@ -963,14 +963,14 @@ TEST(TtlUpdates013, FormatParseIgnoreAndCompare) {
   EXPECT_EQ(parsed[1].id, "news");
   EXPECT_EQ(parsed[1].build, 6u);
   EXPECT_EQ(parsed[1].notes, "Fixes");
-  ttl::ttlDropIgnored(parsed, "A\tnews\t60\nF\t0.13.0\n");
+  ttl::ttlDropIgnored(parsed, "A\tnews\t60\nF\t0.13.1\n");
   ASSERT_EQ(parsed.size(), 1u);  // build 60 is a different version
   EXPECT_EQ(parsed[0].build, 6u);
   ttl::ttlDropIgnored(parsed, ttl::ttlIgnoreLine(parsed[0]) + "\n");
   EXPECT_TRUE(parsed.empty());
-  EXPECT_TRUE(ttl::ttlVersionNewer("0.13.0", "0.12.1"));
+  EXPECT_TRUE(ttl::ttlVersionNewer("0.13.1", "0.12.1"));
   EXPECT_TRUE(ttl::ttlVersionNewer("0.10.0", "0.9.9"));
-  EXPECT_FALSE(ttl::ttlVersionNewer("0.13.0", "0.13.0"));
+  EXPECT_FALSE(ttl::ttlVersionNewer("0.13.1", "0.13.1"));
   EXPECT_FALSE(ttl::ttlVersionNewer("0.12.9", "0.13"));
 }
 
@@ -985,4 +985,25 @@ TEST(TtlUpdates013, AlertsAreWiredWithoutAppSpecificCode) {
   EXPECT_NE(alert.find("\"Update\", \"Later\", \"Ignore this version\""), std::string::npos);
   EXPECT_NE(alert.find("ttl::ttlPinApp(update.id, update.build);"), std::string::npos);
   EXPECT_EQ(alert.find("news"), std::string::npos);
+}
+
+TEST(TtlFetch0131, DeferredAndPartialRunsAreSuccessesThatRestartIntoTheApp) {
+  const std::string session = repoFile("src/ttl/TtlSyncSession.cpp");
+  EXPECT_NE(session.find("if (deferred) return done(true, false, \"Saved — list builds on open\");"),
+            std::string::npos);
+  EXPECT_NE(session.find("done(run.failed == 0 || run.saved > 0, false,"), std::string::npos);
+}
+
+TEST(TtlFetch0131, TheResultScreenHasOneBackHint) {
+  const std::string activity = repoFile("src/activities/ttl/TtlSyncActivity.cpp");
+  EXPECT_NE(activity.find("mapLabels(tr(STR_BACK), \"\", \"\", \"\");\n    GUI.drawButtonHints"), std::string::npos);
+  EXPECT_EQ(activity.find("tr(STR_BACK), tr(STR_BACK)"), std::string::npos);
+}
+
+TEST(TtlFetch0131, LaterStagesCanLoadTheScriptFont) {
+  const std::string session = repoFile("src/ttl/TtlSyncSession.cpp");
+  EXPECT_NE(session.find("callbacks.applyScript(callbacks.ctx, tta::fetchScript(next))"), std::string::npos);
+  const std::string activity = repoFile("src/activities/ttl/TtlSyncActivity.cpp");
+  EXPECT_NE(activity.find("callbacks.applyScript = "), std::string::npos);
+  EXPECT_NE(activity.find("applyScript(tta::fetchScript(next));"), std::string::npos);
 }

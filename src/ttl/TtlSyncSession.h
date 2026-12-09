@@ -55,6 +55,8 @@ struct TtlSyncCallbacks {
   void (*pump)(void* ctx) = nullptr;
   // Fetch runs: free what the screen can rebuild (SD font caches) before giving up on low heap.
   void (*releaseMemory)(void* ctx) = nullptr;
+  // Fetch runs: a stage after the first asked for a script font (tta::fetchScript) for the cards to come.
+  void (*applyScript)(void* ctx, int32_t script) = nullptr;
   void* ctx = nullptr;
   bool* cancel = nullptr;
 };

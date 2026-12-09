@@ -170,7 +170,8 @@ TEST(TtaNewsApp, StageOneQueuesArticlesWithTheNewspaperHeadlineLogosAndPrunes) {
   NewsApp app;
   gIn["feed.tsv"] = feed();
   gOut["_fetched.tsv"] = "feed.tsv\tok\n";
-  EXPECT_EQ(app.fetch(1, tta::kFetchComplete), tta::kFetchRun);
+  EXPECT_EQ(app.fetch(1, tta::kFetchComplete) & tta::kFetchRun,
+            tta::kFetchRun);  // the Tamil feed also asks for the font
   const auto lines = queue();
   EXPECT_EQ(lines.front().kind, 'T');
 
@@ -268,6 +269,26 @@ TEST(TtaNewsApp, StageTwoWritesTheIndexOfArticlesOnTheCardAndTheLogoLines) {
   EXPECT_EQ(app.fetch(2, tta::kFetchLowMemory), 0);  // stopped early: the index still updates, no logo lines
   EXPECT_TRUE(gLog.empty());
   EXPECT_FALSE(gOut["_index.tsv"].empty());
+}
+
+TEST(TtaNewsApp, StageOneAsksForTamilWhenTheFreshFeedHasItEvenWithoutAList) {
+  reset();
+  NewsApp app;
+  gIn["feed.tsv"] = feed();  // the first run: no list on the device yet
+  gOut["_fetched.tsv"] = "feed.tsv\tok\n";
+  const int32_t next = app.fetch(1, tta::kFetchComplete);
+  EXPECT_NE(next & tta::kFetchRun, 0);
+  EXPECT_EQ(tta::fetchScript(next), tta::kFetchScriptTamil);
+
+  reset();
+  NewsApp latin;
+  gIn["feed.tsv"] = feed();
+  const size_t at = gIn["feed.tsv"].find(kTamilTitle);
+  ASSERT_NE(at, std::string::npos);
+  gIn["feed.tsv"].replace(at, kTamilTitle.size(), "A plain English title");
+  gIn["feed.tsv"].replace(gIn["feed.tsv"].find("\tta"), 3, "\ten");
+  gOut["_fetched.tsv"] = "feed.tsv\tok\n";
+  EXPECT_EQ(tta::fetchScript(latin.fetch(1, tta::kFetchComplete)), 0);
 }
 
 TEST(TtaNewsApp, OpeningRebuildsAStaleListWhenStageTwoCouldNotRun) {

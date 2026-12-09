@@ -17,8 +17,8 @@
 
 namespace ttl {
 
-inline constexpr const char kVersionNumber[] = "0.13.0";
-inline constexpr const char kVersionLabel[] = "TTL 0.13.0";
+inline constexpr const char kVersionNumber[] = "0.13.1";
+inline constexpr const char kVersionLabel[] = "TTL 0.13.1";
 inline constexpr const char kDefaultServerUrl[] = "https://teenytinylibrary.app";
 inline constexpr const char kDeviceModel[] = "xteink-x4";
 inline constexpr const char kBookDirectory[] = "/TTL";
@@ -38,7 +38,7 @@ inline constexpr size_t kMaxCrashReportBytes = 8 * 1024;
 inline constexpr const char kFetchRetryPath[] = "/TTL/System/In/fetch-retry.txt";
 // The app of the last fetch run (host API v4): the silent restart after the run lands back in it.
 inline constexpr const char kFetchAppPath[] = "/TTL/System/In/fetch-app.txt";
-// Update alerts (0.13.0): what the last sync offered, versions the user skipped, builds chosen on the device.
+// Update alerts (0.13.1): what the last sync offered, versions the user skipped, builds chosen on the device.
 inline constexpr const char kUpdatesPath[] = "/TTL/System/In/updates.tsv";
 inline constexpr const char kUpdateIgnorePath[] = "/TTL/System/In/update-ignore.tsv";
 inline constexpr const char kAppPinsPath[] = "/TTL/System/In/app-pins.tsv";
@@ -363,7 +363,7 @@ std::string ttlOutStateSetUploaded(const std::string& text, const std::string& f
 // Keeps the panic/header and the tail when the text is larger than maxBytes.
 std::string ttlCapDiagnosticText(const std::string& text, size_t maxBytes);
 
-// ---- 0.13.0: update alerts ----
+// ---- 0.13.1: update alerts ----
 // One offer: kind 'F' (firmware: version, notes) or 'A' (app id, build, version, notes).
 struct TtlUpdate {
   char kind = 'A';
@@ -379,7 +379,7 @@ std::vector<TtlUpdate> ttlParseUpdates(std::string_view text);
 std::string ttlIgnoreLine(const TtlUpdate& update);
 // Drops the updates the ignore list skips.
 void ttlDropIgnored(std::vector<TtlUpdate>& updates, std::string_view ignoreText);
-// Dotted versions ("0.13.0"): true when `candidate` is newer than `current`.
+// Dotted versions ("0.13.1"): true when `candidate` is newer than `current`.
 bool ttlVersionNewer(std::string_view candidate, std::string_view current);
 
 }  // namespace ttl
