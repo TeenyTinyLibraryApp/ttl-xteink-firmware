@@ -291,6 +291,37 @@ TEST(TtaNewsApp, StageOneAsksForTamilWhenTheFreshFeedHasItEvenWithoutAList) {
   EXPECT_EQ(tta::fetchScript(latin.fetch(1, tta::kFetchComplete)), 0);
 }
 
+TEST(TtaNewsApp, OpeningWithNoStoredMarkersRebuildsAndOpensTheOutIndex) {
+  reset();
+  gViewIndex.clear();
+  NewsApp app;
+  gIn["feed.tsv"] = feed();
+  gIn["news-a1.epub"] = "x";
+  gOut["_fetched.tsv"] = "news-a1.epub\tok\n";
+  app.init();  // no ix, no ixf, no list file: the store may have been lost
+  EXPECT_NE(gOut["_index.tsv"].find("news-a1.epub\tBBC News\tWorld\tTHREE WEEKS OF HELL"), std::string::npos);
+  EXPECT_EQ(gStore["ixf"], static_cast<int32_t>(gIn["feed.tsv"].size()));
+  EXPECT_EQ(gViewIndex, "_index.tsv");
+}
+
+TEST(TtaNewsApp, OpeningRebuildsAnEmptyListFileEvenWhenTheMarkerMatches) {
+  reset();
+  gViewIndex.clear();
+  NewsApp app;
+  gIn["feed.tsv"] = feed();
+  gIn["news-a1.epub"] = "x";
+  gStore["ix"] = 1;
+  gStore["ixf"] = static_cast<int32_t>(gIn["feed.tsv"].size());
+  gOut["_index.tsv"] = "";
+  app.init();
+  EXPECT_NE(gOut["_index.tsv"].find("news-a1.epub\tBBC News\tWorld\tTHREE WEEKS OF HELL"), std::string::npos);
+  EXPECT_EQ(gViewIndex, "_index.tsv");
+
+  gLog.clear();
+  app.init();  // list present and current: left alone
+  EXPECT_TRUE(gLog.empty());
+}
+
 TEST(TtaNewsApp, OpeningRebuildsAStaleListWhenStageTwoCouldNotRun) {
   reset();
   gViewIndex.clear();

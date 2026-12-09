@@ -537,14 +537,11 @@ static void saveCursor(void) {
 TTL_EXPORT(tta_init) void tta_init(void) {
   // A run that ran out of heap before stage 2 leaves the list stale: rebuild it here, on a fresh heap.
   const int32_t feedSize = ttl_in_size(TTL_STR("feed.tsv"));
-  if (feedSize >= 0 && ttl_store_get(TTL_STR("ixf"), feedSize) != feedSize) writeIndex(1);
+  // Rebuild when the feed changed, ixf is missing (store lost) or the list file is missing or empty.
+  if (feedSize >= 0 && (ttl_store_get(TTL_STR("ixf"), -1) != feedSize || ttl_out_size(INDEX) <= 0)) writeIndex(1);
   advance = readStamp() > ttl_store_get(TTL_STR("rs"), 0x7fffffff);  // first run: nothing to advance
   const int32_t source = ttl_store_get(TTL_STR("src"), 0), at = ttl_store_get(TTL_STR("row"), 0);
-  if (ttl_store_get(TTL_STR("ix"), 0)) {
-    ttl_view_open(INDEX, source, at);
-  } else {
-    ttl_view_open(TTL_STR("news-index.tsv"), source, at);  // the list a 1.x run left
-  }
+  ttl_view_open(INDEX, source, at);  // the list lives in Out/_index.tsv only (no 1.x fallback)
 }
 
 TTL_EXPORT(tta_on_button) void tta_on_button(int32_t id, int32_t kind) {
