@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include "tta/TtaSyncPlan.h"
 #include "ttl/TtlSyncCore.h"
 
 // SD helpers for /TTL/System/In and /TTL/System/Out. Host-testable path and
@@ -44,5 +45,16 @@ bool ttlConsumeFetchRetry();
 void ttlResetFetchRetry();
 bool ttlSetFetchApp(const std::string& appId);
 std::string ttlFetchApp();  // empty when none (or not a safe app id)
+
+// Update alerts: the last sync's offers (only those newer than what is installed) minus ignored versions.
+bool ttlSaveUpdates(const std::vector<TtlUpdate>& updates);
+std::vector<TtlUpdate> ttlPendingUpdates();
+const TtlUpdate* ttlFindUpdate(const std::vector<TtlUpdate>& updates, char kind, const std::string& id = "");
+bool ttlIgnoreUpdate(const TtlUpdate& update);
+// RAM-cached: whether a firmware ('F') or app ('A') update is pending, so Home renders without SD reads.
+bool ttlHasPendingUpdate(char kind);
+std::vector<tta::AppPin> ttlLoadPins();
+bool ttlSavePins(const std::vector<tta::AppPin>& pins);
+bool ttlPinApp(const std::string& id, uint32_t build);  // the next sync installs that offered build
 
 }  // namespace ttl

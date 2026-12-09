@@ -8,6 +8,7 @@
 #include "activities/Activity.h"
 #include "tta/TtaInstaller.h"
 #include "tta/TtaRegistry.h"
+#include "ttl/TtlSyncCore.h"
 #include "util/ButtonNavigator.h"
 
 // Apps: the installed Teeny Tiny Apps from the registry scan (no hard-coded rows). Confirm opens
@@ -25,11 +26,13 @@ class TtaAppsActivity final : public Activity {
 
  private:
   void rescan();
-  void open();
+  void open();  // shows a pending update alert first
+  void launch();
   void confirmRemove();
   void installInbox();
 
   std::vector<tta::AppEntry> apps_;
+  std::vector<ttl::TtlUpdate> updates_;  // pending update alerts (star on the row)
   ButtonNavigator buttonNavigator_;
   std::string status_;  // result of the last install
   int selected_ = 0;

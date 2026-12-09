@@ -141,3 +141,30 @@ TEST(TtaSyncPlan, BuildsPortalUrlsFromTheConfiguredServerOnly) {
   EXPECT_EQ(tta::appReportUrl(server), server + "/api/device/apps/report");
   EXPECT_EQ(tta::downloadPath("click"), "/TTL/System/Apps/.dl/click.tta");
 }
+
+TEST(TtaSyncPlan013, ReadsTheUpdatesBlockAndAppliesADevicePin) {
+  std::vector<tta::WantedApp> apps;
+  tta::Updates updates;
+  const std::string json = R"({"apps":[)" + installRow("news", 5) +
+                           R"(],"updates":{"firmware":{"version":"0.13.0","notes":"Update alerts"},"apps":[)"
+                           R"({"id":"news","build":6,"size":4451,"sha256":")" +
+                           kSha + R"(","version":"2.0.1","notes":"Fixes"},{"id":"bad","build":2}]}})";
+  ASSERT_TRUE(tta::parseWantedApps(json, apps, nullptr, &updates));
+  EXPECT_EQ(updates.firmwareVersion, "0.13.0");
+  EXPECT_EQ(updates.firmwareNotes, "Update alerts");
+  ASSERT_EQ(updates.apps.size(), 1u);  // rows without size/sha are dropped
+  EXPECT_EQ(updates.apps[0].version, "2.0.1");
+
+  std::vector<tta::AppPin> pins = tta::parsePins("news\t6\nghost\t3\nbad id\t1\n");
+  ASSERT_EQ(pins.size(), 2u);
+  EXPECT_TRUE(tta::applyPins(apps, updates, pins));  // ghost is not installed: dropped
+  EXPECT_EQ(tta::formatPins(pins), "news\t6\n");
+  EXPECT_EQ(apps[0].build, 6u);
+  EXPECT_EQ(apps[0].size, 4451u);
+  EXPECT_EQ(apps[0].serverBuild, 0u);  // still differs from the device: the report moves the portal pin
+
+  std::vector<tta::WantedApp> caughtUp;
+  ASSERT_TRUE(tta::parseWantedApps(R"({"apps":[)" + installRow("news", 6) + "]}", caughtUp));
+  EXPECT_TRUE(tta::applyPins(caughtUp, updates, pins));
+  EXPECT_TRUE(pins.empty());
+}

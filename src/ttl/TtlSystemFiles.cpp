@@ -314,6 +314,68 @@ std::string ttlFetchApp() {
   return tta::isSafeAppId(text) ? text : "";
 }
 
+namespace {
+int8_t pendingFlags = -1;  // bit 0 firmware, bit 1 apps; -1 until read
+}  // namespace
+
+bool ttlSaveUpdates(const std::vector<TtlUpdate>& updates) {
+  pendingFlags = -1;
+  return writeSmallText(kUpdatesPath, ttlFormatUpdates(updates));
+}
+
+std::vector<TtlUpdate> ttlPendingUpdates() {
+  std::string text;
+  readSmallText(kUpdatesPath, text, 4096);
+  std::vector<TtlUpdate> updates = ttlParseUpdates(text);
+  updates.erase(
+      std::remove_if(updates.begin(), updates.end(),
+                     [](const TtlUpdate& u) { return u.kind == 'F' && !ttlVersionNewer(u.version, kVersionNumber); }),
+      updates.end());
+  if (!updates.empty() && readSmallText(kUpdateIgnorePath, text, 2048)) ttlDropIgnored(updates, text);
+  pendingFlags = static_cast<int8_t>((ttlFindUpdate(updates, 'F') ? 1 : 0) | (ttlFindUpdate(updates, 'A') ? 2 : 0));
+  return updates;
+}
+
+const TtlUpdate* ttlFindUpdate(const std::vector<TtlUpdate>& updates, const char kind, const std::string& id) {
+  const auto it = std::find_if(updates.begin(), updates.end(),
+                               [&](const TtlUpdate& u) { return u.kind == kind && (id.empty() || u.id == id); });
+  return it == updates.end() ? nullptr : &*it;
+}
+
+bool ttlIgnoreUpdate(const TtlUpdate& update) {
+  std::string text;
+  readSmallText(kUpdateIgnorePath, text, 2048);
+  if (text.size() > 1536) text.erase(0, text.find('\n', text.size() - 1024) + 1);  // keep the newest skips
+  pendingFlags = -1;
+  return writeSmallText(kUpdateIgnorePath, text + ttlIgnoreLine(update) + "\n");
+}
+
+bool ttlHasPendingUpdate(const char kind) {
+  if (pendingFlags < 0) ttlPendingUpdates();
+  return (pendingFlags & (kind == 'F' ? 1 : 2)) != 0;
+}
+
+std::vector<tta::AppPin> ttlLoadPins() {
+  std::string text;
+  readSmallText(kAppPinsPath, text, 1024);
+  return tta::parsePins(text);
+}
+
+bool ttlSavePins(const std::vector<tta::AppPin>& pins) {
+  if (pins.empty()) {
+    if (Storage.exists(kAppPinsPath)) Storage.remove(kAppPinsPath);
+    return true;
+  }
+  return writeSmallText(kAppPinsPath, tta::formatPins(pins));
+}
+
+bool ttlPinApp(const std::string& id, const uint32_t build) {
+  std::vector<tta::AppPin> pins = ttlLoadPins();
+  pins.erase(std::remove_if(pins.begin(), pins.end(), [&](const tta::AppPin& p) { return p.id == id; }), pins.end());
+  pins.push_back({id, build});
+  return ttlSavePins(pins);
+}
+
 void ttlResetFetchRetry() {
   if (Storage.exists(kFetchRetryPath)) Storage.remove(kFetchRetryPath);
 }

@@ -107,7 +107,7 @@ class ActivityManager {
   void goToLibrary();
   void goToBrowser();
   void goToPlugins();
-  void goToTtlSync();
+  void goToTtlSync(uint8_t autoStart = 0);  // 1 = start a sync, 2 = check for a firmware update
 #if TTA_ENABLED
   void goToTtaApps();
   void goToTtaApp(std::string appId);  // back from a document the app opened, or News from Home

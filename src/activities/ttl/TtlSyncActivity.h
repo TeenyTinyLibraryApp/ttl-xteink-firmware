@@ -17,7 +17,7 @@
 class TtlSyncActivity final : public UiListActivity {
  public:
   explicit TtlSyncActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, std::string fetchApp = "",
-                           bool fetchResume = false);
+                           bool fetchResume = false, uint8_t autoStart = 0);
 
   bool preventAutoSleep() override { return screen_ == Screen::Busy || screen_ == Screen::Pair; }
   bool skipLoopDelay() override { return screen_ == Screen::Busy; }
@@ -62,6 +62,7 @@ class TtlSyncActivity final : public UiListActivity {
   void maybeFetchDisplay();
   bool tlsHeapOk() const;
   void startUpdateCheck();
+  void showFirmwareAlert();
   void checkForUpdate();
   void startInstall();
   void connectThen(NetJob job);
@@ -104,6 +105,7 @@ class TtlSyncActivity final : public UiListActivity {
   bool fetchRun_ = false;
   std::string fetchApp_;  // app fetch run (Deliver Now); empty = the TTL Sync menu
   bool fetchResume_ = false;
+  uint8_t autoStart_ = 0;     // update alerts: 1 = sync, 2 = firmware check, once on enter
   std::string fetchTitle_;    // the app's name
   std::string fetchHeading_;  // "<name> list" while the first queue runs
   TtlFetchCard card_;         // what a fetch run is downloading

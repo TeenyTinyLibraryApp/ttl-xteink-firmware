@@ -22,6 +22,7 @@
 #include "MappedInputManager.h"
 #include "SilentRestart.h"
 #include "activities/network/WifiSelectionActivity.h"
+#include "activities/ttl/UpdateAlertActivity.h"
 #include "activities/util/KeyboardEntryActivity.h"
 #include "components/BigText.h"
 #include "components/UITheme.h"
@@ -44,15 +45,23 @@ constexpr const char* kPairInstruction = "Go to teenytinylibrary.app/pair";
 }  // namespace
 
 TtlSyncActivity::TtlSyncActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, std::string fetchApp,
-                                 const bool fetchResume)
-    : UiListActivity("TtlSync", renderer, mappedInput), fetchApp_(std::move(fetchApp)), fetchResume_(fetchResume) {
+                                 const bool fetchResume, const uint8_t autoStart)
+    : UiListActivity("TtlSync", renderer, mappedInput),
+      fetchApp_(std::move(fetchApp)),
+      fetchResume_(fetchResume),
+      autoStart_(autoStart) {
   for (int i = 0; i < kMaxRows; ++i) rowItems_[i].actionValue = static_cast<int16_t>(i);
 }
 
 void TtlSyncActivity::onEnter() {
   maybeFetchDisplay();
   UiListActivity::onEnter();
-  if (fetchApp_.empty()) return;
+  if (fetchApp_.empty()) {
+    const uint8_t start = std::exchange(autoStart_, 0);
+    if (start == 1) startSync();
+    if (start == 2) startUpdateCheck();
+    return;
+  }
   // Deliver Now: a run the user started gets a fresh set of automatic low-memory resumes.
   if (!fetchResume_) ttl::ttlResetFetchRetry();
 #if TTA_ENABLED
@@ -128,9 +137,10 @@ std::string TtlSyncActivity::rowValue(const Row row) const {
       return TTL_STORE.serverUrl();
     case Row::Upload:
       return "";
+    case Row::Update:
+      return ttl::ttlHasPendingUpdate('F') ? "New \xE2\x80\xA2" : "";  // RAM-cached: no SD read per paint
     case Row::Pair:
     case Row::SignOut:
-    case Row::Update:
       return "";
   }
   return "";
@@ -376,9 +386,27 @@ void TtlSyncActivity::activateIndex(const int index) {
       requestUpdate();
       return;
     case Row::Update:
-      startUpdateCheck();
+      showFirmwareAlert();
       return;
   }
+}
+
+void TtlSyncActivity::showFirmwareAlert() {
+  const std::vector<ttl::TtlUpdate> updates = ttl::ttlPendingUpdates();
+  const ttl::TtlUpdate* firmware = ttl::ttlFindUpdate(updates, 'F');
+  auto alert =
+      firmware ? makeUniqueNoThrow<UpdateAlertActivity>(renderer, mappedInput, *firmware, "Firmware") : nullptr;
+  if (!alert) {
+    startUpdateCheck();
+    return;
+  }
+  startActivityForResult(std::move(alert), [this](const ActivityResult& result) {
+    if (!result.isCancelled) {
+      startUpdateCheck();
+      return;
+    }
+    requestUpdate();
+  });
 }
 
 void TtlSyncActivity::connectThen(const NetJob job) {

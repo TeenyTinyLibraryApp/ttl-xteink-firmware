@@ -20,14 +20,45 @@ constexpr size_t kMaxErrorChars = 120;
 
 uint32_t asBuild(const JsonVariantConst value) { return value.is<uint32_t>() ? value.as<uint32_t>() : 0; }
 
+constexpr size_t kMaxNoteChars = 120;
+constexpr size_t kMaxVersionChars = 16;
+
+std::string clipped(const JsonVariantConst value, const size_t cap) {
+  std::string text = value | "";
+  if (text.size() > cap) text.resize(cap);
+  return text;
+}
+
+void parseUpdates(const JsonVariantConst block, Updates& out) {
+  out.firmwareVersion = clipped(block["firmware"]["version"], kMaxVersionChars);
+  out.firmwareNotes = clipped(block["firmware"]["notes"], kMaxNoteChars);
+  for (const JsonObjectConst row : block["apps"].as<JsonArrayConst>()) {
+    if (out.apps.size() >= kMaxApps) break;
+    AppOffer offer{row["id"] | "",
+                   asBuild(row["build"]),
+                   asBuild(row["size"]),
+                   row["sha256"] | "",
+                   clipped(row["version"], kMaxVersionChars),
+                   clipped(row["notes"], kMaxNoteChars)};
+    uint8_t digest[32];
+    if (!isSafeAppId(offer.id) || offer.build == 0 || offer.size == 0 || offer.size > kMaxPackageBytes ||
+        !parseHexDigest(offer.sha256, digest)) {
+      continue;
+    }
+    out.apps.push_back(std::move(offer));
+  }
+}
+
 }  // namespace
 
-bool parseWantedApps(const std::string_view json, std::vector<WantedApp>& out, int32_t* tzMinutes) {
+bool parseWantedApps(const std::string_view json, std::vector<WantedApp>& out, int32_t* tzMinutes, Updates* updates) {
   out.clear();
   if (tzMinutes) *tzMinutes = kNoTimezone;
+  if (updates) *updates = {};
   JsonDocument filter;
   filter["apps"][0] = true;
   filter["tz_offset_min"] = true;
+  if (updates) filter["updates"] = true;
   JsonDocument doc;
   if (deserializeJson(doc, json.data(), json.size(), DeserializationOption::Filter(filter)) !=
       DeserializationError::Ok) {
@@ -70,7 +101,56 @@ bool parseWantedApps(const std::string_view json, std::vector<WantedApp>& out, i
     }
     out.push_back(std::move(app));
   }
+  if (updates) parseUpdates(doc["updates"], *updates);
   return true;
+}
+
+std::vector<AppPin> parsePins(const std::string_view text) {
+  std::vector<AppPin> pins;
+  size_t start = 0;
+  while (start < text.size() && pins.size() < kMaxApps) {
+    size_t end = text.find('\n', start);
+    if (end == std::string_view::npos) end = text.size();
+    const std::string_view line = text.substr(start, end - start);
+    start = end + 1;
+    const size_t tab = line.find('\t');
+    if (tab == std::string_view::npos) continue;
+    AppPin pin{std::string(line.substr(0, tab)), 0};
+    for (const char c : line.substr(tab + 1)) {
+      if (c < '0' || c > '9' || pin.build > 100000000u) break;
+      pin.build = pin.build * 10 + static_cast<uint32_t>(c - '0');
+    }
+    if (isSafeAppId(pin.id) && pin.build > 0) pins.push_back(std::move(pin));
+  }
+  return pins;
+}
+
+std::string formatPins(const std::vector<AppPin>& pins) {
+  std::string text;
+  for (const AppPin& pin : pins) text += pin.id + "\t" + std::to_string(pin.build) + "\n";
+  return text;
+}
+
+bool applyPins(std::vector<WantedApp>& wanted, const Updates& updates, std::vector<AppPin>& pins) {
+  const size_t before = pins.size();
+  pins.erase(std::remove_if(pins.begin(), pins.end(),
+                            [&](const AppPin& pin) {
+                              const auto app = std::find_if(wanted.begin(), wanted.end(), [&](const WantedApp& w) {
+                                return w.id == pin.id && !w.uninstall;
+                              });
+                              if (app == wanted.end() || app->build >= pin.build) return true;  // caught up or gone
+                              const auto offer = std::find_if(
+                                  updates.apps.begin(), updates.apps.end(),
+                                  [&](const AppOffer& o) { return o.id == pin.id && o.build == pin.build; });
+                              if (offer == updates.apps.end()) return true;  // no longer offered for this core
+                              app->build = offer->build;
+                              app->size = offer->size;
+                              app->sha256 = offer->sha256;
+                              app->installable = true;
+                              return false;
+                            }),
+             pins.end());
+  return pins.size() != before;
 }
 
 SyncAction planApp(const WantedApp& wanted, const uint32_t localBuild, const bool appFolderExists) {

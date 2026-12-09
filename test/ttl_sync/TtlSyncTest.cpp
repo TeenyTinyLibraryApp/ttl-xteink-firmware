@@ -21,7 +21,7 @@ std::string repoFile(const std::string& relative) { return readFile(std::string(
 }  // namespace
 
 TEST(TtlVersion, LabelIsTheRelease) {
-  EXPECT_STREQ(ttl::kVersionNumber, "0.12.1");
+  EXPECT_STREQ(ttl::kVersionNumber, "0.13.0");
   EXPECT_EQ(std::string(ttl::kVersionLabel), std::string("TTL ") + ttl::kVersionNumber);
   EXPECT_TRUE(ttl::kFirmwareOtaEnabled);
   EXPECT_STREQ(ttl::kDefaultServerUrl, "https://teenytinylibrary.app");
@@ -40,8 +40,8 @@ TEST(TtlVersion, LabelIsTheRelease) {
 
 TEST(TtlVersion, ReleaseSourcesKeepTheVersion) {
   const std::string ini = repoFile("platformio.ini");
-  EXPECT_NE(ini.find("version = 0.12.1"), std::string::npos);
-  EXPECT_NE(ini.find("-DTTL_VERSION_NUMBER=\\\"0.12.1\\\""), std::string::npos);
+  EXPECT_NE(ini.find("version = 0.13.0"), std::string::npos);
+  EXPECT_NE(ini.find("-DTTL_VERSION_NUMBER=\\\"0.13.0\\\""), std::string::npos);
   EXPECT_NE(ini.find("-DTTL_DISABLE_FIRMWARE_OTA=1"), std::string::npos);
   EXPECT_EQ(ini.find("-DCROSSPOINT_VERSION=\\\"${crosspoint.version}\\\""), std::string::npos);
   EXPECT_NE(ini.find("-DCROSSPOINT_VERSION=\\\"TTL ${crosspoint.version}\\\""), std::string::npos);
@@ -951,4 +951,38 @@ TEST(TtlSyncActivity0121, UploadUpdateAndPairDoNotPaintTheLastFetchCard) {
   const std::string session = repoFile("src/ttl/TtlSyncSession.cpp");
   EXPECT_NE(session.find("deferred = true;"), std::string::npos);  // no heap for a stage: not an App error
   EXPECT_NE(session.find("Saved — list builds on open"), std::string::npos);
+}
+
+TEST(TtlUpdates013, FormatParseIgnoreAndCompare) {
+  const std::vector<ttl::TtlUpdate> updates = {{'F', "", 0, "0.13.0", "Update\talerts"},
+                                               {'A', "news", 6, "2.0.1", "Fixes"}};
+  const std::string text = ttl::ttlFormatUpdates(updates);
+  std::vector<ttl::TtlUpdate> parsed = ttl::ttlParseUpdates(text + "junk\nA\tx\t0\tv\n");
+  ASSERT_EQ(parsed.size(), 2u);
+  EXPECT_EQ(parsed[0].kind, 'F');
+  EXPECT_EQ(parsed[1].id, "news");
+  EXPECT_EQ(parsed[1].build, 6u);
+  EXPECT_EQ(parsed[1].notes, "Fixes");
+  ttl::ttlDropIgnored(parsed, "A\tnews\t60\nF\t0.13.0\n");
+  ASSERT_EQ(parsed.size(), 1u);  // build 60 is a different version
+  EXPECT_EQ(parsed[0].build, 6u);
+  ttl::ttlDropIgnored(parsed, ttl::ttlIgnoreLine(parsed[0]) + "\n");
+  EXPECT_TRUE(parsed.empty());
+  EXPECT_TRUE(ttl::ttlVersionNewer("0.13.0", "0.12.1"));
+  EXPECT_TRUE(ttl::ttlVersionNewer("0.10.0", "0.9.9"));
+  EXPECT_FALSE(ttl::ttlVersionNewer("0.13.0", "0.13.0"));
+  EXPECT_FALSE(ttl::ttlVersionNewer("0.12.9", "0.13"));
+}
+
+TEST(TtlUpdates013, AlertsAreWiredWithoutAppSpecificCode) {
+  const std::string sync = repoFile("src/ttl/TtlAppSync.cpp");
+  EXPECT_NE(sync.find("tta::applyPins(wanted, offered, pins)"), std::string::npos);
+  EXPECT_NE(sync.find("saveUpdates(offered, installed);"), std::string::npos);
+  const std::string home = repoFile("src/apps/AppRegistry.cpp");
+  EXPECT_NE(home.find("ttl::ttlHasPendingUpdate('F')"), std::string::npos);
+  EXPECT_NE(home.find("ttl::ttlHasPendingUpdate('A')"), std::string::npos);
+  const std::string alert = repoFile("src/activities/ttl/UpdateAlertActivity.cpp");
+  EXPECT_NE(alert.find("\"Update\", \"Later\", \"Ignore this version\""), std::string::npos);
+  EXPECT_NE(alert.find("ttl::ttlPinApp(update.id, update.build);"), std::string::npos);
+  EXPECT_EQ(alert.find("news"), std::string::npos);
 }

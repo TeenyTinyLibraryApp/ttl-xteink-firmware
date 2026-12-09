@@ -1891,4 +1891,90 @@ bool ttlRetryConsume(const std::string& current, std::string& next) {
   return true;
 }
 
+// ---- 0.13.0: update alerts ----
+
+std::string ttlFormatUpdates(const std::vector<TtlUpdate>& updates) {
+  std::string text;
+  for (const TtlUpdate& u : updates) {
+    text += u.kind;
+    if (u.kind == 'A') text += "\t" + ttlSanitizeTsvField(u.id) + "\t" + std::to_string(u.build);
+    text += "\t" + ttlSanitizeTsvField(u.version) + "\t" + ttlSanitizeTsvField(u.notes) + "\n";
+  }
+  return text;
+}
+
+std::vector<TtlUpdate> ttlParseUpdates(const std::string_view text) {
+  std::vector<TtlUpdate> updates;
+  size_t start = 0;
+  while (start < text.size() && updates.size() < 32) {
+    size_t end = text.find('\n', start);
+    if (end == std::string_view::npos) end = text.size();
+    std::string_view line = text.substr(start, end - start);
+    start = end + 1;
+    std::string_view f[5];
+    size_t n = 0;
+    while (n < 5) {
+      const size_t tab = line.find('\t');
+      f[n++] = line.substr(0, tab);
+      if (tab == std::string_view::npos) break;
+      line.remove_prefix(tab + 1);
+    }
+    TtlUpdate u;
+    if (n >= 2 && f[0] == "F") {
+      u.kind = 'F';
+      u.version.assign(f[1]);
+      if (n >= 3) u.notes.assign(f[2]);
+    } else if (n >= 4 && f[0] == "A") {
+      u.id.assign(f[1]);
+      for (const char c : f[2]) {
+        if (c < '0' || c > '9' || u.build > 100000000u) break;
+        u.build = u.build * 10 + static_cast<uint32_t>(c - '0');
+      }
+      u.version.assign(f[3]);
+      if (n >= 5) u.notes.assign(f[4]);
+      if (u.id.empty() || u.build == 0) continue;
+    } else {
+      continue;
+    }
+    if (!u.version.empty()) updates.push_back(std::move(u));
+  }
+  return updates;
+}
+
+std::string ttlIgnoreLine(const TtlUpdate& update) {
+  return update.kind == 'F' ? "F\t" + update.version : "A\t" + update.id + "\t" + std::to_string(update.build);
+}
+
+void ttlDropIgnored(std::vector<TtlUpdate>& updates, const std::string_view ignoreText) {
+  updates.erase(std::remove_if(updates.begin(), updates.end(),
+                               [ignoreText](const TtlUpdate& u) {
+                                 const std::string line = ttlIgnoreLine(u);
+                                 for (size_t at = ignoreText.find(line); at != std::string_view::npos;
+                                      at = ignoreText.find(line, at + 1)) {
+                                   const size_t end = at + line.size();
+                                   if ((at == 0 || ignoreText[at - 1] == '\n') &&
+                                       (end == ignoreText.size() || ignoreText[end] == '\n' || ignoreText[end] == '\r'))
+                                     return true;
+                                 }
+                                 return false;
+                               }),
+                updates.end());
+}
+
+bool ttlVersionNewer(std::string_view candidate, std::string_view current) {
+  while (!candidate.empty() || !current.empty()) {
+    const auto next = [](std::string_view& text) {
+      uint32_t value = 0;
+      size_t i = 0;
+      for (; i < text.size() && text[i] >= '0' && text[i] <= '9'; ++i) value = value * 10 + (text[i] - '0');
+      text.remove_prefix(i < text.size() ? i + 1 : i);
+      return value;
+    };
+    const uint32_t a = next(candidate);
+    const uint32_t b = next(current);
+    if (a != b) return a > b;
+  }
+  return false;
+}
+
 }  // namespace ttl

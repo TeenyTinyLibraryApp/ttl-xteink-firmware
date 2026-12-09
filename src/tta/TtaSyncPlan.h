@@ -34,10 +34,37 @@ struct WantedApp {
 
 inline constexpr int32_t kNoTimezone = -100000;
 
+// The portal's "updates" block (update alerts): the newest firmware and, per installed app, the newest
+// build this core can run that is newer than the pinned one.
+struct AppOffer {
+  std::string id;
+  uint32_t build = 0;
+  uint32_t size = 0;
+  std::string sha256;
+  std::string version;
+  std::string notes;
+};
+struct Updates {
+  std::string firmwareVersion;
+  std::string firmwareNotes;
+  std::vector<AppOffer> apps;
+};
+// A build chosen on the device (Update in the alert) that the portal has not pinned yet.
+struct AppPin {
+  std::string id;
+  uint32_t build = 0;
+};
+std::vector<AppPin> parsePins(std::string_view text);  // "id\tbuild" lines
+std::string formatPins(const std::vector<AppPin>& pins);
+// A pin newer than the portal's build installs the offered build; pins the portal caught up with, or that
+// are no longer offered, are dropped. Returns true when `pins` changed.
+bool applyPins(std::vector<WantedApp>& wanted, const Updates& updates, std::vector<AppPin>& pins);
+
 // Entries of {"apps":[...]}. Bad rows (unsafe id, install without build/size/sha256 or over the package
 // cap) are dropped; at most 2 * kMaxApps rows are kept. False only when the JSON itself is unusable.
 // tzMinutes (optional): "tz_offset_min", the account's UTC offset, or kNoTimezone.
-bool parseWantedApps(std::string_view json, std::vector<WantedApp>& out, int32_t* tzMinutes = nullptr);
+bool parseWantedApps(std::string_view json, std::vector<WantedApp>& out, int32_t* tzMinutes = nullptr,
+                     Updates* updates = nullptr);
 
 enum class SyncAction : uint8_t {
   Skip,       // already as asked

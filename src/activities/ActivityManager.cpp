@@ -350,8 +350,8 @@ void ActivityManager::goToPlugins() {
   replaceActivity(std::make_unique<PluginCatalogActivity>(renderer, mappedInput, /*rootMode=*/true));
 }
 
-void ActivityManager::goToTtlSync() {
-  auto activity = makeUniqueNoThrow<TtlSyncActivity>(renderer, mappedInput);
+void ActivityManager::goToTtlSync(const uint8_t autoStart) {
+  auto activity = makeUniqueNoThrow<TtlSyncActivity>(renderer, mappedInput, "", false, autoStart);
   if (!activity) {
     LOG_ERR("ACT", "OOM: TTL sync");
     return;

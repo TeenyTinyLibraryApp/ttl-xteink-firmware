@@ -13,10 +13,12 @@
 #include <string>
 #include <string_view>
 
+#include "activities/ttl/UpdateAlertActivity.h"
 #include "activities/util/ConfirmationActivity.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
 #include "tta/TtaAppActivity.h"
+#include "ttl/TtlSystemFiles.h"
 
 namespace {
 
@@ -35,9 +37,10 @@ UIIcon iconFor(const char* name) {
   return it == std::end(kIcons) ? Blocks : it->icon;
 }
 
-std::string rowLabel(const tta::AppEntry& app) {
+std::string rowLabel(const tta::AppEntry& app, const bool update) {
   std::string label(app.name);
   label.append(" ").append(app.version);
+  if (update) label += " *";  // update alert: open the app to see it
   if (app.status == tta::AppStatus::NeedsUpdate) label += " (needs update)";
   if (app.status == tta::AppStatus::TooBig) label += " (too big)";
   return label;
@@ -55,12 +58,31 @@ void TtaAppsActivity::rescan() {
     RenderLock lock(*this);
     apps_ = tta::scanApps();
     inbox_ = tta::inboxCount();
+    updates_ = ttl::ttlPendingUpdates();
     selected_ = std::min(selected_, std::max(0, static_cast<int>(apps_.size()) - 1));
   }
   requestUpdate();
 }
 
 void TtaAppsActivity::open() {
+  const tta::AppEntry& app = apps_[static_cast<size_t>(selected_)];
+  const ttl::TtlUpdate* update = ttl::ttlFindUpdate(updates_, 'A', app.id);
+  if (update && (app.status != tta::AppStatus::Ok || !UpdateAlertActivity::snoozed(*update))) {
+    auto alert = makeUniqueNoThrow<UpdateAlertActivity>(renderer, mappedInput, *update, std::string(app.name));
+    if (alert) {
+      const ttl::TtlUpdate chosen = *update;
+      startActivityForResult(std::move(alert), [this, chosen](const ActivityResult& result) {
+        if (!result.isCancelled) return UpdateAlertActivity::startAppUpdate(chosen);
+        updates_ = ttl::ttlPendingUpdates();
+        launch();  // Later / Ignore: carry on into the app
+      });
+      return;
+    }
+  }
+  launch();
+}
+
+void TtaAppsActivity::launch() {
   const tta::AppEntry& app = apps_[static_cast<size_t>(selected_)];
   if (app.status != tta::AppStatus::Ok) return;
   auto activity = makeUniqueNoThrow<TtaAppActivity>(renderer, mappedInput, std::string(app.id));
@@ -71,6 +93,7 @@ void TtaAppsActivity::open() {
   {
     RenderLock lock(*this);
     std::vector<tta::AppEntry>().swap(apps_);  // give the list's heap to the VM
+    std::vector<ttl::TtlUpdate>().swap(updates_);
   }
   startActivityForResult(std::move(activity), [this](const ActivityResult&) { rescan(); });
 }
@@ -149,7 +172,10 @@ void TtaAppsActivity::render(RenderLock&&) {
     const int first = std::clamp(selected_ - visible + 1, 0, count - visible);
     GUI.drawButtonMenu(
         renderer, area, visible, selected_ - first,
-        [this, first](const int i) { return rowLabel(apps_[static_cast<size_t>(first + i)]); },
+        [this, first](const int i) {
+          const tta::AppEntry& app = apps_[static_cast<size_t>(first + i)];
+          return rowLabel(app, ttl::ttlFindUpdate(updates_, 'A', app.id) != nullptr);
+        },
         [this, first](const int i) { return iconFor(apps_[static_cast<size_t>(first + i)].icon); });
   }
   if (!status_.empty()) {

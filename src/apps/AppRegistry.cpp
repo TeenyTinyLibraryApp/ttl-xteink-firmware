@@ -5,6 +5,8 @@
 #include <iterator>
 #include <utility>
 
+#include "ttl/TtlSystemFiles.h"
+
 #if TTA_ENABLED
 #include "tta/engine/Engine.h"
 #endif
@@ -19,7 +21,8 @@ constexpr HomeSplit kNewsSplit{"Newspaper", "Deliver Now", Book, Wifi,
                                [](ActivityManager& manager) { manager.goToAppFetch(kNewsApp); }};
 
 constexpr BuiltinApp kBuiltinApps[] = {
-    {"News", Book, HomeMenuItem::NEWS, "TtlNews", [](ActivityManager& manager) { manager.goToInstalledApp(kNewsApp); }, &kNewsSplit},
+    {"News", Book, HomeMenuItem::NEWS, "TtlNews", [](ActivityManager& manager) { manager.goToInstalledApp(kNewsApp); },
+     &kNewsSplit},
     {"TTL Sync", Wifi, HomeMenuItem::TTL_SYNC, "TtlSync", [](ActivityManager& manager) { manager.goToTtlSync(); },
      nullptr},
 #if TTA_ENABLED
@@ -56,15 +59,26 @@ bool homeItemOfApp(const std::string& appId, HomeMenuItem& item) {
 }
 
 const char* homeLabel(const BuiltinApp& app) {
+  // Update alerts: a dot on the row that leads to the update (RAM-cached flags, no SD read per paint).
+  const bool firmwareRow = app.homeItem == HomeMenuItem::TTL_SYNC;
+  bool dot = firmwareRow && ttl::ttlHasPendingUpdate('F');
+  int32_t badge = 0;
 #if TTA_ENABLED
-  const int32_t badge = app.homeItem == HomeMenuItem::TTA_APPS ? tta::engine::badge() : 0;
-  if (badge > 0) {
-    static char text[16];
-    snprintf(text, sizeof(text), "%s (%d)", app.label, static_cast<int>(badge));
-    return text;
+  if (app.homeItem == HomeMenuItem::TTA_APPS) {
+    badge = tta::engine::badge();
+    dot = ttl::ttlHasPendingUpdate('A');
   }
 #endif
-  return app.label;
+  if (badge <= 0 && !dot) return app.label;
+  static char text[2][24];  // one per decorated row: TTL Sync and Apps
+  char* out = text[firmwareRow ? 0 : 1];
+  const char* mark = dot ? " \xE2\x80\xA2" : "";
+  if (badge > 0) {
+    snprintf(out, sizeof(text[0]), "%s (%d)%s", app.label, static_cast<int>(badge), mark);
+  } else {
+    snprintf(out, sizeof(text[0]), "%s%s", app.label, mark);
+  }
+  return out;
 }
 
 }  // namespace apps

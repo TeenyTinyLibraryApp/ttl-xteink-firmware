@@ -24,6 +24,7 @@
 #include "ttl/TtlSyncCore.h"
 #include "ttl/TtlSyncNet.h"
 #include "ttl/TtlSyncStore.h"
+#include "ttl/TtlSystemFiles.h"
 #include "util/Timezones.h"
 
 using namespace ttlsync;
@@ -298,6 +299,17 @@ void pullAppIn(Sync& sync, const std::vector<tta::WantedApp>& wanted) {
 
 // The account's UTC offset fills CrossPoint's timezone setting once, while the user never chose one
 // (on boards without an RTC the setting is not shown on the device). Same clock everyone reads.
+// Keeps only offers newer than what is on the device, so a finished update stops alerting at once.
+void saveUpdates(const tta::Updates& offered, const std::vector<tta::AppEntry>& installed) {
+  std::vector<ttl::TtlUpdate> updates;
+  if (!offered.firmwareVersion.empty()) updates.push_back({'F', "", 0, offered.firmwareVersion, offered.firmwareNotes});
+  for (const tta::AppOffer& offer : offered.apps) {
+    const uint32_t local = localBuild(installed, offer.id);
+    if (local > 0 && offer.build > local) updates.push_back({'A', offer.id, offer.build, offer.version, offer.notes});
+  }
+  ttl::ttlSaveUpdates(updates);
+}
+
 void applyTimezone(const int32_t tzMinutes) {
   if (tzMinutes == tta::kNoTimezone || SETTINGS.clockTimezone < timezones::count()) return;
   const TimezoneInfo* table = timezones::table();
@@ -356,14 +368,17 @@ TtlAppSyncResult ttlRunAppSync(const TtlSyncCallbacks& callbacks, const std::str
   int status = 0;
   const ManifestFetch fetched = fetchManifest(tta::appListUrl(sync.server), token, payload, status, kMaxListBytes);
   std::vector<tta::WantedApp> wanted;
+  tta::Updates offered;
   int32_t tzMinutes = tta::kNoTimezone;
   if (fetched == ManifestFetch::Unauthorized) {
     sync.result.unauthorized = true;
-  } else if (fetched != ManifestFetch::Ok || !tta::parseWantedApps(payload, wanted, &tzMinutes)) {
+  } else if (fetched != ManifestFetch::Ok || !tta::parseWantedApps(payload, wanted, &tzMinutes, &offered)) {
     ++sync.result.failed;
     logLine("apps: list failed (" + std::to_string(status) + ")");
   } else {
-    const std::vector<tta::AppEntry> installed = tta::scanApps();
+    std::vector<tta::AppPin> pins = ttl::ttlLoadPins();
+    if (!pins.empty() && tta::applyPins(wanted, offered, pins)) ttl::ttlSavePins(pins);
+    std::vector<tta::AppEntry> installed = tta::scanApps();
     std::vector<const tta::WantedApp*> installs;
     for (const tta::WantedApp& app : wanted) {  // removals first: they free slots
       const bool folder = app.uninstall && Storage.exists((std::string(tta::kAppsRoot) + app.id).c_str());
@@ -384,6 +399,8 @@ TtlAppSyncResult ttlRunAppSync(const TtlSyncCallbacks& callbacks, const std::str
     for (size_t i = 0; i < installs.size() && !sync.stop(); ++i) {
       install(sync, *installs[i], static_cast<int>(i) + 1, static_cast<int>(installs.size()));
     }
+    if (!installs.empty()) installed = tta::scanApps();
+    saveUpdates(offered, installed);
   }
   payload.clear();
   payload.shrink_to_fit();
