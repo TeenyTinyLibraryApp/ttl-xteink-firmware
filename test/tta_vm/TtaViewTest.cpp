@@ -111,7 +111,7 @@ const tta::HostImport kImports[] = {
     {"view_refresh", "i()", 0, tta::viewRefresh, tta::kPermView},
 };
 
-constexpr tta::VmLimits kLimits{8 * 1024, 2 * 1024};
+constexpr tta::VmLimits kLimits{16 * 1024, 2 * 1024};  // News 2.0.0 manifest
 
 bool loadNewsView(tta::Vm& vm, tta::HostState& state, const uint8_t granted) {
   auto code = std::make_unique<uint8_t[]>(sizeof(kNewsWasm));

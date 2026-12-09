@@ -1,4 +1,4 @@
-// Teeny Tiny Apps SDK, host API v3 (module "ttl"; v1 calls first, then v2 "view_*", then v3). Header for apps built with clang
+// Teeny Tiny Apps SDK, host API v4 (module "ttl"; v1 calls first, then v2 "view_*", then v3). Header for apps built with clang
 // --target=wasm32. Every call takes and returns i32; strings are (pointer, length) in the app's own memory.
 #pragma once
 #include <stdint.h>
@@ -49,8 +49,8 @@ TTL_IMPORT(view_get) int32_t ttl_view_get(int32_t which);
 // the end marks the article read (Out/read.txt, written by the firmware).
 TTL_IMPORT(view_doc) int32_t ttl_view_doc(void);
 TTL_IMPORT(view_show) int32_t ttl_view_show(void);
-// Core 3: Deliver Now for the app's feed (News only). Served after the call returns; the device
-// restarts into the app when it is done. -1 when this app has no feed.
+// Core 3: Deliver Now for the app's feed. Core 6: any app with "net.fetch" (a fetch run, host API v4).
+// Served after the call returns; the device restarts into the app when it is done. -1 = no feed.
 TTL_IMPORT(view_refresh) int32_t ttl_view_refresh(void);
 
 // Host API v3 (manifest "abi": 3, "minCore": 5). Counters kept by the firmware even while no app runs.
@@ -75,5 +75,23 @@ TTL_IMPORT(rows_set) int32_t ttl_rows_set(int32_t index, int32_t a, int32_t b);
 TTL_IMPORT(rows_get) int32_t ttl_rows_get(int32_t which);
 TTL_IMPORT(rows_show) int32_t ttl_rows_show(void);
 // Generic In/Out sync: In/ files set on the portal arrive at TTL Sync; changed Out/ files go up.
+// Out/ files named "_..." (core 6) stay on the device: never uploaded.
+
+// Host API v4 (manifest "abi": 4, "minCore": 6).
+// sync_log: one line (<= 160 bytes) in the TTL sync log, e.g. what a fetch run found.
+TTL_IMPORT(sync_log) int32_t ttl_sync_log(const char* text, int32_t len);
+// Permission "net.fetch": fetch runs. Deliver Now (view_refresh, or Home) calls the app's export
+//   int32_t tta_on_fetch(int32_t stage, int32_t status)
+// with no screen: stage 0 before Wi-Fi, then 1, 2, 3 after each queue ran (TLS closed). The app writes
+// Out/_fetch.tsv and returns TTL_FETCH_RUN to run it (stage 0 may add TTL_FETCH_TAMIL << 8 to preload
+// the Tamil font for the cards), or 0 when done. Queue lines (tab-separated):
+//   G <portal path "/api/..."> <In name> <expected bytes|0> <max bytes|0 = 512 KB> <flags: - a b>
+//     [<caption> <logo In name> <lang> <before> <big> <after>]   (a = always replace, b = must be BMP)
+//   P <In prefix>  after a complete queue, In/ files with this prefix that no G line names are deleted
+//   T <heading>    the card screen's header
+// Files stream to In/ through a .tmp file (never in RAM); Out/_fetched.tsv gets "<name>\t<result>"
+// (ok, skip, too big, error, low memory, cancelled, unauthorized). A G line with text shows the card.
+enum { TTL_FETCH_COMPLETE = 0, TTL_FETCH_LOW_MEMORY = 1, TTL_FETCH_CANCELLED = 2, TTL_FETCH_FAILED = 3 };
+enum { TTL_FETCH_RUN = 1, TTL_FETCH_TAMIL = 1 };
 
 #define TTL_STR(s) (s), (int32_t)(sizeof(s) - 1)

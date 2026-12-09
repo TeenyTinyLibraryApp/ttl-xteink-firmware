@@ -17,7 +17,7 @@ namespace tta {
 namespace {
 
 constexpr uint32_t kHeapReserveBytes = 24 * 1024;
-constexpr uint32_t kHookBudgetMs = 4000;  // a hook parses files; the screen is not waiting on it
+constexpr uint32_t kHookBudgetMs = 15000;  // a hook parses files (SD reads count); no screen waits on it
 
 uint32_t clockMs() { return millis(); }
 

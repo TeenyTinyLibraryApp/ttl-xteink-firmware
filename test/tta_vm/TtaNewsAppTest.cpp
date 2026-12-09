@@ -1,0 +1,305 @@
+// News 2.0.0 (host API v4) run on the real wasm with in-memory In/ and Out/ folders, plus the
+// generic fetch-queue rules (tta/TtaFetchPlan) the firmware runs it with.
+#include <gtest/gtest.h>
+
+#include <cstring>
+#include <map>
+#include <memory>
+#include <sstream>
+#include <string>
+#include <vector>
+
+#include "TtaFixtures.h"
+#include "tta/TtaFetchPlan.h"
+#include "tta/TtaHost.h"
+#include "tta/TtaLimits.h"
+#include "tta/TtaVm.h"
+
+namespace {
+
+std::map<std::string, std::string> gIn, gOut;
+std::map<std::string, int32_t> gStore;
+std::vector<std::string> gLog;
+
+std::string nameOf(tta::HostCall& c, const int32_t* a) {
+  const char* s = c.span(a[0], a[1]);
+  return s ? std::string(s, static_cast<size_t>(a[1])) : std::string();
+}
+int32_t sizeOf(const std::map<std::string, std::string>& files, const std::string& name) {
+  const auto it = files.find(name);
+  return it == files.end() ? -1 : static_cast<int32_t>(it->second.size());
+}
+int32_t readOf(const std::map<std::string, std::string>& files, tta::HostCall& c, const int32_t* a) {
+  const auto it = files.find(nameOf(c, a));
+  uint8_t* buf = c.bytes(a[3], a[4]);
+  if (it == files.end() || !buf || a[2] < 0) return -1;
+  if (static_cast<size_t>(a[2]) >= it->second.size()) return 0;
+  const size_t n = std::min(static_cast<size_t>(a[4]), it->second.size() - static_cast<size_t>(a[2]));
+  std::memcpy(buf, it->second.data() + a[2], n);
+  return static_cast<int32_t>(n);
+}
+
+const tta::HostImport kImports[] = {
+    {"in_size", "i(ii)", 2, [](tta::HostCall& c, const int32_t* a) { return sizeOf(gIn, nameOf(c, a)); }, 0},
+    {"in_read", "i(iiiii)", 5, [](tta::HostCall& c, const int32_t* a) { return readOf(gIn, c, a); }, 0},
+    {"out_size", "i(ii)", 2, [](tta::HostCall& c, const int32_t* a) { return sizeOf(gOut, nameOf(c, a)); }, 0},
+    {"out_read", "i(iiiii)", 5, [](tta::HostCall& c, const int32_t* a) { return readOf(gOut, c, a); }, 0},
+    {"out_write", "i(iiiii)", 5,
+     [](tta::HostCall& c, const int32_t* a) {
+       const char* data = c.span(a[2], a[3]);
+       if (!data || a[3] > static_cast<int32_t>(tta::kMaxOutFileBytes)) return -1;
+       std::string& file = gOut[nameOf(c, a)];
+       if (!a[4]) file.clear();
+       file.append(data, static_cast<size_t>(a[3]));
+       return 0;
+     },
+     0},
+    {"store_get", "i(iii)", 3,
+     [](tta::HostCall& c, const int32_t* a) {
+       const auto it = gStore.find(nameOf(c, a));
+       return it == gStore.end() ? a[2] : it->second;
+     },
+     0},
+    {"store_set", "i(iii)", 3,
+     [](tta::HostCall& c, const int32_t* a) {
+       gStore[nameOf(c, a)] = a[2];
+       return 0;
+     },
+     0},
+    {"sync_log", "i(ii)", 2,
+     [](tta::HostCall& c, const int32_t* a) {
+       gLog.push_back(nameOf(c, a));
+       return 0;
+     },
+     0},
+};
+
+struct NewsApp {
+  tta::Vm vm;
+  tta::HostState state;
+  NewsApp() {
+    auto code = std::make_unique<uint8_t[]>(sizeof(kNewsWasm));
+    std::memcpy(code.get(), kNewsWasm, sizeof(kNewsWasm));
+    EXPECT_TRUE(vm.load(std::move(code), sizeof(kNewsWasm), tta::VmLimits{16 * 1024, 2 * 1024}, kImports,
+                        std::size(kImports), 0xffff, &state))
+        << vm.error();
+  }
+  int32_t fetch(int32_t stage, int32_t status) {
+    const int32_t args[2] = {stage, status};
+    int32_t result = -99;
+    EXPECT_TRUE(vm.call("tta_on_fetch", args, 2, &result)) << vm.error();
+    return result;
+  }
+};
+
+void reset() {
+  gIn.clear();
+  gOut.clear();
+  gStore.clear();
+  gLog.clear();
+}
+
+std::vector<tta::FetchLine> queue() {
+  std::vector<tta::FetchLine> lines;
+  std::istringstream in(gOut["_fetch.tsv"]);
+  std::string text;
+  while (std::getline(in, text)) {
+    tta::FetchLine line;
+    EXPECT_TRUE(tta::parseFetchLine(text, line)) << text;
+    lines.push_back(line);
+  }
+  return lines;
+}
+
+const tta::FetchLine* find(const std::vector<tta::FetchLine>& lines, const std::string& name) {
+  for (const auto& line : lines)
+    if (line.name == name) return &line;
+  return nullptr;
+}
+
+const std::string kTamilTitle =
+    "\xE0\xAE\xAA\xE0\xAF\x81\xE0\xAE\xB2\xE0\xAE\xBF \xE0\xAE\x95\xE0\xAF\x87\xE0\xAE\xAE\xE0\xAE\xB0\xE0\xAE\xBE";
+
+std::string feed() {
+  return "#ttl-news-v1\n"
+         "a1\tBBC News\tWorld\t1200\tTHREE WEEKS OF HELL\ten\tbbc:7\n"
+         "a2\tBBC News\t\t900\tNvidia shares fall further as Huang's affair delays financial filing\ten\tbbc:7\n"
+         "t1\tBBC Tamil\tTop\t800\t" +
+         kTamilTitle +
+         "\tta\tbbc-tamil:3\n"
+         "x9\t\tTech\t0\t2027 - Lucid Gravity\n";
+}
+
+}  // namespace
+
+TEST(TtaNewsApp, StageZeroQueuesTheNewsListAndAsksForTamilWhenTheListHasIt) {
+  reset();
+  NewsApp app;
+  EXPECT_EQ(app.fetch(0, tta::kFetchComplete), tta::kFetchRun);
+  auto lines = queue();
+  ASSERT_EQ(lines.size(), 2u);
+  EXPECT_EQ(lines[0].kind, 'T');
+  EXPECT_EQ(lines[0].name, "Newspaper");
+  EXPECT_EQ(lines[1].path, "/api/device/news?format=tsv");
+  EXPECT_EQ(lines[1].name, "feed.tsv");
+  EXPECT_TRUE(lines[1].always);
+  EXPECT_FALSE(lines[1].hasCard());  // the list itself shows no card
+
+  gIn["news-index.tsv"] = "news-a.epub\tBBC Tamil\tTop\t" + kTamilTitle + "\tta\n";  // a 1.x list
+  EXPECT_EQ(tta::fetchScript(app.fetch(0, tta::kFetchComplete)), tta::kFetchScriptTamil);
+  gStore["ix"] = 1;
+  gOut["_index.tsv"] = "news-a.epub\tBBC\tTop\tHello\ten\n";
+  EXPECT_EQ(app.fetch(0, tta::kFetchComplete), tta::kFetchRun);
+  gOut["_index.tsv"] += "news-b.epub\tBBC\tTop\tHi\tta\n";
+  EXPECT_EQ(tta::fetchScript(app.fetch(0, tta::kFetchComplete)), tta::kFetchScriptTamil);
+}
+
+TEST(TtaNewsApp, StageOneQueuesArticlesWithTheNewspaperHeadlineLogosAndPrunes) {
+  reset();
+  NewsApp app;
+  gIn["feed.tsv"] = feed();
+  gOut["_fetched.tsv"] = "feed.tsv\tok\n";
+  EXPECT_EQ(app.fetch(1, tta::kFetchComplete), tta::kFetchRun);
+  const auto lines = queue();
+  EXPECT_EQ(lines.front().kind, 'T');
+
+  const auto* hell = find(lines, "news-a1.epub");
+  ASSERT_NE(hell, nullptr);
+  EXPECT_EQ(hell->path, "/api/device/news/a1");
+  EXPECT_EQ(hell->expect, 1200u);
+  EXPECT_EQ(hell->caption, "BBC News");
+  EXPECT_EQ(hell->logo, "logo-bbc-7.bmp");
+  EXPECT_EQ(hell->before, "THREE WEEKS OF");
+  EXPECT_EQ(hell->big, "HELL");
+  EXPECT_EQ(hell->after, "");
+
+  const auto* fall = find(lines, "news-a2.epub");
+  ASSERT_NE(fall, nullptr);
+  EXPECT_EQ(fall->big, "fall");  // the only 3-4 letter word ("Huang's" has 6 letters)
+  EXPECT_EQ(tta::fetchTitle(*fall), "Nvidia shares fall further as Huang's affair delays financial filing");
+
+  const auto* tamil = find(lines, "news-t1.epub");
+  ASSERT_NE(tamil, nullptr);
+  EXPECT_EQ(tamil->lang, "ta");
+  EXPECT_EQ(tamil->big, "\xE0\xAE\x95\xE0\xAF\x87\xE0\xAE\xAE\xE0\xAE\xB0\xE0\xAE\xBE");  // syllables: 3 letters
+  EXPECT_EQ(tamil->before, "\xE0\xAE\xAA\xE0\xAF\x81\xE0\xAE\xB2\xE0\xAE\xBF");
+
+  const auto* lucid = find(lines, "news-x9.epub");
+  ASSERT_NE(lucid, nullptr);
+  EXPECT_EQ(lucid->big, "Lucid");  // digits and "-" never win
+  EXPECT_EQ(lucid->logo, "");
+
+  const auto* logo = find(lines, "logo-bbc-7.bmp");
+  ASSERT_NE(logo, nullptr);
+  EXPECT_EQ(logo->path, "/api/device/news/logo/bbc?v=7");
+  EXPECT_TRUE(logo->bmp);
+  EXPECT_EQ(logo->maxBytes, 4096u);
+  EXPECT_FALSE(logo->hasCard());
+  EXPECT_NE(find(lines, "logo-bbc-tamil-3.bmp"), nullptr);
+  int prunes = 0;
+  for (const auto& line : lines) prunes += line.kind == 'P';
+  EXPECT_EQ(prunes, 2);
+  EXPECT_NE(find(lines, "news-"), nullptr);
+  EXPECT_NE(find(lines, "logo-"), nullptr);
+}
+
+TEST(TtaNewsApp, StageOneStopsWithoutAFreshList) {
+  reset();
+  NewsApp app;
+  gIn["feed.tsv"] = feed();
+  gOut["_fetched.tsv"] = "feed.tsv\terror\n";
+  EXPECT_EQ(app.fetch(1, tta::kFetchComplete), 0);
+  ASSERT_EQ(gLog.size(), 1u);
+  EXPECT_EQ(gLog[0], "news: no new list");
+  gOut["_fetched.tsv"] = "feed.tsv\tok\n";
+  EXPECT_EQ(app.fetch(1, tta::kFetchLowMemory), 0);
+}
+
+TEST(TtaNewsApp, CapsSixtyArticlesFairlyAcrossSources) {
+  reset();
+  NewsApp app;
+  std::string text;
+  for (int i = 0; i < 50; ++i) text += "a" + std::to_string(i) + "\tBig\tTop\t10\tStory number " + std::to_string(i) + "\n";
+  for (int i = 0; i < 20; ++i) text += "b" + std::to_string(i) + "\tSmall\tTop\t10\tOther story\n";
+  gIn["feed.tsv"] = text;
+  gOut["_fetched.tsv"] = "feed.tsv\tok\n";
+  EXPECT_EQ(app.fetch(1, tta::kFetchComplete), tta::kFetchRun);
+  const auto lines = queue();
+  int articles = 0;
+  for (const auto& line : lines) articles += line.kind == 'G';
+  EXPECT_EQ(articles, 60);
+  EXPECT_NE(find(lines, "news-b19.epub"), nullptr);  // every small-source story stays
+  EXPECT_NE(find(lines, "news-a39.epub"), nullptr);
+  EXPECT_EQ(find(lines, "news-a40.epub"), nullptr);  // the big source gives way, newest first
+}
+
+TEST(TtaNewsApp, StageTwoWritesTheIndexOfArticlesOnTheCardAndTheLogoLines) {
+  reset();
+  NewsApp app;
+  gIn["feed.tsv"] = feed();
+  gIn["news-a1.epub"] = "x";
+  gIn["news-a2.epub"] = "x";
+  gIn["news-x9.epub"] = "x";  // t1 failed to download: not listed
+  gOut["_fetched.tsv"] =
+      "news-a1.epub\tok\nnews-a2.epub\tskip\nnews-t1.epub\terror\nlogo-bbc-7.bmp\tok\nlogo-bbc-tamil-3.bmp\terror\n";
+  EXPECT_EQ(app.fetch(2, tta::kFetchComplete), 0);
+  EXPECT_EQ(gOut["_index.tsv"],
+            "news-a1.epub\tBBC News\tWorld\tTHREE WEEKS OF HELL\ten\n"
+            "news-a2.epub\tBBC News\tTop\tNvidia shares fall further as Huang's affair delays financial filing\ten\n"
+            "news-x9.epub\tNews\tTech\t2027 - Lucid Gravity\n");
+  EXPECT_EQ(gStore["ix"], 1);
+  ASSERT_EQ(gLog.size(), 2u);
+  EXPECT_EQ(gLog[0], "logo error bbc-tamil");
+  EXPECT_EQ(gLog[1], "logos want=2 got=1");
+
+  gLog.clear();
+  EXPECT_EQ(app.fetch(2, tta::kFetchLowMemory), 0);  // stopped early: the index still updates, no logo lines
+  EXPECT_TRUE(gLog.empty());
+  EXPECT_FALSE(gOut["_index.tsv"].empty());
+}
+
+TEST(TtaFetchPlan, ParsesQueueLines) {
+  tta::FetchLine line;
+  ASSERT_TRUE(tta::parseFetchLine("G\t/api/device/news/a1\tnews-a1.epub\t1200\t0\t-\tBBC\tlogo-b-1.bmp\ten\tA\tBIG\tC\r",
+                                  line));
+  EXPECT_EQ(line.kind, 'G');
+  EXPECT_EQ(line.maxBytes, tta::kMaxFetchFileBytes);
+  EXPECT_FALSE(line.always);
+  EXPECT_TRUE(line.hasCard());
+  EXPECT_EQ(line.after, "C");
+  EXPECT_EQ(tta::fetchTitle(line), "A BIG C");
+  ASSERT_TRUE(tta::parseFetchLine("G\t/api/x?v=1\tlogo.bmp\t0\t4096\tab", line));
+  EXPECT_TRUE(line.always && line.bmp);
+  EXPECT_EQ(line.maxBytes, 4096u);
+  EXPECT_FALSE(line.hasCard());
+  ASSERT_TRUE(tta::parseFetchLine("G\t/api/x\tbig.bin\t0\t99999999\t-", line));
+  EXPECT_EQ(line.maxBytes, tta::kMaxFetchFileBytes);  // never above the engine cap
+  ASSERT_TRUE(tta::parseFetchLine("P\tnews-", line));
+  EXPECT_EQ(line.kind, 'P');
+  ASSERT_TRUE(tta::parseFetchLine("T\tNewspaper", line));
+  EXPECT_EQ(line.kind, 'T');
+
+  EXPECT_FALSE(tta::parseFetchLine("G\thttps://evil.example/x\ta.bin\t0\t0\t-", line));  // portal paths only
+  EXPECT_FALSE(tta::parseFetchLine("G\t/api/../x\ta.bin\t0\t0\t-", line));
+  EXPECT_FALSE(tta::parseFetchLine("G\t/api//x\ta.bin\t0\t0\t-", line));
+  EXPECT_FALSE(tta::parseFetchLine("G\t/api/x y\ta.bin\t0\t0\t-", line));
+  EXPECT_FALSE(tta::parseFetchLine("G\t/api/x\t../a.bin\t0\t0\t-", line));
+  EXPECT_FALSE(tta::parseFetchLine("G\t/api/x\ta.bin\tx\t0\t-", line));
+  EXPECT_FALSE(tta::parseFetchLine("G\t/api/x\ta.bin\t0\t0\t-\tc\t../l.bmp\t\t\t\t", line));
+  EXPECT_FALSE(tta::parseFetchLine("P\t../", line));
+  EXPECT_FALSE(tta::parseFetchLine("T\t", line));
+  EXPECT_FALSE(tta::parseFetchLine("# comment", line));
+}
+
+TEST(TtaFetchPlan, PrunesOnlyPrefixedFilesTheQueueDidNotName) {
+  const std::vector<std::string> prefixes = {"news-", "logo-"};
+  const std::vector<std::string> keep = {"news-a.epub", "logo-b-2.bmp"};
+  EXPECT_FALSE(tta::fetchPrunes("news-a.epub", prefixes, keep));
+  EXPECT_TRUE(tta::fetchPrunes("news-old.epub", prefixes, keep));
+  EXPECT_TRUE(tta::fetchPrunes("news-index.tsv", prefixes, keep));  // the 1.x list goes too
+  EXPECT_TRUE(tta::fetchPrunes("logo-b-1.bmp", prefixes, keep));    // an old logo version
+  EXPECT_FALSE(tta::fetchPrunes("feed.tsv", prefixes, keep));
+  EXPECT_FALSE(tta::fetchPrunes("habits.tsv", {}, keep));
+  EXPECT_TRUE(tta::isLocalOutName("_fetch.tsv"));
+  EXPECT_FALSE(tta::isLocalOutName("read.txt"));
+}

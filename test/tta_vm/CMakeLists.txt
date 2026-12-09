@@ -17,12 +17,14 @@ add_executable(TtaVmTest
   TtaSyncTest.cpp
   TtaViewTest.cpp
   TtaEngineTest.cpp
+  TtaNewsAppTest.cpp
   ${REPO_ROOT}/src/tta/TtaVm.cpp
   ${REPO_ROOT}/src/tta/TtaHostView.cpp
   ${REPO_ROOT}/src/tta/TtaManifest.cpp
   ${REPO_ROOT}/src/tta/TtaSwap.cpp
   ${REPO_ROOT}/src/tta/TtaPackage.cpp
   ${REPO_ROOT}/src/tta/TtaSyncPlan.cpp
+  ${REPO_ROOT}/src/tta/TtaFetchPlan.cpp
   ${REPO_ROOT}/src/tta/engine/EngineCore.cpp
 )
 target_include_directories(TtaVmTest PRIVATE ${REPO_ROOT}/src)
