@@ -12,11 +12,14 @@
 namespace apps {
 namespace {
 
+// Home's "Newspaper" row opens this installed Teeny Tiny App; its split runs the app's fetch.
+constexpr char kNewsApp[] = "news";
+
 constexpr HomeSplit kNewsSplit{"Newspaper", "Deliver Now", Book, Wifi,
-                               [](ActivityManager& manager) { manager.goToNewsDelivery(); }};
+                               [](ActivityManager& manager) { manager.goToAppFetch(kNewsApp); }};
 
 constexpr BuiltinApp kBuiltinApps[] = {
-    {"News", Book, HomeMenuItem::NEWS, "TtlNews", [](ActivityManager& manager) { manager.goToNewsApp(); }, &kNewsSplit},
+    {"News", Book, HomeMenuItem::NEWS, "TtlNews", [](ActivityManager& manager) { manager.goToInstalledApp(kNewsApp); }, &kNewsSplit},
     {"TTL Sync", Wifi, HomeMenuItem::TTL_SYNC, "TtlSync", [](ActivityManager& manager) { manager.goToTtlSync(); },
      nullptr},
 #if TTA_ENABLED
@@ -44,6 +47,12 @@ const BuiltinApp* byHomeItem(const HomeMenuItem item) {
 
 const BuiltinApp* byActivityName(const std::string& name) {
   return findApp([&name](const BuiltinApp& app) { return name == app.activityName; });
+}
+
+bool homeItemOfApp(const std::string& appId, HomeMenuItem& item) {
+  if (appId != kNewsApp) return false;
+  item = HomeMenuItem::NEWS;
+  return true;
 }
 
 const char* homeLabel(const BuiltinApp& app) {

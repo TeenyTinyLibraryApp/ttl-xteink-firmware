@@ -140,6 +140,7 @@ void uploadParkedOut(Sync& sync) {
     const std::string folder = tta::pendingPath(id);
     bool keep = false;
     for (const std::string& name : listNames(folder + "/Out", false)) {
+      if (tta::isLocalOutName(name)) continue;
       if (sync.stop() || !waitForHeap(sync.callbacks)) {
         keep = true;
         break;
@@ -239,6 +240,7 @@ void uploadAppOut(Sync& sync) {
     tta::Manifest manifest;
     if (!tta::readManifest(app.id, manifest) || (manifest.permissions & tta::kPermOutWrite) == 0) continue;
     for (const std::string& name : listNames(tta::appPath(app.id, "Out"), false)) {
+      if (tta::isLocalOutName(name)) continue;  // "_" files stay on the device
       if (sync.stop() || !waitForHeap(sync.callbacks)) return sent.save();
       if (!tta::isSafeFileName(name)) continue;
       const std::string path = tta::appPath(app.id, "Out", name);

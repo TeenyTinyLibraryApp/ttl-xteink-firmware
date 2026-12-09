@@ -21,16 +21,14 @@ void logLine(const std::string& message) {
 }
 
 void notify(const TtlSyncCallbacks& callbacks, TtlSyncPhase phase, int index, int total, const std::string& title,
-            const char* source, const char* lang, const char* logoId) {
+            const TtlFetchCard* card) {
   if (callbacks.onStatus == nullptr) return;
   TtlSyncStatus status;
   status.phase = phase;
   status.index = index;
   status.total = total;
   status.title = title;
-  status.source = source != nullptr ? source : "";
-  status.lang = lang != nullptr ? lang : "";
-  status.logoId = logoId != nullptr ? logoId : "";
+  if (card != nullptr) status.card = *card;
   callbacks.onStatus(status, callbacks.ctx);
 }
 

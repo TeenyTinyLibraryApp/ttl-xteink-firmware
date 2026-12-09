@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Teeny Tiny Library contributors
 
-#include "components/NewsDownloadView.h"
+#include "components/FetchCardView.h"
 
 #include <Bitmap.h>
 #include <GfxRenderer.h>
@@ -20,31 +20,29 @@ namespace {
 
 constexpr int kMargin = 20;
 constexpr int kGap = 6;
+constexpr int kLogoSize = 32;
+constexpr size_t kMaxNoted = 24;
 
-// Why a logo the portal listed did not draw, logged once per source per boot so one Deliver Now
-// tells "never downloaded" from "unreadable" in the sync log.
-void noteLogoMiss(const std::string& logoId, const char* why) {
+// Why a card's logo did not draw, logged once per logo per boot so one run tells "never downloaded"
+// from "unreadable" in the sync log ("logo <file>: <why>").
+void noteLogoMiss(const std::string& path, const char* why) {
   static std::vector<std::string> noted;
-  if (noted.size() >= ttl::kMaxNewsLogos || std::find(noted.begin(), noted.end(), logoId) != noted.end()) return;
+  const std::string logoId = path.substr(path.find_last_of('/') + 1);
+  if (noted.size() >= kMaxNoted || std::find(noted.begin(), noted.end(), logoId) != noted.end()) return;
   noted.push_back(logoId);
   ttlAppendSyncLog("logo " + logoId + ": " + why);
 }
 
-// Source logo (1-bit BMP streamed from SD, never PNG/JPG); returns true when drawn.
-bool drawSourceLogo(const GfxRenderer& renderer, const std::string& logoId, const int x, const int y, const int size) {
-  if (logoId.empty()) return false;
-  if (!ttl::ttlIsSafeNewsLogoId(logoId)) {
-    noteLogoMiss(logoId, "bad id");
-    return false;
-  }
-  const std::string path = ttl::ttlNewsLogoPath(logoId);
+// The card's logo (1-bit BMP streamed from SD, never PNG/JPG); returns true when drawn.
+bool drawLogo(const GfxRenderer& renderer, const std::string& path, const int x, const int y, const int size) {
+  if (path.empty()) return false;
   if (!Storage.exists(path.c_str())) {
-    noteLogoMiss(logoId, "not on card");
+    noteLogoMiss(path, "not on card");
     return false;
   }
   HalFile file;
   if (!Storage.openFileForRead("TTL", path.c_str(), file)) {
-    noteLogoMiss(logoId, "open failed");
+    noteLogoMiss(path, "open failed");
     return false;
   }
   bool drawn = false;
@@ -52,12 +50,12 @@ bool drawSourceLogo(const GfxRenderer& renderer, const std::string& logoId, cons
     Bitmap bitmap(file);
     const auto parsed = bitmap.parseHeaders();
     if (parsed != BmpReaderError::Ok) {
-      noteLogoMiss(logoId, Bitmap::errorToString(parsed));
-    } else if (bitmap.getWidth() > ttl::kNewsLogoSize * 2 || bitmap.getHeight() > ttl::kNewsLogoSize * 2) {
-      noteLogoMiss(logoId, "too big");
+      noteLogoMiss(path, Bitmap::errorToString(parsed));
+    } else if (bitmap.getWidth() > kLogoSize * 2 || bitmap.getHeight() > kLogoSize * 2) {
+      noteLogoMiss(path, "too big");
     } else {
       drawn = renderer.drawBitmap(bitmap, x, y, size, size);
-      if (!drawn) noteLogoMiss(logoId, "draw failed");
+      if (!drawn) noteLogoMiss(path, "draw failed");
     }
   }
   file.close();
@@ -84,22 +82,20 @@ std::vector<std::string> wrap(const GfxRenderer& renderer, const int font, const
 
 }  // namespace
 
-void drawNewsDownload(const GfxRenderer& renderer, const int x, const int y, const int width, const int height,
-                      const NewsDownloadStatus& status) {
+void drawFetchCard(const GfxRenderer& renderer, const int x, const int y, const int width, const int height,
+                   const TtlFetchCard& card) {
   const int textX = x + kMargin;
   const int textW = std::max(1, width - kMargin * 2);
   int cy = y + 16;
 
   // Masthead: logo centred above the centred source name.
-  const int logoSize = ttl::kNewsLogoSize;
-  if (drawSourceLogo(renderer, status.logoId, x + (width - logoSize) / 2, cy, logoSize)) cy += logoSize + kGap;
-  cy = drawCentred(renderer, UI_12_FONT_ID, wrap(renderer, UI_12_FONT_ID, status.source, textW, 1, EpdFontFamily::BOLD),
+  if (drawLogo(renderer, card.logo, x + (width - kLogoSize) / 2, cy, kLogoSize)) cy += kLogoSize + kGap;
+  cy = drawCentred(renderer, UI_12_FONT_ID, wrap(renderer, UI_12_FONT_ID, card.caption, textW, 1, EpdFontFamily::BOLD),
                    textX, textW, cy, EpdFontFamily::BOLD) +
        kGap * 2;
 
-  // Headline: the rest of the title small, one short word big ("THREE WEEKS OF" / "HELL").
-  const bool tamil = ttl::ttlNeedsTamilFont(status.lang, status.title);
-  const auto split = ttl::ttlSplitHeadline(status.title);
+  // Text: the app's big word big, the rest small ("THREE WEEKS OF" / "HELL").
+  const bool tamil = ttl::ttlNeedsTamilFont(card.lang, card.before + card.big + card.after);
   int bigFont = tamil ? UI_12_FONT_ID : NOTOSANS_18_FONT_ID;
   auto bigStyle = EpdFontFamily::BOLD;
   if (const int reader = tamil ? ttl::ttlTamilReaderFontId() : 0;
@@ -107,7 +103,7 @@ void drawNewsDownload(const GfxRenderer& renderer, const int x, const int y, con
     bigFont = reader;  // the Tamil reader font is already loaded: no extra RAM
     bigStyle = EpdFontFamily::REGULAR;
   }
-  const auto bigLines = wrap(renderer, bigFont, split.word, textW, 1, bigStyle);
+  const auto bigLines = wrap(renderer, bigFont, card.big, textW, 1, bigStyle);
   const int bigH = bigLines.empty() ? 0 : renderer.getLineHeight(bigFont) + kGap * 2;
 
   static constexpr int kLatinRest[] = {NOTOSANS_14_FONT_ID, NOTOSANS_12_FONT_ID};
@@ -121,9 +117,9 @@ void drawNewsDownload(const GfxRenderer& renderer, const int x, const int y, con
     const int lineH = std::max(1, renderer.getLineHeight(font));
     const int maxLines = std::max(1, (areaH - bigH) / lineH);
     const int cap = tier == last ? maxLines : maxLines + 1;
-    const auto before = wrap(renderer, font, split.before, textW, cap, kRestStyle);
+    const auto before = wrap(renderer, font, card.before, textW, cap, kRestStyle);
     const int left = tier == last ? maxLines - static_cast<int>(before.size()) : cap;
-    const auto after = wrap(renderer, font, split.after, textW, left, kRestStyle);
+    const auto after = wrap(renderer, font, card.after, textW, left, kRestStyle);
     const int lines = static_cast<int>(before.size() + after.size());
     if (tier < last && lines > maxLines) continue;  // would overflow: step down
     int ly = cy + std::max(0, (areaH - lines * lineH - bigH) / 2);

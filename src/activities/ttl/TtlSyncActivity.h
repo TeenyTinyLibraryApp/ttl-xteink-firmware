@@ -9,7 +9,7 @@
 #include <vector>
 
 #include "activities/UiListActivity.h"
-#include "components/NewsDownloadView.h"
+#include "components/FetchCardView.h"
 #include "ttl/TtlOtaSession.h"
 #include "ttl/TtlSyncSession.h"
 
@@ -17,7 +17,7 @@
 class TtlSyncActivity final : public UiListActivity {
  public:
   explicit TtlSyncActivity(GfxRenderer& renderer, MappedInputManager& mappedInput,
-                           TtlNewsStart newsStart = TtlNewsStart::None);
+                           std::string fetchApp = "", bool fetchResume = false);
 
   bool preventAutoSleep() override { return screen_ == Screen::Busy || screen_ == Screen::Pair; }
   bool skipLoopDelay() override { return screen_ == Screen::Busy; }
@@ -28,7 +28,7 @@ class TtlSyncActivity final : public UiListActivity {
  private:
   enum class Screen { Menu, Busy, Result, Offer, Pair, PairExpired, Items };
   enum class BusyJob { Sync, Check, Install, Pair, Upload };
-  enum class NetJob { Sync, News, Update, Pair, Upload };
+  enum class NetJob { Sync, Fetch, Update, Pair, Upload };
   enum class Row { Pair, Sync, Upload, Server, SignOut, Update };
   static constexpr int kRows = 5;  // signed in: Sync, Upload, Server, Sign out, Update (Pair instead of Upload out)
   static constexpr int kMaxRows = kRows;
@@ -46,7 +46,7 @@ class TtlSyncActivity final : public UiListActivity {
   void startSync();
   void startUploadSystemFiles();
   void runUploadSystemFiles();
-  void runSync(bool news);
+  void runSync(bool fetch);
   void showItems(const char* heading, std::vector<TtlSyncItem> items);
   void openItem(int index);
   void startPair();
@@ -97,9 +97,12 @@ class TtlSyncActivity final : public UiListActivity {
   std::string pairHint_;
   std::string pairNotice_;
   bool displayFetchAttempted_ = false;
-  bool newsRun_ = false;
-  TtlNewsStart newsStart_ = TtlNewsStart::None;
-  NewsDownloadStatus download_;  // the article a news run is fetching
+  bool fetchRun_ = false;
+  std::string fetchApp_;    // app fetch run (Deliver Now); empty = the TTL Sync menu
+  bool fetchResume_ = false;
+  std::string fetchTitle_;    // the app's name
+  std::string fetchHeading_;  // "<name> list" while the first queue runs
+  TtlFetchCard card_;       // what a fetch run is downloading
   bool openReaderOnExit_ = false;
   std::string itemsHeading_;
   std::vector<TtlSyncItem> items_;

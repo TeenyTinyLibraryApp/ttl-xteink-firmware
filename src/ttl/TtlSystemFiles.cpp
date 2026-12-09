@@ -3,6 +3,8 @@
 
 #include "ttl/TtlSystemFiles.h"
 
+#include "tta/TtaLimits.h"
+
 #include <HalStorage.h>
 #include <Logging.h>
 #include <common/FsApiConstants.h>
@@ -376,25 +378,34 @@ void migrateNewsToApp() {
 
 }  // namespace
 
-bool ttlRequestNewsRetry() {
+bool ttlRequestFetchRetry() {
   std::string text;
-  if (!readSmallText(kNewsRetryPath, text, 16)) return false;
-  const std::string next = ttlNewsRetryRequestText(text, kNewsMaxAutoRetries);
+  if (!readSmallText(kFetchRetryPath, text, 16)) return false;
+  const std::string next = ttlRetryRequestText(text, kFetchMaxAutoRetries);
   if (next.empty()) return true;  // resumes used up: wait for Deliver Now
-  return writeSmallText(kNewsRetryPath, next);
+  return writeSmallText(kFetchRetryPath, next);
 }
 
-bool ttlConsumeNewsRetry() {
+bool ttlConsumeFetchRetry() {
   std::string text;
-  if (!readSmallText(kNewsRetryPath, text, 16)) return false;
+  if (!readSmallText(kFetchRetryPath, text, 16)) return false;
   std::string next;
-  if (!ttlNewsRetryConsume(text, next)) return false;
-  writeSmallText(kNewsRetryPath, next);
+  if (!ttlRetryConsume(text, next)) return false;
+  writeSmallText(kFetchRetryPath, next);
   return true;
 }
 
-void ttlResetNewsRetry() {
-  if (Storage.exists(kNewsRetryPath)) Storage.remove(kNewsRetryPath);
+bool ttlSetFetchApp(const std::string& appId) { return writeSmallText(kFetchAppPath, appId + "\n"); }
+
+std::string ttlFetchApp() {
+  std::string text;
+  if (!readSmallText(kFetchAppPath, text, 64)) return "";
+  while (!text.empty() && (text.back() == '\n' || text.back() == '\r' || text.back() == ' ')) text.pop_back();
+  return tta::isSafeAppId(text) ? text : "";
+}
+
+void ttlResetFetchRetry() {
+  if (Storage.exists(kFetchRetryPath)) Storage.remove(kFetchRetryPath);
 }
 
 bool ttlEnsureNewsLogoFolder() {

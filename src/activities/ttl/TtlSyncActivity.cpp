@@ -27,8 +27,12 @@
 #include "components/UITheme.h"
 #include "fontIds.h"
 #include "network/HttpDownloader.h"
+#include "tta/TtaAppHook.h"
+#include "tta/TtaFetchPlan.h"
+#include "tta/TtaRegistry.h"
 #include "ttl/TtlScriptFont.h"
 #include "ttl/TtlSyncCore.h"
+#include "ttl/TtlSyncLog.h"
 #include "ttl/TtlSyncStore.h"
 #include "ttl/TtlSystemFiles.h"
 #include "util/TaskWatchdog.h"
@@ -39,26 +43,45 @@ namespace {
 constexpr const char* kPairInstruction = "Go to teenytinylibrary.app/pair";
 }  // namespace
 
-TtlSyncActivity::TtlSyncActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, const TtlNewsStart newsStart)
-    : UiListActivity("TtlSync", renderer, mappedInput), newsStart_(newsStart) {
+TtlSyncActivity::TtlSyncActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, std::string fetchApp,
+                                 const bool fetchResume)
+    : UiListActivity("TtlSync", renderer, mappedInput), fetchApp_(std::move(fetchApp)), fetchResume_(fetchResume) {
   for (int i = 0; i < kMaxRows; ++i) rowItems_[i].actionValue = static_cast<int16_t>(i);
 }
 
 void TtlSyncActivity::onEnter() {
   maybeFetchDisplay();
   UiListActivity::onEnter();
-  if (newsStart_ == TtlNewsStart::None) return;
+  if (fetchApp_.empty()) return;
   // Deliver Now: a run the user started gets a fresh set of automatic low-memory resumes.
-  if (newsStart_ == TtlNewsStart::Deliver) ttl::ttlResetNewsRetry();
-  {
-    RenderLock lock(*this);
-    ttl::ttlApplyNewsScriptFont(renderer);  // before Wi-Fi/TLS: Tamil titles on the download screen
+  if (!fetchResume_) ttl::ttlResetFetchRetry();
+#if TTA_ENABLED
+  // Stage 0, before Wi-Fi: the app writes its first queue and names the script its cards need.
+  tta::Manifest manifest;
+  fetchTitle_ = tta::readManifest(fetchApp_, manifest) ? manifest.name : fetchApp_;
+  fetchHeading_ = fetchTitle_ + " list";
+  int32_t next = 0;
+  std::string error;
+  const int32_t args[2] = {0, tta::kFetchComplete};
+  if (!tta::runAppHook(fetchApp_, "tta_on_fetch", args, 2, next, error)) {
+    ttlAppendSyncLog("fetch " + fetchApp_ + ": " + error);
+    showResult(false, false, "Update " + fetchTitle_);
+    return;
   }
+  if ((next & tta::kFetchRun) == 0) {
+    showResult(true, false, "Nothing to fetch");
+    return;
+  }
+  if (tta::fetchScript(next) == tta::kFetchScriptTamil) {
+    RenderLock lock(*this);
+    ttl::ttlApplyScriptFont(renderer, "ta", "");  // before Wi-Fi/TLS: Tamil text on the cards
+  }
+#endif
   if (!TTL_STORE.hasToken()) {
     showResult(false, false, "Pair with code");
     return;
   }
-  connectThen(NetJob::News);
+  connectThen(NetJob::Fetch);
 }
 
 int TtlSyncActivity::listCount() const {
@@ -384,7 +407,7 @@ void TtlSyncActivity::runNetJob(const NetJob job) {
     case NetJob::Sync:
       runSync(false);
       return;
-    case NetJob::News:
+    case NetJob::Fetch:
       runSync(true);
       return;
     case NetJob::Update:
@@ -625,13 +648,13 @@ void TtlSyncActivity::runUploadSystemFiles() {
 
 void TtlSyncActivity::startUpdateCheck() { connectThen(NetJob::Update); }
 
-void TtlSyncActivity::runSync(const bool news) {
+void TtlSyncActivity::runSync(const bool fetch) {
   {
     RenderLock lock(*this);
     screen_ = Screen::Busy;
     busyJob_ = BusyJob::Sync;
-    newsRun_ = news;
-    download_ = {};
+    fetchRun_ = fetch;
+    card_ = {};
     phase_ = TtlSyncPhase::Manifest;
     index_ = 0;
     bookTotal_ = 0;
@@ -655,7 +678,7 @@ void TtlSyncActivity::runSync(const bool news) {
       self->index_ = status.index;
       self->bookTotal_ = status.total;
       self->statusTitle_ = status.title;
-      self->download_ = {status.source, status.lang, status.logoId, status.title};
+      self->card_ = status.card;
     }
     self->requestUpdateAndWait();
   };
@@ -686,7 +709,7 @@ void TtlSyncActivity::runSync(const bool news) {
     }
   };
 
-  TtlSyncRunResult result = news ? ttlRunNewsSync(callbacks) : ttlRunSync(callbacks);
+  TtlSyncRunResult result = fetch ? ttlRunAppFetch(fetchApp_, callbacks) : ttlRunSync(callbacks);
   // The pump callback sets goHomeRequested_ on the home gesture. cppcheck does
   // not follow that function pointer, so it treats the flag as still false.
   // cppcheck-suppress knownConditionTrueFalse
@@ -694,15 +717,15 @@ void TtlSyncActivity::runSync(const bool news) {
     onGoHome(HomeMenuItem::TTL_SYNC);
     return;
   }
-  // Deliver Now done (or stopped on low memory): restart on a fresh heap into the News app, or the resume.
-  if (news && wifiUsed_ && !result.cancelled && (result.ok || Storage.exists(ttl::kNewsRetryPath))) {
+  // Deliver Now done (or stopped on low memory): restart on a fresh heap into the app, or the resume.
+  if (fetch && wifiUsed_ && !result.cancelled && (result.ok || Storage.exists(ttl::kFetchRetryPath))) {
     WiFi.disconnect(false);
     delay(30);
-    silentRestartToNews();
+    silentRestartToApp();
   }
   if (!result.cancelled && !result.items.empty()) {
-    // News lists every current article; a book sync lists only the books it just saved.
-    showItems(news ? "Newspaper" : "New books", std::move(result.items));
+    // A book sync lists the books it just saved (fetch runs list none).
+    showItems("New books", std::move(result.items));
     return;
   }
   showResult(result.ok, result.cancelled, result.message);
@@ -835,14 +858,15 @@ void TtlSyncActivity::render(RenderLock&& lock) {
   const int centerY = (pageHeight - lineHeight) / 2;
   const int side = metrics.contentSidePadding;
   renderer.clearScreen();
-  if (screen_ == Screen::Busy && newsRun_ && !download_.source.empty()) {
-    // Deliver Now, one article at a time: "x / y" in the top bar, source and headline below.
+  if (screen_ == Screen::Busy && fetchRun_ && !card_.empty()) {
+    // Fetch run, one card at a time: "x / y" in the top bar, the app's card below.
     char count[24] = "";
     if (bookTotal_ > 0) std::snprintf(count, sizeof(count), "%d / %d", index_, bookTotal_);
-    GUI.drawHeader(renderer, Rect{0, metrics.topPadding, pageWidth, metrics.headerHeight}, "Newspaper",
+    GUI.drawHeader(renderer, Rect{0, metrics.topPadding, pageWidth, metrics.headerHeight},
+                   card_.heading.empty() ? fetchTitle_.c_str() : card_.heading.c_str(),
                    count[0] ? count : nullptr);
     const int top = metrics.topPadding + metrics.headerHeight;
-    drawNewsDownload(renderer, 0, top, pageWidth, std::max(1, pageHeight - top - metrics.buttonHintsHeight), download_);
+    drawFetchCard(renderer, 0, top, pageWidth, std::max(1, pageHeight - top - metrics.buttonHintsHeight), card_);
     const auto labels = mappedInput.mapLabels(tr(STR_CANCEL), "", "", "");
     GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
     renderer.displayBuffer();
@@ -854,7 +878,7 @@ void TtlSyncActivity::render(RenderLock&& lock) {
     const char* heading = "Syncing";
     switch (busyJob_) {
       case BusyJob::Sync:
-        if (phase_ == TtlSyncPhase::Manifest) heading = newsRun_ ? "News list" : "Book list";
+        if (phase_ == TtlSyncPhase::Manifest) heading = fetchRun_ ? fetchHeading_.c_str() : "Book list";
         break;
       case BusyJob::Check:
         heading = "Checking";

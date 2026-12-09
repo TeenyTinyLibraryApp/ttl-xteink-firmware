@@ -23,6 +23,7 @@ enum Permission : uint16_t {
   kPermView = 1u << 5,      // "view": firmware list view + document open (host API v2)
   kPermStats = 1u << 6,     // "stats": stat_get + Out/stats.tsv kept by the engine (host API v3)
   kPermClock = 1u << 7,     // "clock": time_now (host API v3)
+  kPermFetch = 1u << 8,     // "net.fetch": fetch runs into In/ + tta_on_fetch (host API v4)
 };
 
 struct Manifest {

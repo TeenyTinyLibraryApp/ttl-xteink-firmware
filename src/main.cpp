@@ -139,8 +139,8 @@ constexpr uint32_t SILENT_REBOOT_TARGET_HOME = 0;
 constexpr uint32_t SILENT_REBOOT_TARGET_READER = 1;
 constexpr uint32_t SILENT_REBOOT_TARGET_SETTINGS = 2;
 constexpr uint32_t SILENT_REBOOT_TARGET_JOIN_NETWORK = 3;
-constexpr uint32_t SILENT_REBOOT_TARGET_NEWS = 4;
-constexpr uint32_t SILENT_REBOOT_TARGET_MAX = SILENT_REBOOT_TARGET_NEWS;
+constexpr uint32_t SILENT_REBOOT_TARGET_APP = 4;
+constexpr uint32_t SILENT_REBOOT_TARGET_MAX = SILENT_REBOOT_TARGET_APP;
 constexpr uint32_t SILENT_REBOOT_LIGHT_ON = 1U << 0;
 constexpr uint32_t SILENT_REBOOT_SUPPRESS_POWER = 1U << 1;
 
@@ -208,7 +208,7 @@ void silentRestartToReader() { silentRestartTo(SILENT_REBOOT_TARGET_READER, "rea
 
 void silentRestartToSettings() { silentRestartTo(SILENT_REBOOT_TARGET_SETTINGS, "settings"); }
 
-void silentRestartToNews() { silentRestartTo(SILENT_REBOOT_TARGET_NEWS, "news"); }
+void silentRestartToApp() { silentRestartTo(SILENT_REBOOT_TARGET_APP, "app"); }
 
 void silentRestartToJoinNetwork() {
   if (deepSleepInProgress) return;
@@ -960,12 +960,15 @@ void setup() {
   } else if (resume == BootResume::Silent && snapshotTarget == SILENT_REBOOT_TARGET_SETTINGS) {
     // Back out of the WiFi rows and the user is where they left off, not on Home.
     activityManager.goToSettings(SettingsSection::Network);
-  } else if (resume == BootResume::Silent && snapshotTarget == SILENT_REBOOT_TARGET_NEWS) {
-    // After Deliver Now: a capped low-memory auto-resume first, else the News app.
-    if (ttl::ttlConsumeNewsRetry()) {
-      activityManager.goToNewsDelivery(/*resume=*/true);
+  } else if (resume == BootResume::Silent && snapshotTarget == SILENT_REBOOT_TARGET_APP) {
+    // After an app fetch run (Deliver Now): a capped low-memory auto-resume first, else the app.
+    const std::string fetchApp = ttl::ttlFetchApp();
+    if (fetchApp.empty()) {
+      activityManager.goHome();
+    } else if (ttl::ttlConsumeFetchRetry()) {
+      activityManager.goToAppFetch(fetchApp, /*resume=*/true);
     } else {
-      activityManager.goToNewsApp();
+      activityManager.goToInstalledApp(fetchApp);
     }
   } else if (resume == BootResume::Silent) {
     // target == home (or reader with no open book): land on home — don't fall

@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Teeny Tiny Library contributors
 
 #include "tta/TtaHost.h"
+#include "ttl/TtlSyncLog.h"
 
 #include <Arduino.h>
 #include <HalStorage.h>
@@ -185,6 +186,14 @@ int32_t rowsShow(HostCall& call, const int32_t*) {
   return stateOf(call).list.add(DrawOp::Rows, 0, 0, nullptr, 0) ? 0 : -1;
 }
 
+// v4: one line in the TTL sync log (what a fetch run reports, e.g. its logo diagnostics).
+int32_t syncLog(HostCall& call, const int32_t* a) {
+  const char* text = call.span(a[0], a[1]);
+  if (!text || a[1] > 160) return -1;
+  ttlAppendSyncLog(std::string(text, static_cast<size_t>(a[1])));
+  return 0;
+}
+
 // cppcheck-suppress constParameterCallback ; must match HostFn
 int32_t exitApp(HostCall& call, const int32_t*) {
   stateOf(call).exitRequested = true;
@@ -227,6 +236,8 @@ constexpr HostImport kImports[] = {
     {"rows_set", "i(iii)", 3, rowsSet, kPermUi},
     {"rows_get", "i(i)", 1, rowsGet, kPermUi},
     {"rows_show", "i()", 0, rowsShow, kPermUi},
+    // v4 (core 6)
+    {"sync_log", "i(ii)", 2, syncLog, 0},
 };
 
 }  // namespace

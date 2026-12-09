@@ -17,9 +17,11 @@
 #include <string_view>
 
 #include "activities/ActivityManager.h"
+#include "apps/AppRegistry.h"
 #include "components/BigText.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
+#include "tta/TtaAppHook.h"
 #include "tta/TtaDocs.h"
 #include "tta/TtaLimits.h"
 #include "tta/TtaRegistry.h"
@@ -32,9 +34,6 @@ namespace {
 
 constexpr unsigned long kLongPressMs = 500;  // same hold as the built-in lists
 constexpr uint32_t kSaveIdleMs = 2000;       // one SD write per burst of taps
-constexpr uint32_t kHeapReserveBytes = 24 * 1024;
-
-uint32_t clockMs() { return millis(); }
 
 void syncLog(const char* format, ...) __attribute__((format(printf, 1, 2)));
 void syncLog(const char* format, ...) {
@@ -67,39 +66,20 @@ void TtaAppActivity::onEnter() {
 
 bool TtaAppActivity::start() {
   tta::Manifest manifest;
-  std::unique_ptr<uint8_t[]> code;
-  uint32_t size = 0;
-  if (const char* error = tta::loadApp(appId_, manifest, code, size)) {
+  host_.view = this;
+  host_.width = static_cast<int16_t>(renderer.getScreenWidth());
+  host_.height = static_cast<int16_t>(renderer.getScreenHeight());
+  if (const char* error = tta::loadAppVm(appId_, vm_, host_, manifest, tta::kCallBudgetMs)) {
     stop(error);
     return false;
   }
-  const uint32_t need = size + manifest.limits.linearBytes + manifest.limits.stackBytes + tta::kVmOverheadBytes;
-  if (need > tta::kMaxVmBytes || ESP.getFreeHeap() < need + kHeapReserveBytes ||
-      !ttl::ttlHeapHasRoom(manifest.limits.linearBytes + 1024)) {
-    stop("not enough memory");
-    return false;
-  }
-  Storage.mkdir(tta::appPath(appId_, "Out").c_str());
-  tta::engine::settle();  // counters current before the app reads them
-  host_.appId = appId_;
-  host_.view = this;
-  host_.statePath = tta::appPath(appId_, "Out", "state.json");
-  host_.width = static_cast<int16_t>(renderer.getScreenWidth());
-  host_.height = static_cast<int16_t>(renderer.getScreenHeight());
   permissions_ = manifest.permissions;
-  manifest.limits.callBudgetMs = tta::kCallBudgetMs;
-  tta::Vm::setClock(clockMs);
-
-  size_t importCount = 0;
-  const tta::HostImport* imports = tta::hostImports(importCount);
-  if (!vm_.load(std::move(code), size, manifest.limits, imports, importCount, permissions_, &host_) ||
-      !vm_.call(tta::Export::Init)) {
+  if (!vm_.call(tta::Export::Init)) {
     stop(vm_.error());
     return false;
   }
-  syncLog("tta %s %s start wasm=%u mem=%u free=%u", appId_.c_str(), manifest.version.c_str(),
-          static_cast<unsigned>(size), static_cast<unsigned>(vm_.memorySize()),
-          static_cast<unsigned>(ESP.getFreeHeap()));
+  syncLog("tta %s %s start mem=%u free=%u", appId_.c_str(), manifest.version.c_str(),
+          static_cast<unsigned>(vm_.memorySize()), static_cast<unsigned>(ESP.getFreeHeap()));
   return true;
 }
 
@@ -131,7 +111,7 @@ void TtaAppActivity::runFrame(const int32_t button, const int32_t kind) {
     refreshRequested_ = false;
   }
   if (refresh) {
-    activityManager.goToNewsDelivery();  // after the run the device restarts into this app
+    activityManager.goToAppFetch(appId_);  // after the run the device restarts into this app
     return;
   }
   requestUpdate();
@@ -139,7 +119,7 @@ void TtaAppActivity::runFrame(const int32_t button, const int32_t kind) {
 }
 
 bool TtaAppActivity::refreshFeed() {
-  if (appId_ != tta::kNewsAppId) return false;
+  if ((permissions_ & tta::kPermFetch) == 0) return false;  // "net.fetch" apps only
   refreshRequested_ = true;
   return true;
 }
@@ -188,7 +168,7 @@ int32_t TtaAppActivity::query(const tta::ViewQuery which) const {
 
 const char* TtaAppActivity::serveListRequest() {
   if (listIndex_.empty()) return nullptr;
-  const std::string index = tta::appPath(appId_, "In", listIndex_);
+  const std::string index = tta::appPath(appId_, tta::isLocalOutName(listIndex_) ? "Out" : "In", listIndex_);
   listIndex_.clear();
   if (!list_) list_ = makeUniqueNoThrow<NewsListView>(renderer);
   if (!list_) return "not enough memory";
@@ -232,8 +212,9 @@ void TtaAppActivity::prepareForSleep() { flushValues(host_); }
 void TtaAppActivity::loop() {
   if (mappedInput.wasHomeGesture() || mappedInput.wasReleased(MappedInputManager::Button::Back) ||
       host_.exitRequested) {
-    if (fromDoc_ && appId_ == tta::kNewsAppId) {
-      onGoHome(HomeMenuItem::NEWS);  // News is a Home row
+    HomeMenuItem homeItem;
+    if (fromDoc_ && apps::homeItemOfApp(appId_, homeItem)) {
+      onGoHome(homeItem);  // the app is a Home row
     } else if (fromDoc_) {
       activityManager.goToTtaApps();  // the Apps list is not on the stack after the reader
     } else {
@@ -285,7 +266,7 @@ void TtaAppActivity::render(RenderLock&&) {
           list_->draw(0, contentY, width, contentH);
         } else {
           NewsListView::drawCenteredMessage(renderer, 0, contentY, width, contentH,
-                                            "No news yet. Use Deliver Now on Home.");
+                                            "Nothing here yet.");
         }
         break;
       }

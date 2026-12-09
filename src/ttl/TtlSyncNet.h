@@ -8,14 +8,14 @@
 
 #include "ttl/TtlSyncSession.h"
 
-// Device-side helpers shared by every TTL sync run (books, news, apps): sync log line, cancel and
+// Device-side helpers shared by every TTL sync run (books, app fetch runs, apps): sync log line, cancel and
 // pump hooks, the TLS heap floor, and one authenticated JSON fetch.
 namespace ttlsync {
 
 void logLine(const std::string& message);
 // onStatus with the given row (no-op without a callback).
 void notify(const TtlSyncCallbacks& callbacks, TtlSyncPhase phase, int index, int total, const std::string& title,
-            const char* source = "", const char* lang = "", const char* logoId = "");
+            const TtlFetchCard* card = nullptr);
 bool stopRequested(const TtlSyncCallbacks& callbacks);
 void pump(const TtlSyncCallbacks& callbacks);
 bool heapReady();

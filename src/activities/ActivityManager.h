@@ -112,8 +112,9 @@ class ActivityManager {
   void goToTtaApps();
   void goToTtaApp(std::string appId);  // back from a document the app opened, or News from Home
 #endif
-  void goToNewsApp();                          // Home "Newspaper"
-  void goToNewsDelivery(bool resume = false);  // Deliver Now (resume = low-memory auto-resume)
+  void goToInstalledApp(const std::string& appId);  // the app, or the Apps screen when it is not installed
+  // An app fetch run (Deliver Now) in TTL Sync; resume = the capped low-memory auto-resume.
+  void goToAppFetch(const std::string& appId, bool resume = false);
   void goToReader(std::string path, bool allowFastInitialRefresh = false);
   void goToSleep(bool fromTimeout = false);
   void goToBoot();

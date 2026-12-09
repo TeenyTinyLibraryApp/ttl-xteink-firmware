@@ -10,17 +10,24 @@
 
 enum class TtlSyncPhase { Manifest, Download };
 
-// How TTL Sync opens: its menu, Deliver Now (user), or a capped low-memory auto-resume of it.
-enum class TtlNewsStart : uint8_t { None, Deliver, Resume };
+// One card of an app fetch run; the app chose every field (tta-apps/sdk/ttl.h, host API v4).
+struct TtlFetchCard {
+  std::string heading;  // screen header ("Newspaper"); empty = the app's name
+  std::string caption;  // centred under the logo ("BBC Tamil")
+  std::string logo;     // full path of a 1-bit BMP (<= 64x64) in the app's In/; empty = none
+  std::string lang;     // script hint ("ta"); may be empty
+  std::string before;   // text above the big word
+  std::string big;      // the one word drawn big; may be empty
+  std::string after;    // text below it
+  bool empty() const { return caption.empty() && before.empty() && big.empty() && after.empty(); }
+};
 
 struct TtlSyncStatus {
   TtlSyncPhase phase = TtlSyncPhase::Manifest;
   int index = 0;
   int total = 0;
   std::string title;
-  std::string source;  // news: the article's source ("BBC Tamil"); empty for books
-  std::string lang;    // news: article language from the portal ("ta"); may be empty
-  std::string logoId;  // news: source id for /TTL/System/News/Logos/<id>.bmp; empty = no logo
+  TtlFetchCard card;  // app fetch runs: what the card shows; empty for books
 };
 
 // One book or article on the card that the result screen can open.
@@ -38,7 +45,7 @@ struct TtlSyncRunResult {
   int failed = 0;
   int removed = 0;
   std::string message;
-  // Book sync: the books saved this run. News: every current article on the card.
+  // Book sync: the books saved this run (fetch runs list none).
   std::vector<TtlSyncItem> items;
 };
 
@@ -46,7 +53,7 @@ struct TtlSyncCallbacks {
   void (*onStatus)(const TtlSyncStatus& status, void* ctx) = nullptr;
   void (*onProgress)(size_t bytes, size_t total, void* ctx) = nullptr;
   void (*pump)(void* ctx) = nullptr;
-  // News: free what the screen can rebuild (SD font caches) before giving up on low heap.
+  // Fetch runs: free what the screen can rebuild (SD font caches) before giving up on low heap.
   void (*releaseMemory)(void* ctx) = nullptr;
   void* ctx = nullptr;
   bool* cancel = nullptr;
@@ -59,8 +66,8 @@ struct TtlSyncCallbacks {
 // Home is not on the activity stack while this runs, so TLS has the heap.
 TtlSyncRunResult ttlRunSync(const TtlSyncCallbacks& callbacks);
 
-// Live news with the same loop:
-//   GET /api/device/news?format=tsv  (streamed to /TTL/System/In/news-manifest.tsv)
-//   GET /api/device/news/:id         (one article at a time, after TLS is closed)
-// Saves into /TTL/News, always rewrites news-index.tsv, and deletes stale news-*.epub files.
-TtlSyncRunResult ttlRunNewsSync(const TtlSyncCallbacks& callbacks);
+// App fetch run (Teeny Tiny Apps "net.fetch", host API v4), Wi-Fi up: runs the app's queue
+// (Out/_fetch.tsv) file by file into its In/, writes Out/_fetched.tsv, then calls the app's
+// tta_on_fetch(stage, status) with TLS closed and no screen; repeats while the app asks for another
+// queue. Stage 0 (before Wi-Fi) is the caller's. A low-memory stop schedules a capped resume.
+TtlSyncRunResult ttlRunAppFetch(const std::string& appId, const TtlSyncCallbacks& callbacks);

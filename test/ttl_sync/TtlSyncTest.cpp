@@ -1060,30 +1060,30 @@ TEST(TtlHeadline011, SplitsAroundOneShortWord) {
 // ---- v0.4.10: news memory guard, capped auto-resume, source logos ----
 
 TEST(TtlNewsMemory0410, NewsFloorIsLowerThanTlsButKeepsTheBlockCheck) {
-  EXPECT_EQ(ttl::kNewsMinFreeHeap, 30000u);
-  EXPECT_EQ(ttl::kNewsMinMaxAlloc, 20000u);
-  EXPECT_TRUE(ttl::ttlNewsHeapReady(32856, 23540));  // the v0.4.9 log line that stopped a run
-  EXPECT_FALSE(ttl::ttlNewsHeapReady(29999, 40000));
-  EXPECT_FALSE(ttl::ttlNewsHeapReady(60000, 19999));
+  EXPECT_EQ(ttl::kFetchMinFreeHeap, 30000u);
+  EXPECT_EQ(ttl::kFetchMinMaxAlloc, 20000u);
+  EXPECT_TRUE(ttl::ttlFetchHeapReady(32856, 23540));  // the v0.4.9 log line that stopped a run
+  EXPECT_FALSE(ttl::ttlFetchHeapReady(29999, 40000));
+  EXPECT_FALSE(ttl::ttlFetchHeapReady(60000, 19999));
   const std::string session = repoFile("src/ttl/TtlSyncSession.cpp");
   EXPECT_NE(session.find("callbacks.releaseMemory(callbacks.ctx)"), std::string::npos);
-  EXPECT_NE(session.find("if (!waitForNewsHeap(callbacks)) {"), std::string::npos);
+  EXPECT_NE(session.find("if (!waitForFetchHeap(callbacks)) {"), std::string::npos);
   const std::string downloader = repoFile("src/network/HttpDownloader.h");
   EXPECT_NE(downloader.find("MIN_TLS_FREE_HEAP = 40000"), std::string::npos);  // OTA and book sync unchanged
 }
 
 TEST(TtlNewsRetry0410, ResumesAreCappedAndCounted) {
-  EXPECT_EQ(ttl::ttlNewsRetryRequestText("", 3), "pending 1");
+  EXPECT_EQ(ttl::ttlRetryRequestText("", 3), "pending 1");
   std::string next;
-  EXPECT_TRUE(ttl::ttlNewsRetryConsume("pending 1", next));
+  EXPECT_TRUE(ttl::ttlRetryConsume("pending 1", next));
   EXPECT_EQ(next, "used 1");
-  EXPECT_EQ(ttl::ttlNewsRetryRequestText("used 1", 3), "pending 2");
-  EXPECT_EQ(ttl::ttlNewsRetryRequestText("used 2", 3), "pending 3");
-  EXPECT_EQ(ttl::ttlNewsRetryRequestText("used 3", 3), "");
-  EXPECT_FALSE(ttl::ttlNewsRetryConsume("used 3", next));
+  EXPECT_EQ(ttl::ttlRetryRequestText("used 1", 3), "pending 2");
+  EXPECT_EQ(ttl::ttlRetryRequestText("used 2", 3), "pending 3");
+  EXPECT_EQ(ttl::ttlRetryRequestText("used 3", 3), "");
+  EXPECT_FALSE(ttl::ttlRetryConsume("used 3", next));
   // Legacy v0.4.9 files count as one resume.
-  EXPECT_EQ(ttl::ttlNewsRetryRequestText("used", 3), "pending 2");
-  EXPECT_TRUE(ttl::ttlNewsRetryConsume("pending", next));
+  EXPECT_EQ(ttl::ttlRetryRequestText("used", 3), "pending 2");
+  EXPECT_TRUE(ttl::ttlRetryConsume("pending", next));
   EXPECT_EQ(next, "used 1");
 }
 

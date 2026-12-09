@@ -2073,8 +2073,8 @@ std::string ttlCapDiagnosticText(const std::string& text, size_t maxBytes) {
 
 // ---- v0.4.10 ----
 
-bool ttlNewsHeapReady(const uint32_t freeBytes, const uint32_t largestBlock) {
-  return freeBytes >= kNewsMinFreeHeap && largestBlock >= kNewsMinMaxAlloc;
+bool ttlFetchHeapReady(const uint32_t freeBytes, const uint32_t largestBlock) {
+  return freeBytes >= kFetchMinFreeHeap && largestBlock >= kFetchMinMaxAlloc;
 }
 
 namespace {
@@ -2088,13 +2088,13 @@ int retryCount(const std::string& text) {
 
 }  // namespace
 
-std::string ttlNewsRetryRequestText(const std::string& current, const int maxRetries) {
+std::string ttlRetryRequestText(const std::string& current, const int maxRetries) {
   const int done = retryCount(current);
   if (done >= maxRetries) return "";
   return "pending " + std::to_string(done + 1);
 }
 
-bool ttlNewsRetryConsume(const std::string& current, std::string& next) {
+bool ttlRetryConsume(const std::string& current, std::string& next) {
   next.clear();
   if (current.find("pending") == std::string::npos) return false;
   next = "used " + std::to_string(retryCount(current));

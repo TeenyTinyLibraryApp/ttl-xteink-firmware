@@ -45,11 +45,13 @@ bool ttlLoadNewsIndexFile(const char* path, std::vector<TtlNewsIndexEntry>& entr
 bool ttlHeapHasRoom(size_t bytes);
 
 // After a news sync runs out of heap mid-download, schedule a resume on the next News open
-// (the refresh ends in a silent restart, so the heap is fresh). Capped at kNewsMaxAutoRetries
+// (the refresh ends in a silent restart, so the heap is fresh). Capped at kFetchMaxAutoRetries
 // in a row; a complete run or a user-started refresh resets the count.
-bool ttlRequestNewsRetry();
-bool ttlConsumeNewsRetry();
-void ttlResetNewsRetry();
+bool ttlRequestFetchRetry();
+bool ttlConsumeFetchRetry();
+void ttlResetFetchRetry();
+bool ttlSetFetchApp(const std::string& appId);
+std::string ttlFetchApp();  // empty when none (or not a safe app id)
 
 // Source logos: /TTL/System/News/Logos/<sourceId>.bmp plus codes.tsv (sourceId -> version code).
 bool ttlEnsureNewsLogoFolder();

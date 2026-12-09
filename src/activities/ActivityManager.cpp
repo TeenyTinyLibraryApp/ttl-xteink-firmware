@@ -40,6 +40,7 @@
 #include "settings/OpdsServerListActivity.h"
 #include "settings/SettingsListActivity.h"
 #include "ttl/TtlSyncActivity.h"
+#include "ttl/TtlSystemFiles.h"
 #include "util/BmpViewerActivity.h"
 #include "util/FrontlightPanelActivity.h"
 #include "util/FullScreenMessageActivity.h"
@@ -378,11 +379,11 @@ void ActivityManager::goToTtaApp(std::string appId) {
 }
 #endif
 
-void ActivityManager::goToNewsApp() {
+void ActivityManager::goToInstalledApp(const std::string& appId) {
 #if TTA_ENABLED
-  // The News app; without it, the Apps screen where it can be installed.
-  if (Storage.exists(tta::appPath(tta::kNewsAppId, "System", "app.json").c_str())) {
-    goToTtaApp(tta::kNewsAppId);
+  // The app; without it, the Apps screen where it can be installed.
+  if (tta::isSafeAppId(appId) && Storage.exists(tta::appPath(appId, "System", "app.json").c_str())) {
+    goToTtaApp(appId);
   } else {
     goToTtaApps();
   }
@@ -391,9 +392,9 @@ void ActivityManager::goToNewsApp() {
 #endif
 }
 
-void ActivityManager::goToNewsDelivery(const bool resume) {
-  auto activity =
-      makeUniqueNoThrow<TtlSyncActivity>(renderer, mappedInput, resume ? TtlNewsStart::Resume : TtlNewsStart::Deliver);
+void ActivityManager::goToAppFetch(const std::string& appId, const bool resume) {
+  ttl::ttlSetFetchApp(appId);  // the silent restart after the run lands back in this app
+  auto activity = makeUniqueNoThrow<TtlSyncActivity>(renderer, mappedInput, appId, resume);
   if (!activity) {
     LOG_ERR("ACT", "OOM: Deliver Now");
     return;

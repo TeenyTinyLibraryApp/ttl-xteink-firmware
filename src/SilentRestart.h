@@ -10,7 +10,7 @@
 void silentRestart();            // home screen
 void silentRestartToReader();    // currently-open EPUB (APP_STATE.openEpubPath)
 void silentRestartToSettings();  // settings screen
-void silentRestartToNews();      // News page on a clean heap after Wi-Fi refresh
+void silentRestartToApp();       // the last fetch run's app (ttlFetchApp) on a clean heap after Wi-Fi
 // Reboot into the File Transfer > Join Network flow on a pristine heap, so the
 // WiFi + TLS working set has the contiguous RAM it needs on tight boards. A
 // no-op on touch boards (a soft reset would cycle their externally-powered

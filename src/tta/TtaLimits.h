@@ -27,6 +27,15 @@ inline constexpr uint8_t kMaxApps = 16;
 inline constexpr uint32_t kMaxPackageBytes = 64 * 1024;  // one .tta file
 inline constexpr uint8_t kMaxPackageEntries = 4;
 inline constexpr uint32_t kCallBudgetMs = 1000;  // watchdog per export call
+
+// Host API v4 fetch runs ("net.fetch"): files stream from the portal to In/ through a .tmp file, never
+// whole in RAM. Caps per file, per queue and per run; at most kMaxFetchStages tta_on_fetch calls.
+inline constexpr uint32_t kMaxFetchFileBytes = 512 * 1024;
+inline constexpr int kMaxFetchLines = 160;
+inline constexpr uint32_t kMaxFetchRunBytes = 4 * 1024 * 1024;
+inline constexpr int32_t kMaxFetchStages = 4;
+inline constexpr const char* kFetchQueueFile = "_fetch.tsv";    // Out/: written by the app
+inline constexpr const char* kFetchResultFile = "_fetched.tsv";  // Out/: "<name>\t<result>" per G line
 inline constexpr uint32_t kMaxOutFileBytes = 64 * 1024;
 inline constexpr uint8_t kMaxOutFiles = 8;  // so Out/ stays <= 512 KB
 // Generic In delivery (host API v3): files the portal keeps for one app, same caps as Out.
@@ -34,8 +43,8 @@ inline constexpr uint32_t kMaxInFileBytes = kMaxOutFileBytes;
 inline constexpr uint8_t kMaxInFiles = kMaxOutFiles;
 // Manifest minCore is compared with this (4 = v2 + view_refresh + next-unread, 5 = host API v3: engine
 // counters, clock, rows view, badge, generic In/Out sync).
-inline constexpr uint16_t kCoreBuild = 5;
-inline constexpr uint8_t kAbi = 3;  // host API version; manifest abi must be <= this
+inline constexpr uint16_t kCoreBuild = 6;
+inline constexpr uint8_t kAbi = 4;  // host API version; manifest abi must be <= this
 inline constexpr const char* kAppsRoot = "/TTL/System/Apps/";
 inline constexpr const char* kNewsAppId = "news";     // the News app: news sync writes into its In/
 inline constexpr const char* kInboxDir = ".inbox";    // Apps/.inbox/*.tta: packages waiting to be installed
@@ -64,6 +73,9 @@ constexpr bool isSafeFileName(const std::string_view name) {
            c == '-';
   });
 }
+
+// Out/ files named "_..." stay on the device (fetch queue, results, a list index): never uploaded.
+constexpr bool isLocalOutName(const std::string_view name) { return !name.empty() && name.front() == '_'; }
 
 // "/TTL/System/Apps/<id>/<part>/<name>" (name may be empty). Callers validate id and name first.
 inline std::string appPath(const std::string_view id, const std::string_view part, const std::string_view name = {}) {

@@ -49,7 +49,9 @@ inline constexpr const char kLegacySystemNewsIndexPath[] = "/TTL/System/In/news-
 inline constexpr const char kLegacyNewsReadPath[] = "/TTL/System/In/news-read.txt";
 inline constexpr const char kLegacyNewsCursorPath[] = "/TTL/System/In/news-cursor.txt";
 inline constexpr const char kNewsMigratedPath[] = "/TTL/System/In/news-n4.done";
-inline constexpr const char kNewsRetryPath[] = "/TTL/System/In/news-retry.txt";
+inline constexpr const char kFetchRetryPath[] = "/TTL/System/In/fetch-retry.txt";
+// The app of the last fetch run (host API v4): the silent restart after the run lands back in it.
+inline constexpr const char kFetchAppPath[] = "/TTL/System/In/fetch-app.txt";
 // "Keep news on device" files before 0.11.0, removed once at boot.
 inline constexpr const char kLegacyNewsSeenPath[] = "/TTL/System/In/news-seen.tsv";
 inline constexpr const char kLegacyNewsExpiredPath[] = "/TTL/System/In/news-expired.txt";
@@ -220,10 +222,10 @@ bool ttlNewsHasTamil(const std::vector<TtlNewsIndexEntry>& entries);
 // ---- v0.4.10: news memory guard, capped auto-resume, source logos ----
 // News downloads need less free heap than the shared TLS floor (40000): the X4 log showed runs
 // stopping at 32-34 KB free. The largest-block floor stays at 20000.
-inline constexpr uint32_t kNewsMinFreeHeap = 30000;
-inline constexpr uint32_t kNewsMinMaxAlloc = 20000;
+inline constexpr uint32_t kFetchMinFreeHeap = 30000;
+inline constexpr uint32_t kFetchMinMaxAlloc = 20000;
 // Low-memory stops resume by themselves (after a silent restart) at most this many times in a row.
-inline constexpr int kNewsMaxAutoRetries = 3;
+inline constexpr int kFetchMaxAutoRetries = 3;
 inline constexpr const char kNewsSystemDirectory[] = "/TTL/System/News";
 inline constexpr const char kNewsLogoDirectory[] = "/TTL/System/News/Logos";
 inline constexpr const char kNewsLogoCodesPath[] = "/TTL/System/News/Logos/codes.tsv";
@@ -232,14 +234,14 @@ inline constexpr size_t kMaxNewsLogoId = 48;
 inline constexpr size_t kMaxNewsLogoCode = 16;
 inline constexpr int kNewsLogoSize = 32;
 
-bool ttlNewsHeapReady(uint32_t freeBytes, uint32_t largestBlock);
+bool ttlFetchHeapReady(uint32_t freeBytes, uint32_t largestBlock);
 
 // news-retry.txt holds "pending N" (a resume is scheduled, N = resumes so far) or "used N".
 // Legacy "pending"/"used" count as N = 1. Returns the text to write for one more resume, or ""
 // when `maxRetries` resumes have already run (wait for Deliver Now).
-std::string ttlNewsRetryRequestText(const std::string& current, int maxRetries);
+std::string ttlRetryRequestText(const std::string& current, int maxRetries);
 // True when `current` schedules a resume; `next` is the "used N" text to write before running it.
-bool ttlNewsRetryConsume(const std::string& current, std::string& next);
+bool ttlRetryConsume(const std::string& current, std::string& next);
 
 // Manifest column 7 (v0.7.13 portals): "<sourceId>:<code>", or empty when the source has no logo.
 bool ttlParseNewsLogoToken(const std::string& token, std::string& sourceId, std::string& code);
