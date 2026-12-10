@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "id": "blogs",
+  "name": "Blogs",
+  "version": "1.0.0",
+  "build": 1,
+  "summary": "Blogs you follow on the portal",
+  "icon": "Recent",
+  "abi": 4,
+  "minCore": 6,
+  "entry": "app.wasm",
+  "memory": { "linear": 16384, "stack": 2048 },
+  "permissions": ["ui", "input", "store", "view", "in.read", "out.write", "net.fetch"],
+  "surfaces": { "page": true }
+}

@@ -18,6 +18,7 @@ add_executable(TtaVmTest
   TtaViewTest.cpp
   TtaEngineTest.cpp
   TtaNewsAppTest.cpp
+  TtaBlogsAppTest.cpp
   ${REPO_ROOT}/src/tta/TtaVm.cpp
   ${REPO_ROOT}/src/tta/TtaHostView.cpp
   ${REPO_ROOT}/src/tta/TtaManifest.cpp
