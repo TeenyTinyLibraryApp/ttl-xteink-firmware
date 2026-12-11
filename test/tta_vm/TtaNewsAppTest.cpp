@@ -20,11 +20,19 @@ namespace {
 std::map<std::string, std::string> gIn, gOut;
 std::map<std::string, int32_t> gStore;
 std::vector<std::string> gLog;
-std::string gViewIndex;
+std::string gViewIndex, gHeader, gHints;
+std::vector<std::string> gRows;
+std::vector<int32_t> gRowCounts;
+std::vector<std::pair<int32_t, int32_t>> gNavs;
+int32_t gFocus = -1, gSource = 0, gRow = 0, gRefresh = 0, gBadge = -1, gDocs = 0;
 
 std::string nameOf(tta::HostCall& c, const int32_t* a) {
   const char* s = c.span(a[0], a[1]);
   return s ? std::string(s, static_cast<size_t>(a[1])) : std::string();
+}
+std::string nameOf2(tta::HostCall& c, int32_t ptr, int32_t len) {
+  const char* s = c.span(ptr, len);
+  return s ? std::string(s, static_cast<size_t>(len)) : std::string();
 }
 int32_t sizeOf(const std::map<std::string, std::string>& files, const std::string& name) {
   const auto it = files.find(name);
@@ -73,6 +81,67 @@ const tta::HostImport kImports[] = {
        return 0;
      },
      0},
+    {"out_remove", "i(ii)", 2, [](tta::HostCall&, const int32_t*) { return 0; }, 0},
+    {"view_get", "i(i)", 1,
+     [](tta::HostCall&, const int32_t* a) {
+       if (a[0] == 0) return gOut["_index.tsv"].empty() ? 0 : 1;  // articles
+       return a[0] == 1 ? gSource : a[0] == 3 ? gRow : 0;
+     },
+     0},
+    {"view_refresh", "i()", 0,
+     [](tta::HostCall&, const int32_t*) {
+       ++gRefresh;
+       return 0;
+     },
+     0},
+    {"view_nav", "i(ii)", 2,
+     [](tta::HostCall&, const int32_t* a) {
+       gNavs.emplace_back(a[0], a[1]);
+       return 0;
+     },
+     0},
+    {"view_doc", "i()", 0,
+     [](tta::HostCall&, const int32_t*) {
+       ++gDocs;
+       return 0;
+     },
+     0},
+    {"view_show", "i()", 0, [](tta::HostCall&, const int32_t*) { return 0; }, 0},
+    {"ui_clear", "i()", 0, [](tta::HostCall&, const int32_t*) { return 0; }, 0},
+    {"ui_header", "i(ii)", 2,
+     [](tta::HostCall& c, const int32_t* a) {
+       gHeader = nameOf(c, a);
+       return 0;
+     },
+     0},
+    {"ui_hints", "i(ii)", 2,
+     [](tta::HostCall& c, const int32_t* a) {
+       gHints = nameOf(c, a);
+       return 0;
+     },
+     0},
+    {"rows_show", "i()", 0, [](tta::HostCall&, const int32_t*) { return 0; }, 0},
+    {"badge_set", "i(i)", 1,
+     [](tta::HostCall&, const int32_t* a) {
+       gBadge = a[0];
+       return 0;
+     },
+     0},
+    {"rows_clear", "i()", 0,
+     [](tta::HostCall&, const int32_t*) {
+       gRows.clear();
+       gRowCounts.clear();
+       return 0;
+     },
+     0},
+    {"rows_add", "i(iiiii)", 5,
+     [](tta::HostCall& c, const int32_t* a) {
+       gRows.emplace_back((a[0] == 4 ? "# " : "") + nameOf2(c, a[3], a[4]));
+       gRowCounts.push_back(a[1]);
+       return static_cast<int32_t>(gRows.size()) - 1;
+     },
+     0},
+    {"rows_get", "i(i)", 1, [](tta::HostCall&, const int32_t*) { return gFocus; }, 0},
     {"sync_log", "i(ii)", 2,
      [](tta::HostCall& c, const int32_t* a) {
        gLog.push_back(nameOf(c, a));
@@ -95,6 +164,16 @@ struct NewsApp {
     int32_t result = 0;
     EXPECT_TRUE(vm.call("tta_init", nullptr, 0, &result)) << vm.error();
   }
+  void call(const char* name) {
+    int32_t result = 0;
+    EXPECT_TRUE(vm.call(name, nullptr, 0, &result)) << vm.error();
+  }
+  void button(int32_t id, int32_t kind = 0) {
+    const int32_t args[2] = {id, kind};
+    int32_t result = 0;
+    EXPECT_TRUE(vm.call("tta_on_button", args, 2, &result)) << vm.error();
+    call("tta_on_draw");
+  }
   int32_t fetch(int32_t stage, int32_t status) {
     const int32_t args[2] = {stage, status};
     int32_t result = -99;
@@ -108,6 +187,12 @@ void reset() {
   gOut.clear();
   gStore.clear();
   gLog.clear();
+  gRows.clear();
+  gRowCounts.clear();
+  gNavs.clear();
+  gFocus = -1;
+  gSource = gRow = gRefresh = gDocs = 0;
+  gBadge = -1;
 }
 
 std::vector<tta::FetchLine> queue() {
@@ -393,4 +478,93 @@ TEST(TtaFetchPlan, PrunesOnlyPrefixedFilesTheQueueDidNotName) {
   EXPECT_FALSE(tta::fetchPrunes("habits.tsv", {}, keep));
   EXPECT_TRUE(tta::isLocalOutName("_fetch.tsv"));
   EXPECT_FALSE(tta::isLocalOutName("read.txt"));
+}
+
+// News 2.1.0: Newspapers home (one row per newspaper with its unread count) and Newspapers / Page.
+TEST(TtaNewsApp, NewspapersHomeShowsUnreadCountsAndOpensOneNewspaper) {
+  reset();
+  NewsApp app;
+  gOut["_index.tsv"] =
+      "news-a1.epub\tBBC News\tWorld\tOne\ten\n"
+      "news-a2.epub\tBBC News\tWorld\tTwo\ten\n"
+      "news-t1.epub\tBBC Tamil\tTop\tThree\tta\n"
+      "news-t2.epub\tBBC Tamil\tTop\tFour\tta\n";
+  gOut["read.txt"] = "news-a1.epub\nnews-t1.epub\nnews-t2.epub\n";
+  gStore["ixf"] = -1;
+  app.init();  // no stored mode: Newspapers home
+  app.call("tta_on_draw");
+  ASSERT_EQ(gRows.size(), 3u);
+  EXPECT_EQ(gRows[0], "BBC News");
+  EXPECT_EQ(gRowCounts[0], 1);  // a2 unread
+  EXPECT_EQ(gRows[1], "BBC Tamil");
+  EXPECT_EQ(gRowCounts[1], 0);
+  EXPECT_EQ(gRows[2], "Fetch new posts");
+  EXPECT_EQ(gBadge, 1);
+  EXPECT_EQ(gHeader, "Newspapers");
+  EXPECT_EQ(gHints, "Back\nOpen\nUp\nDown");
+  EXPECT_EQ(gStore["m"], 0);
+
+  gFocus = 1;
+  app.button(1);  // open BBC Tamil
+  EXPECT_EQ(gStore["m"], 1);
+  EXPECT_EQ(gHeader, "Newspaper");
+  EXPECT_EQ(gHints, "Back\nOpen\nNewspapers\nPage");
+
+  gNavs.clear();
+  app.button(3);  // Right: Page
+  ASSERT_EQ(gNavs.size(), 1u);
+  EXPECT_EQ(gNavs[0].second, 1);
+  app.button(1);  // Confirm: open the article
+  EXPECT_EQ(gDocs, 1);
+  app.button(1, 1);  // long Confirm: Deliver Now
+  EXPECT_EQ(gRefresh, 1);
+
+  app.button(2);  // Left: back to Newspapers
+  EXPECT_EQ(gStore["m"], 0);
+  EXPECT_EQ(gHeader, "Newspapers");
+
+  gFocus = 2;
+  app.button(1);  // Fetch new posts
+  EXPECT_EQ(gRefresh, 2);
+  EXPECT_EQ(gStore["m"], 0);
+}
+
+TEST(TtaNewsApp, NewspapersHomeWithoutNewsOffersTheFetch) {
+  reset();
+  NewsApp app;
+  app.init();
+  app.call("tta_on_draw");
+  ASSERT_EQ(gRows.size(), 2u);
+  EXPECT_EQ(gRows[0], "# No news yet.");
+  EXPECT_EQ(gRows[1], "Fetch new posts");
+  gFocus = 0;
+  app.button(1);
+  EXPECT_EQ(gRefresh, 1);
+}
+
+// News 2.1.0 (fix B): articles and logos already on the card skip with their on-card size and no card.
+TEST(TtaNewsApp, StageOneSkipsArticlesAndLogosAlreadyOnTheCardWithoutACard) {
+  reset();
+  NewsApp app;
+  gIn["feed.tsv"] = feed();
+  gIn["news-a1.epub"] = std::string(1234, 'x');
+  gIn["logo-bbc-7.bmp"] = std::string(300, 'b');
+  gOut["_fetched.tsv"] = "feed.tsv\tok\n";
+  EXPECT_EQ(app.fetch(1, tta::kFetchComplete) & tta::kFetchRun, tta::kFetchRun);
+  const auto lines = queue();
+  const auto* old = find(lines, "news-a1.epub");
+  ASSERT_NE(old, nullptr);  // still named, so the prune keeps it
+  EXPECT_EQ(old->expect, 1234u);
+  EXPECT_FALSE(old->hasCard());
+  const auto* fresh = find(lines, "news-a2.epub");
+  ASSERT_NE(fresh, nullptr);
+  EXPECT_EQ(fresh->expect, 900u);
+  EXPECT_TRUE(fresh->hasCard());
+  const auto* logo = find(lines, "logo-bbc-7.bmp");
+  ASSERT_NE(logo, nullptr);
+  EXPECT_EQ(logo->expect, 300u);
+  EXPECT_TRUE(logo->bmp);
+  const auto* logoNew = find(lines, "logo-bbc-tamil-3.bmp");
+  ASSERT_NE(logoNew, nullptr);
+  EXPECT_EQ(logoNew->expect, 0u);
 }

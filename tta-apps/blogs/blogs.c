@@ -7,6 +7,7 @@
 #define FEED_FIELDS 8
 #define FEED_MIN_FIELDS 8
 #include "../sdk/feed.h"
+#include "../sdk/feedhome.h"
 
 #define LIST TTL_STR("blogs.tsv")
 #define QUEUE TTL_STR("_fetch.tsv")
@@ -27,7 +28,7 @@ enum {
   LIST_MAX_BYTES = 262144
 };
 enum { F_READ = 1, F_GONE = 2, F_WANT = 4 };
-enum { HOME = 0, POSTS = 1, MENU = 2 };
+
 
 // ---- ids, file names and the read / gone sets (FNV hashes of post ids) ----
 static char file[ID_MAX + 11];  // "blog-<id>.epub"
@@ -274,85 +275,11 @@ TTL_EXPORT(tta_on_fetch) int32_t tta_on_fetch(int32_t stage, int32_t status) {
   return 0;
 }
 
-// ---- screens: Home (rows), Posts (list view), Menu (rows) ----
-static int32_t mode, blogs, unread, keepRow, deleteRow, backRow;
-static int32_t blogAt[MAX_BLOGS], blogUnread[MAX_BLOGS];
-static uint32_t blogHash[MAX_BLOGS];
+// ---- screens: Home (rows), Posts (list view), Menu (rows); home rows live in sdk/feedhome.h ----
+static int32_t keepRow, deleteRow, backRow;
 static const char* note;
 static char menuId[ID_MAX + 1];
 static int32_t menuIdLen;
-
-// Field k of the index line just read; its length (0 when missing).
-static int32_t field(int32_t k, const char** s) {
-  int32_t start = 0, len = slen(line);
-  for (int32_t i = 0; i <= len; ++i) {
-    if (i < len && line[i] != '\t') continue;
-    if (k-- == 0) {
-      *s = line + start;
-      return i - start;
-    }
-    start = i + 1;
-  }
-  *s = line;
-  return 0;
-}
-static int32_t fit(const char* s, int32_t n) {  // at most ROW_TEXT bytes, never inside a UTF-8 letter
-  if (n <= ROW_TEXT) return n;
-  n = ROW_TEXT;
-  while (n > 0 && ((unsigned char)s[n] & 0xC0) == 0x80) --n;
-  return n;
-}
-
-// Blogs in index order (the list view's tab order) with their unread counts.
-static void scanIndex(void) {
-  loadRead();
-  blogs = unread = 0;
-  readOpen(INDEX, 1);
-  for (;;) {
-    const int32_t at = readPos;
-    if (nextLine() < 0) break;
-    const char *name, *blog;
-    const int32_t nn = field(0, &name), bn = field(1, &blog), id = idOfFile(name, nn);
-    if (!id) continue;
-    const uint32_t h = fnv(blog, bn);
-    int32_t g = 0;
-    while (g < blogs && blogHash[g] != h) ++g;
-    if (g == blogs) {
-      if (blogs == MAX_BLOGS) continue;
-      blogHash[blogs] = h;
-      blogAt[blogs] = at;
-      blogUnread[blogs++] = 0;
-    }
-    if (!inSet(readSet, readCount, fnv(name + 5, id))) ++blogUnread[g], ++unread;
-  }
-  ttl_badge_set(unread);
-}
-static void showHome(void) {
-  mode = HOME;
-  ttl_store_set(TTL_STR("m"), HOME);
-  scanIndex();
-  ttl_rows_clear();
-  if (blogs == 0) ttl_rows_add(TTL_ROW_HEADER, 0, 0, TTL_STR("No posts yet. Add blogs at the portal."));
-  for (int32_t g = 0; g < blogs; ++g) {
-    readOpen(INDEX, 1);
-    readPos = blogAt[g];
-    nextLine();
-    const char* blog;
-    const int32_t bn = field(1, &blog);
-    ttl_rows_add(TTL_ROW_COUNTER, blogUnread[g], 0, blog, fit(blog, bn));
-  }
-  ttl_rows_add(TTL_ROW_TEXT, 0, 0, TTL_STR("Fetch new posts"));
-}
-
-static void saveCursor(void) {
-  ttl_store_set(TTL_STR("src"), ttl_view_get(TTL_VIEW_SOURCE));
-  ttl_store_set(TTL_STR("row"), ttl_view_get(TTL_VIEW_ROW));
-}
-static void openPosts(int32_t source, int32_t at) {
-  mode = POSTS;
-  ttl_store_set(TTL_STR("m"), POSTS);
-  ttl_view_open(INDEX, source, at);
-}
 
 static int32_t isKept(void) {
   readOpen(KEEP, 1);
@@ -362,9 +289,9 @@ static int32_t isKept(void) {
   return 0;
 }
 static void showMenu(const char* title, int32_t tn) {
-  mode = MENU;
+  fhMode = FH_MENU;
   ttl_rows_clear();
-  ttl_rows_add(TTL_ROW_HEADER, 0, 0, title, fit(title, tn));
+  ttl_rows_add(TTL_ROW_HEADER, 0, 0, title, fhFit(title, tn));
   if (isKept()) {
     keepRow = -1;
     ttl_rows_add(TTL_ROW_HEADER, 0, 0, TTL_STR("Kept. In Library after TTL Sync."));
@@ -376,14 +303,14 @@ static void showMenu(const char* title, int32_t tn) {
 }
 // The focused post: the n-th index line of the focused blog (one section, so TOC row = post).
 static void openMenu(void) {
-  saveCursor();  // Delete and Back return here
+  fhSaveCursor();  // Delete and Back return here
   const int32_t source = ttl_view_get(TTL_VIEW_SOURCE), at = ttl_view_get(TTL_VIEW_ROW);
   uint32_t current = 0;
   int32_t sources = 0, n = 0;
   readOpen(INDEX, 1);
   while (nextLine() >= 0) {
     const char *name, *blog;
-    const int32_t nn = field(0, &name), bn = field(1, &blog), id = idOfFile(name, nn);
+    const int32_t nn = fhField(0, &name), bn = fhField(1, &blog), id = idOfFile(name, nn);
     if (!id || id > ID_MAX) continue;
     const uint32_t h = fnv(blog, bn);
     if (sources == 0 || h != current) {  // the index lists each blog's posts together
@@ -394,7 +321,7 @@ static void openMenu(void) {
     if (sources - 1 != source || n++ != at) continue;
     for (menuIdLen = 0; menuIdLen < id; ++menuIdLen) menuId[menuIdLen] = name[5 + menuIdLen];
     const char* title;
-    const int32_t tn = field(3, &title);
+    const int32_t tn = fhField(3, &title);
     showMenu(title, tn);
     return;
   }
@@ -418,7 +345,7 @@ static void menuChoice(void) {
   } else if (focus != backRow) {
     return;
   }
-  openPosts(source, at);
+  fhOpenPosts(source, at);
 }
 
 TTL_EXPORT(tta_init) void tta_init(void) {
@@ -426,28 +353,23 @@ TTL_EXPORT(tta_init) void tta_init(void) {
   const int32_t listSize = ttl_in_size(LIST);
   if (listSize >= 0 && (ttl_store_get(TTL_STR("ixf"), -1) != listSize || ttl_out_size(INDEX) <= 0)) writeIndex();
   ttl_view_open(INDEX, ttl_store_get(TTL_STR("src"), 0), ttl_store_get(TTL_STR("row"), 0));
-  if (ttl_store_get(TTL_STR("m"), HOME) == POSTS) {
-    mode = POSTS;
-    scanIndex();  // the Home badge
+  if (ttl_store_get(TTL_STR("m"), FH_HOME) == FH_POSTS) {
+    fhMode = FH_POSTS;
+    fhScanIndex();  // the Home badge
   } else {
-    showHome();
+    fhShowHome(TTL_STR("No posts yet. Add blogs at the portal."));
   }
 }
 
 TTL_EXPORT(tta_on_button) void tta_on_button(int32_t id, int32_t kind) {
   const int32_t isLong = kind == TTL_LONG;
   note = 0;
-  if (mode == HOME) {
+  if (fhMode == FH_HOME) {
     if (id != TTL_BTN_CONFIRM) return;  // the firmware moves the focus
-    const int32_t focus = ttl_rows_get(TTL_ROWS_FOCUS);
-    if (isLong || focus < 0 || focus >= blogs || blogs == 0) {
-      ttl_view_refresh();
-    } else {
-      openPosts(focus, 0);
-    }
+    fhHomeConfirm(isLong);
     return;
   }
-  if (mode == MENU) {
+  if (fhMode == FH_MENU) {
     if (id == TTL_BTN_CONFIRM) menuChoice();
     return;
   }
@@ -460,7 +382,7 @@ TTL_EXPORT(tta_on_button) void tta_on_button(int32_t id, int32_t kind) {
       }
       return;
     case TTL_BTN_LEFT:
-      showHome();
+      fhShowHome(TTL_STR("No posts yet. Add blogs at the portal."));
       return;
     case TTL_BTN_RIGHT:
       ttl_view_nav(TTL_VIEW_LONG_STEP, isLong ? -1 : 1);
@@ -475,8 +397,8 @@ TTL_EXPORT(tta_on_button) void tta_on_button(int32_t id, int32_t kind) {
 }
 
 TTL_EXPORT(tta_on_draw) void tta_on_draw(void) {
-  if (mode == POSTS && ttl_view_get(TTL_VIEW_ARTICLES) <= 0) showHome();  // the last post was deleted
-  if (mode == POSTS) saveCursor();                                        // after the host moved the cursor
+  if (fhMode == FH_POSTS && ttl_view_get(TTL_VIEW_ARTICLES) <= 0) fhShowHome(TTL_STR("No posts yet. Add blogs at the portal."));  // the last post was deleted
+  if (fhMode == FH_POSTS) fhSaveCursor();                                        // after the host moved the cursor
   ttl_ui_clear();
   if (note) {
     char text[24];
@@ -487,12 +409,12 @@ TTL_EXPORT(tta_on_draw) void tta_on_draw(void) {
   } else {
     ttl_ui_header(TTL_STR("Blogs"));
   }
-  if (mode == POSTS) {
+  if (fhMode == FH_POSTS) {
     ttl_view_show();
     ttl_ui_hints(TTL_STR("Back\nOpen\nBlogs\nPage"));
   } else {
     ttl_rows_show();
-    if (mode == MENU) {
+    if (fhMode == FH_MENU) {
       ttl_ui_hints(TTL_STR("Back\nSelect\nUp\nDown"));
     } else {
       ttl_ui_hints(TTL_STR("Back\nOpen\nUp\nDown"));

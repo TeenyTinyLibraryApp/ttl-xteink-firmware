@@ -104,6 +104,13 @@ const tta::HostImport kImports[] = {
      },
      0},
     {"in_size", "i(ii)", 2, [](tta::HostCall&, const int32_t*) { return -1; }, 0},  // no feed.tsv
+    // News 2.1.0 home rows (sdk/feedhome.h): no files here, so the rows are not inspected.
+    {"out_read", "i(iiiii)", 5, [](tta::HostCall&, const int32_t*) { return -1; }, 0},
+    {"rows_show", "i()", 0, [](tta::HostCall&, const int32_t*) { return 0; }, 0},
+    {"rows_clear", "i()", 0, [](tta::HostCall&, const int32_t*) { return 0; }, 0},
+    {"rows_add", "i(iiiii)", 5, [](tta::HostCall&, const int32_t*) { return 0; }, 0},
+    {"rows_get", "i(i)", 1, [](tta::HostCall&, const int32_t*) { return -1; }, 0},
+    {"badge_set", "i(i)", 1, [](tta::HostCall&, const int32_t*) { return 0; }, 0},
     {"view_open", "i(iiii)", 4, tta::viewOpen, tta::kPermView},
     {"view_nav", "i(ii)", 2, tta::viewNav, tta::kPermView},
     {"view_get", "i(i)", 1, tta::viewGet, tta::kPermView},
@@ -127,6 +134,7 @@ constexpr uint8_t kAppPermissions =
 
 TEST(TtaView, NewsViewAppDrivesTheFirmwareList) {
   gStore.clear();
+  gStore["m"] = 1;  // News 2.1.0: the list of one newspaper
   gReadSize = -1;
   gStore["src"] = 2;
   gStore["row"] = 5;
@@ -147,12 +155,12 @@ TEST(TtaView, NewsViewAppDrivesTheFirmwareList) {
   EXPECT_EQ(state.list[1].op, tta::DrawOp::View);
   EXPECT_EQ(state.list[2].op, tta::DrawOp::Hints);
 
-  ASSERT_TRUE(vm.call(tta::Export::Button, 3, 0));  // Right: next article
-  ASSERT_TRUE(vm.call(tta::Export::Button, 2, 1));  // long Left: previous page/source
+  ASSERT_TRUE(vm.call(tta::Export::Button, 3, 0));  // Right: Page (next page/source)
+  ASSERT_TRUE(vm.call(tta::Export::Button, 3, 1));  // long Right: previous page/source
   ASSERT_TRUE(vm.call(tta::Export::Button, 5, 1));  // long Down: next section
   ASSERT_TRUE(vm.call(tta::Export::Button, 4, 0));  // Up: previous article
   const std::vector<std::pair<int, int>> expected = {
-      {tta::kViewStep, 1}, {tta::kViewLongStep, -1}, {tta::kViewSectionHop, 1}, {tta::kViewStep, -1}};
+      {tta::kViewLongStep, 1}, {tta::kViewLongStep, -1}, {tta::kViewSectionHop, 1}, {tta::kViewStep, -1}};
   EXPECT_EQ(view.navs, expected);
   EXPECT_EQ(gStore["row"], view.row);  // the cursor ints are saved after each move
   EXPECT_EQ(gStore["src"], view.source);
@@ -167,6 +175,7 @@ TEST(TtaView, NewsViewAppDrivesTheFirmwareList) {
 
 TEST(TtaView, NewsMovesOnOnlyAfterAnArticleWasFinished) {
   gStore.clear();
+  gStore["m"] = 1;  // News 2.1.0: the list of one newspaper
   gReadSize = 0;
   FakeView view;
   tta::HostState state;
@@ -214,11 +223,10 @@ TEST(TtaView, NewsExplainsAnEmptyList) {
   ASSERT_TRUE(loadNewsView(vm, state, kAppPermissions)) << vm.error();
   ASSERT_TRUE(vm.call(tta::Export::Init));
   ASSERT_TRUE(vm.call(tta::Export::Draw));
-  ASSERT_EQ(state.list.size(), 5u);  // header, three lines, hints; no firmware list
+  ASSERT_EQ(state.list.size(), 2u);  // News 2.1.0: Newspapers home (rows view), header and hints
   EXPECT_EQ(state.list[0].op, tta::DrawOp::Header);
-  for (size_t i = 1; i <= 3; ++i) EXPECT_EQ(state.list[i].op, tta::DrawOp::Text);
-  EXPECT_EQ(state.list[4].op, tta::DrawOp::Hints);
-  ASSERT_TRUE(vm.call(tta::Export::Button, 1, 0));  // Confirm on an empty list: Deliver Now
+  EXPECT_EQ(state.list[1].op, tta::DrawOp::Hints);
+  ASSERT_TRUE(vm.call(tta::Export::Button, 1, 0));  // Confirm with no newspapers: Deliver Now
   EXPECT_EQ(view.refreshes, 1);
   EXPECT_EQ(view.docs, 0);
 }

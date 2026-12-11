@@ -1,11 +1,14 @@
+// News 2.1.0 (Newspapers home with unread counts, Newspapers / Page buttons; home rows in sdk/feedhome.h).
 // News 2.0.0: Teeny Tiny Apps news reader (host API v4). Everything News-specific lives here: the
 // portal's news list (feed.tsv), the fair cap of 60 articles, which files to fetch (articles and
 // source logos, by version code), the newspaper headline (one 3-4 letter word big, picked by an FNV
 // hash of the title; Tamil letters counted per syllable), the article index and the logo diagnostics.
 // The firmware only runs the generic engine: the fetch queue, the card, the list view and the reader.
-// Buttons: Confirm opens the focused article; long-press Confirm (or Confirm on an empty list) runs
-// Deliver Now. The firmware marks an article read at its end (Out/read.txt).
+// Home lists the newspapers with unread counts; a newspaper opens the list view on its tab.
+// Buttons: Confirm opens the focused article; long-press Confirm runs Deliver Now. Left in the list
+// goes back to Newspapers; Right pages. The firmware marks an article read at its end (Out/read.txt).
 #include "../sdk/feed.h"
+#include "../sdk/feedhome.h"
 
 #define READ_LIST TTL_STR("read.txt")
 #define FEED TTL_STR("feed.tsv")
@@ -93,10 +96,13 @@ static int32_t loadRow(int32_t i) {
   return splitRow(nextLine());
 }
 
-static void putArticleFile(void) {
-  putz("news-");
-  put(row.f[0], row.n[0]);
-  putz(".epub");
+// "news-<id>.epub" of the current row into name; its length.
+static int32_t articleName(char* name) {
+  int32_t n = 0;
+  for (const char* p = "news-"; *p; ++p) name[n++] = *p;
+  for (int32_t k = 0; k < row.n[0] && n < 58; ++k) name[n++] = row.f[0][k];
+  for (const char* p = ".epub"; *p; ++p) name[n++] = *p;
+  return n;
 }
 // ---- distinct source logos (first MAX_LOGOS in manifest order, like the built-in News before) ----
 static uint32_t logoIds[MAX_LOGOS];
@@ -121,11 +127,19 @@ static int32_t writeArticleQueue(void) {
     int32_t idLen = 0, codeLen = 0;
     const char* code = 0;
     const int32_t logo = logoToken(&idLen, &code, &codeLen);
+    char name[64];
+    const int32_t nn = articleName(name);
+    const int32_t have = ttl_in_size(name, nn);  // on the card: expected = its size, so it skips
     putz("G\t/api/device/news/");
     putPercent(row.f[0], row.n[0]);
     putRaw('\t');
-    putArticleFile();
+    put(name, nn);
     putRaw('\t');
+    if (have >= 0) {
+      putNum((uint32_t)have);
+      putz("\t0\t-\n");  // no caption: no headline card for an article already on the card
+      continue;
+    }
     put(row.f[3], row.n[3]);
     putz("\t0\t-\t");
     put(row.f[1], row.n[1]);
@@ -148,7 +162,18 @@ static int32_t writeArticleQueue(void) {
     put(code, codeLen);
     putRaw('\t');
     putLogoName(idLen, code, codeLen);
-    putz("\t0\t");
+    putRaw('\t');
+    // On the card: expected = its size, so an unchanged logo skips (a new version code is a new name).
+    char lname[48];
+    int32_t ln = 0;
+    for (const char* p = "logo-"; *p; ++p) lname[ln++] = *p;
+    for (int32_t k = 0; k < idLen; ++k) lname[ln++] = row.f[6][k];
+    lname[ln++] = '-';
+    for (int32_t k = 0; k < codeLen; ++k) lname[ln++] = code[k];
+    for (const char* p = ".bmp"; *p; ++p) lname[ln++] = *p;
+    const int32_t lhave = ttl_in_size(lname, ln);
+    putNum(lhave >= 0 ? (uint32_t)lhave : 0);
+    putRaw('\t');
     putNum(LOGO_MAX_BYTES);
     putz("\tb\n");
   }
@@ -281,7 +306,7 @@ TTL_EXPORT(tta_on_fetch) int32_t tta_on_fetch(int32_t stage, int32_t status) {
   return 0;
 }
 
-// ---- the list (unchanged from 1.x: the firmware list view, the app keeps the cursor) ----
+// ---- screens: Newspapers home (rows, sdk/feedhome.h) and one newspaper (the firmware list view) ----
 static int32_t advance;  // 1: an article was finished since the last run, step to the next one once
 static int32_t stamped;  // 1: this run already stored the read-list size
 
@@ -290,34 +315,40 @@ static int32_t readStamp(void) {
   return size < 0 ? 0 : size;
 }
 
-static void saveCursor(void) {
-  ttl_store_set(TTL_STR("src"), ttl_view_get(TTL_VIEW_SOURCE));
-  ttl_store_set(TTL_STR("row"), ttl_view_get(TTL_VIEW_ROW));
-}
-
 TTL_EXPORT(tta_init) void tta_init(void) {
   // A run that ran out of heap before stage 2 leaves the list stale: rebuild it here, on a fresh heap.
   const int32_t feedSize = ttl_in_size(TTL_STR("feed.tsv"));
   // Rebuild when the feed changed, ixf is missing (store lost) or the list file is missing or empty.
   if (feedSize >= 0 && (ttl_store_get(TTL_STR("ixf"), -1) != feedSize || ttl_out_size(INDEX) <= 0)) writeIndex(1);
   advance = readStamp() > ttl_store_get(TTL_STR("rs"), 0x7fffffff);  // first run: nothing to advance
-  const int32_t source = ttl_store_get(TTL_STR("src"), 0), at = ttl_store_get(TTL_STR("row"), 0);
-  ttl_view_open(INDEX, source, at);  // the list lives in Out/_index.tsv only (no 1.x fallback)
+  ttl_view_open(INDEX, ttl_store_get(TTL_STR("src"), 0), ttl_store_get(TTL_STR("row"), 0));
+  if (ttl_store_get(TTL_STR("m"), FH_HOME) == FH_POSTS) {
+    fhMode = FH_POSTS;
+  } else {
+    advance = 0;  // the next-unread step belongs to the article list
+    fhShowHome(TTL_STR("No news yet."));
+  }
 }
 
 TTL_EXPORT(tta_on_button) void tta_on_button(int32_t id, int32_t kind) {
   const int32_t isLong = kind == TTL_LONG;
+  if (fhMode == FH_HOME) {
+    if (id == TTL_BTN_CONFIRM) fhHomeConfirm(isLong);  // the firmware moves the focus
+    return;
+  }
   switch (id) {
-    case TTL_BTN_CONFIRM:  // long press, or any press on an empty list: Deliver Now
-      if (isLong || ttl_view_get(TTL_VIEW_ARTICLES) <= 0) {
+    case TTL_BTN_CONFIRM:  // long press: Deliver Now
+      if (isLong) {
         ttl_view_refresh();
       } else {
         ttl_view_doc();
       }
       return;
     case TTL_BTN_LEFT:
+      fhShowHome(TTL_STR("No news yet."));
+      return;
     case TTL_BTN_RIGHT:
-      ttl_view_nav(isLong ? TTL_VIEW_LONG_STEP : TTL_VIEW_STEP, id == TTL_BTN_LEFT ? -1 : 1);
+      ttl_view_nav(TTL_VIEW_LONG_STEP, isLong ? -1 : 1);
       break;
     case TTL_BTN_UP:
     case TTL_BTN_DOWN:
@@ -326,32 +357,29 @@ TTL_EXPORT(tta_on_button) void tta_on_button(int32_t id, int32_t kind) {
     default:
       return;
   }
-  saveCursor();
-}
-
-static void drawEmpty(void) {
-  static const char* const text[] = {"No news yet.", "Pair in TTL Sync, then", "press Deliver."};
-  const int32_t top = ttl_ui_size(TTL_HEIGHT) / 2 - 60;
-  for (int32_t i = 0; i < 3; ++i) ttl_ui_text(24, top + i * 36, text[i], slen(text[i]));
+  fhSaveCursor();
 }
 
 TTL_EXPORT(tta_on_draw) void tta_on_draw(void) {
-  if (advance) {  // the list is loaded by now (the host serves view_open before drawing)
+  if (fhMode == FH_POSTS && ttl_view_get(TTL_VIEW_ARTICLES) <= 0) fhShowHome(TTL_STR("No news yet."));
+  if (advance && fhMode == FH_POSTS) {  // the list is loaded by now (the host serves view_open before drawing)
     advance = 0;
     ttl_view_nav(TTL_VIEW_NEXT_UNREAD, 1);
-    saveCursor();
+    fhSaveCursor();
   }
+  advance = 0;
   if (!stamped) {  // once, after the host pruned the list, so a shrink never counts as reading
     stamped = 1;
     ttl_store_set(TTL_STR("rs"), readStamp());
   }
   ttl_ui_clear();
-  ttl_ui_header(TTL_STR("Newspaper"));
-  if (ttl_view_get(TTL_VIEW_ARTICLES) > 0) {
+  if (fhMode == FH_POSTS) {
+    ttl_ui_header(TTL_STR("Newspaper"));
     ttl_view_show();
-    ttl_ui_hints(TTL_STR("Back\nOpen\nUp\nDown"));
+    ttl_ui_hints(TTL_STR("Back\nOpen\nNewspapers\nPage"));
   } else {
-    drawEmpty();
-    ttl_ui_hints(TTL_STR("Back\nDeliver\n\n"));
+    ttl_ui_header(TTL_STR("Newspapers"));
+    ttl_rows_show();
+    ttl_ui_hints(TTL_STR("Back\nOpen\nUp\nDown"));
   }
 }
