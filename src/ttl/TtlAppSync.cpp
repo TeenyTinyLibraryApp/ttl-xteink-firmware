@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "CrossPointSettings.h"
+#include "apps/AppPrefs.h"
 #include "network/HttpDownloader.h"
 #include "tta/TtaInstaller.h"
 #include "tta/TtaLimits.h"
@@ -113,8 +114,9 @@ void install(Sync& sync, const tta::WantedApp& wanted, const int index, const in
   }
 }
 
-void uninstall(Sync& sync, const tta::WantedApp& wanted) {
+void uninstall(Sync& sync, const tta::WantedApp& wanted, apps::AppPrefs& prefs) {
   if (tta::uninstallApp(wanted.id)) {
+    apps::forgetApp(prefs, wanted.id, /*markRemoved=*/false);  // pin and badge go with the app
     ++sync.result.changed;
     logLine("app removed " + wanted.id);
   } else {
@@ -323,9 +325,14 @@ void applyTimezone(const int32_t tzMinutes) {
   }
 }
 
-void report(Sync& sync, const std::vector<tta::WantedApp>& wanted) {
+// Device Removes the portal still lists for install: reported as removed, so the portal stops asking.
+void report(Sync& sync, const std::vector<tta::WantedApp>& wanted, const apps::AppPrefs& prefs) {
   const std::vector<tta::AppEntry> installed = tta::scanApps();
-  bool stale = false;
+  std::vector<tta::ReportApp> removed;
+  for (const apps::AppPref& pref : prefs) {
+    if (pref.removed && tta::wantsInstall(wanted, pref.id)) removed.push_back({pref.id, 0, "", true});
+  }
+  bool stale = !removed.empty();
   for (const tta::WantedApp& app : wanted) {
     const bool failed = std::any_of(sync.failures.begin(), sync.failures.end(),
                                     [&app](const tta::ReportApp& failure) { return failure.id == app.id; });
@@ -344,6 +351,7 @@ void report(Sync& sync, const std::vector<tta::WantedApp>& wanted) {
       rows.push_back(failure);
     }
   }
+  rows.insert(rows.end(), removed.begin(), removed.end());
   if (!waitForHeap(sync.callbacks)) return logLine("apps: report skipped, low memory");
   std::string reply;
   int status = 0;
@@ -368,6 +376,8 @@ TtlAppSyncResult ttlRunAppSync(const TtlSyncCallbacks& callbacks, const std::str
   int status = 0;
   const ManifestFetch fetched = fetchManifest(tta::appListUrl(sync.server), token, payload, status, kMaxListBytes);
   std::vector<tta::WantedApp> wanted;
+  apps::AppPrefs prefs = apps::loadPrefs();
+  const std::string prefsBefore = apps::formatPrefs(prefs);
   tta::Updates offered;
   int32_t tzMinutes = tta::kNoTimezone;
   if (fetched == ManifestFetch::Unauthorized) {
@@ -380,11 +390,18 @@ TtlAppSyncResult ttlRunAppSync(const TtlSyncCallbacks& callbacks, const std::str
     if (!pins.empty() && tta::applyPins(wanted, offered, pins)) ttl::ttlSavePins(pins);
     std::vector<tta::AppEntry> installed = tta::scanApps();
     std::vector<const tta::WantedApp*> installs;
+    // A removed mark is done once the portal stops asking for the app, or the app is back (inbox install).
+    for (const apps::AppPref& pref : apps::AppPrefs(prefs)) {
+      if (pref.removed && (!tta::wantsInstall(wanted, pref.id) || localBuild(installed, pref.id) > 0)) {
+        apps::forgetApp(prefs, pref.id, false);
+      }
+    }
     for (const tta::WantedApp& app : wanted) {  // removals first: they free slots
       const bool folder = app.uninstall && Storage.exists((std::string(tta::kAppsRoot) + app.id).c_str());
-      switch (tta::planApp(app, localBuild(installed, app.id), folder)) {
+      const apps::AppPref* pref = apps::findPref(prefs, app.id);
+      switch (tta::planApp(app, localBuild(installed, app.id), folder, pref && pref->removed)) {
         case tta::SyncAction::Uninstall:
-          if (!sync.stop()) uninstall(sync, app);
+          if (!sync.stop()) uninstall(sync, app, prefs);
           break;
         case tta::SyncAction::Install:
           installs.push_back(&app);
@@ -410,7 +427,8 @@ TtlAppSyncResult ttlRunAppSync(const TtlSyncCallbacks& callbacks, const std::str
   tta::engine::onSync();  // counters + Out/stats.tsv before the uploads
   if (!sync.stop()) uploadAppOut(sync);
   if (!sync.stop()) uploadParkedOut(sync);  // before the report: that is what lets the portal forget a removal
-  if (!sync.stop()) report(sync, wanted);
+  if (!sync.stop()) report(sync, wanted, prefs);
+  if (apps::formatPrefs(prefs) != prefsBefore) apps::savePrefs(prefs);
 
   if (sync.result.changed > 0) {
     sync.result.message = std::to_string(sync.result.changed) + (sync.result.changed == 1 ? " app" : " apps");

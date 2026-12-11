@@ -28,8 +28,10 @@ int32_t stat(int32_t kind, int32_t dayOffset);
 int32_t timeNow(int32_t which);
 int32_t utcOffsetMinutes();
 
-// Home badge (one per device, set by the app last opened): shown only on the day it was set.
-void setBadge(int32_t value);
-int32_t badge();
+// Local day number now (0 when the clock is unknown); badges and counters use it.
+int32_t today();
+// The app's tile badge (apps.tsv). persistent: manifest "badge": "count" (shown until changed), else
+// shown only today. Writes only when the value changes.
+void setBadge(const std::string& appId, int32_t value, bool persistent);
 
 }  // namespace tta::engine

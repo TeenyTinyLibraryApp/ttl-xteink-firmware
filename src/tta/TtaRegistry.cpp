@@ -86,6 +86,7 @@ std::vector<AppEntry> scanApps() {
         copyText(app.icon, manifest.icon);
         copyText(app.version, manifest.version);
         app.build = manifest.build;
+        app.canFetch = (manifest.permissions & kPermFetch) != 0;
         app.status = appStatus(manifest, systemBytes(id));
         // Sorted insert by name (16 rows at most: cheaper in flash than std::sort).
         const auto at = std::find_if(list.begin(), list.end(),
@@ -111,6 +112,12 @@ const char* loadApp(const std::string& id, Manifest& manifest, std::unique_ptr<u
     return "app.wasm missing or too big";
   }
   return nullptr;
+}
+
+bool readIcon(const std::string& id, uint8_t* icon) {
+  HalFile file;
+  if (!isSafeAppId(id) || !Storage.openFileForRead("TTA", appPath(id, "System", "icon.bin"), file)) return false;
+  return file.size() == kIconBytes && file.read(icon, kIconBytes) == static_cast<int>(kIconBytes);
 }
 
 uint8_t outFileCount(const std::string& id) {

@@ -2,7 +2,6 @@
 // Copyright (c) 2026 Teeny Tiny Library contributors
 
 #include "tta/TtaHost.h"
-#include "ttl/TtlSyncLog.h"
 
 #include <Arduino.h>
 #include <HalStorage.h>
@@ -18,6 +17,7 @@
 #include "tta/TtaManifest.h"
 #include "tta/TtaRegistry.h"
 #include "tta/engine/Engine.h"
+#include "ttl/TtlSyncLog.h"
 
 namespace tta {
 namespace {
@@ -149,8 +149,10 @@ int32_t outRemove(HostCall& call, const int32_t* a) {
 // Host API v3: engine counters, clock, badge, rows view.
 int32_t statGet(HostCall&, const int32_t* a) { return engine::stat(a[0], a[1]); }
 int32_t timeNow(HostCall&, const int32_t* a) { return engine::timeNow(a[0]); }
-int32_t badgeSet(HostCall&, const int32_t* a) {
-  engine::setBadge(a[0]);
+// cppcheck-suppress constParameterCallback ; must match HostFn
+int32_t badgeSet(HostCall& call, const int32_t* a) {
+  const HostState& state = stateOf(call);
+  engine::setBadge(state.appId, a[0], state.badgeCount);
   return 0;
 }
 

@@ -74,19 +74,23 @@ enum class SyncAction : uint8_t {
 };
 
 // localBuild: build of the installed app (0 = not installed). appFolderExists: leftovers of a cut-short
-// removal count, so a retry finishes them.
-SyncAction planApp(const WantedApp& wanted, uint32_t localBuild, bool appFolderExists);
+// removal count, so a retry finishes them. removedHere: the user removed the app on the device (apps.tsv
+// mark): never installed again by sync; the report tells the portal instead.
+SyncAction planApp(const WantedApp& wanted, uint32_t localBuild, bool appFolderExists, bool removedHere = false);
+// Whether the portal still asks for `id` to be installed (a removed mark is kept until it stops).
+bool wantsInstall(const std::vector<WantedApp>& wanted, std::string_view id);
 
 struct ReportApp {
   std::string id;
-  uint32_t build = 0;  // 0 = not installed
-  std::string error;   // short text, may be empty
+  uint32_t build = 0;    // 0 = not installed
+  std::string error;     // short text, may be empty
+  bool removed = false;  // removed on the device: the portal turns its install into an uninstall
 };
 
 // Whether the server's view of this app differs from the device, so a report is worth a request.
 bool serverIsStale(const WantedApp& wanted, uint32_t localBuild, bool failed);
 
-// {"apps":[{"id","build","error"?}]}; at most 32 rows, errors cut to 120 characters.
+// {"apps":[{"id","build","error"?,"removed"?}]}; at most 32 rows, errors cut to 120 characters.
 std::string buildReportJson(const std::vector<ReportApp>& apps);
 
 // Portal URLs (server has no trailing slash). The download URL is built here, never taken from the

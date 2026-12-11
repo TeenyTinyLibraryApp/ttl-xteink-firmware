@@ -72,7 +72,8 @@ TTL_EXPORT(tta_init) void tta_init(void) {
   ttl_rows_add(TTL_ROW_TEXT, 0, 0, when, n);
   ttl_rows_add(TTL_ROW_HEADER, 0, 0, items ? "List" : "No list yet", items ? 4 : 11);
   firstItemRow = ttl_rows_get(TTL_ROWS_COUNT);
-  for (int32_t i = 0; i < items; ++i) ttl_rows_add(TTL_ROW_CHECK, (int32_t)(done >> i & 1u), 0, list + itemStart[i], itemLen[i]);
+  for (int32_t i = 0; i < items; ++i)
+    ttl_rows_add(TTL_ROW_CHECK, (int32_t)(done >> i & 1u), 0, list + itemStart[i], itemLen[i]);
 }
 
 TTL_EXPORT(tta_on_button) void tta_on_button(int32_t id, int32_t kind) {

@@ -1,0 +1,74 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Teeny Tiny Library contributors
+
+#include <gtest/gtest.h>
+
+#include "apps/AppPrefs.h"
+#include "tta/TtaManifest.h"
+
+TEST(AppPrefs, RoundTripsAndDefaults) {
+  apps::AppPrefs prefs;
+  ASSERT_NE(apps::prefOf(prefs, "news"), nullptr);
+  EXPECT_TRUE(prefs[0].sync);
+  EXPECT_EQ(prefs[0].pin, 0);
+  ASSERT_TRUE(apps::setPinned(prefs, "news", true));
+  ASSERT_TRUE(apps::setBadge(prefs, "news", 12, /*persistent=*/true, 900));
+  apps::forgetApp(prefs, "lab", /*markRemoved=*/true);
+  const std::string text = apps::formatPrefs(prefs);
+  EXPECT_EQ(text, "#ttl-apps-v1\nnews\t1\t1\t12\t0\t0\nlab\t0\t1\t0\t0\t1\n");
+  const apps::AppPrefs back = apps::parsePrefs(text);
+  ASSERT_EQ(back.size(), 2u);
+  EXPECT_EQ(apps::formatPrefs(back), text);
+  EXPECT_TRUE(apps::findPref(back, "lab")->removed);
+}
+
+TEST(AppPrefs, BadFilesMeanDefaults) {
+  EXPECT_TRUE(apps::parsePrefs("").empty());
+  EXPECT_TRUE(apps::parsePrefs("news\t1\t1\t0\t0\t0\n").empty());  // no header
+  const apps::AppPrefs prefs =
+      apps::parsePrefs("#ttl-apps-v1\r\nBad Id\t1\nnews\t9\tx\t500\t-1\na\t2\nb\t2\nnews\t1\nshort\n");
+  ASSERT_EQ(prefs.size(), 4u);  // bad id and the duplicate dropped
+  EXPECT_EQ(prefs[0].pin, 0);   // out of range
+  EXPECT_TRUE(prefs[0].sync);
+  EXPECT_EQ(prefs[0].badge, 0);
+  EXPECT_EQ(prefs[1].pin, 2);
+  EXPECT_EQ(prefs[2].pin, 0);  // the slot was taken
+  EXPECT_EQ(prefs[3].pin, 0);
+}
+
+TEST(AppPrefs, PinsAreCappedOrderedAndCloseGaps) {
+  apps::AppPrefs prefs;
+  for (const char* id : {"a", "b", "c", "d"}) ASSERT_TRUE(apps::setPinned(prefs, id, true));
+  EXPECT_FALSE(apps::setPinned(prefs, "e", true));  // Home has kMaxPins
+  EXPECT_EQ(apps::pinnedIds(prefs), (std::vector<std::string>{"a", "b", "c", "d"}));
+  ASSERT_TRUE(apps::setPinned(prefs, "b", false));
+  EXPECT_EQ(apps::pinnedIds(prefs), (std::vector<std::string>{"a", "c", "d"}));
+  ASSERT_TRUE(apps::setPinned(prefs, "e", true));
+  EXPECT_EQ(apps::pinnedIds(prefs), (std::vector<std::string>{"a", "c", "d", "e"}));
+  apps::forgetApp(prefs, "c", /*markRemoved=*/false);  // uninstalled by sync: row and pin go
+  EXPECT_EQ(apps::findPref(prefs, "c"), nullptr);
+  EXPECT_EQ(apps::pinnedIds(prefs), (std::vector<std::string>{"a", "d", "e"}));
+  apps::forgetApp(prefs, "a", /*markRemoved=*/true);
+  EXPECT_TRUE(apps::findPref(prefs, "a")->removed);
+  EXPECT_EQ(apps::pinnedIds(prefs), (std::vector<std::string>{"d", "e"}));
+}
+
+TEST(AppPrefs, BadgesAreDayScopedUnlessACount) {
+  apps::AppPrefs prefs;
+  EXPECT_TRUE(apps::setBadge(prefs, "habit", 3, false, 100));
+  EXPECT_FALSE(apps::setBadge(prefs, "habit", 3, false, 100));  // unchanged: no write
+  const apps::AppPref& habit = *apps::findPref(prefs, "habit");
+  EXPECT_EQ(apps::shownBadge(habit, 100), 3);
+  EXPECT_EQ(apps::shownBadge(habit, 101), 0);
+  EXPECT_FALSE(apps::setBadge(prefs, "lab", 1, false, 0));  // clock unknown: nothing to show it on
+  EXPECT_TRUE(apps::setBadge(prefs, "news", 250, true, 0));
+  EXPECT_EQ(apps::shownBadge(*apps::findPref(prefs, "news"), 555), 99);
+}
+
+TEST(AppPrefs, ManifestBadgeCount) {
+  tta::Manifest m;
+  ASSERT_TRUE(tta::parseManifest(R"({"schema":1,"id":"news","badge":"count"})", m));
+  EXPECT_TRUE(m.badgeCount);
+  ASSERT_TRUE(tta::parseManifest(R"({"schema":1,"id":"habit"})", m));
+  EXPECT_FALSE(m.badgeCount);
+}

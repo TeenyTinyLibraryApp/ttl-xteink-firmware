@@ -754,7 +754,7 @@ void TtlSyncActivity::runSync(const bool fetch) {
   // not follow that function pointer, so it treats the flag as still false.
   // cppcheck-suppress knownConditionTrueFalse
   if (goHomeRequested_) {
-    onGoHome(HomeMenuItem::TTL_SYNC);
+    onGoHome(HomeMenuItem::TTL);
     return;
   }
   // Deliver Now done (or stopped on low memory): restart on a fresh heap into the app, or the resume.
@@ -814,7 +814,7 @@ void TtlSyncActivity::checkForUpdate() {
   // not follow that function pointer, so it treats the flag as still false.
   // cppcheck-suppress knownConditionTrueFalse
   if (goHomeRequested_) {
-    onGoHome(HomeMenuItem::TTL_SYNC);
+    onGoHome(HomeMenuItem::TTL);
     return;
   }
   switch (result.kind) {
@@ -859,7 +859,7 @@ void TtlSyncActivity::startInstall() {
   const TtlOtaInstallResult result = ttlInstallFirmwareUpdate(manifest, otaCallbacks());
   // cppcheck-suppress knownConditionTrueFalse
   if (goHomeRequested_) {
-    onGoHome(HomeMenuItem::TTL_SYNC);
+    onGoHome(HomeMenuItem::TTL);
     return;
   }
   switch (result.kind) {

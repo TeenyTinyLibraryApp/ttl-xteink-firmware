@@ -1,5 +1,6 @@
-// Teeny Tiny Apps SDK, host API v4 (module "ttl"; v1 calls first, then v2 "view_*", then v3). Header for apps built with clang
-// --target=wasm32. Every call takes and returns i32; strings are (pointer, length) in the app's own memory.
+// Teeny Tiny Apps SDK, host API v4 (module "ttl"; v1 calls first, then v2 "view_*", then v3). Header for apps
+// built with clang --target=wasm32. Every call takes and returns i32; strings are (pointer, length) in the
+// app's own memory.
 #pragma once
 #include <stdint.h>
 
@@ -56,13 +57,20 @@ TTL_IMPORT(view_refresh) int32_t ttl_view_refresh(void);
 // Host API v3 (manifest "abi": 3, "minCore": 5). Counters kept by the firmware even while no app runs.
 // Permission "stats": stat_get(kind, days_ago 0..63); -1 = bad arguments. The firmware also keeps
 // Out/stats.tsv for the portal (one line per day: date, pages, articles, opened, finished, minutes, syncs).
-enum { TTL_STAT_PAGES = 0, TTL_STAT_ARTICLES = 1, TTL_STAT_OPENED = 2, TTL_STAT_FINISHED = 3, TTL_STAT_MINUTES = 4,
-       TTL_STAT_SYNCS = 5 };
+enum {
+  TTL_STAT_PAGES = 0,
+  TTL_STAT_ARTICLES = 1,
+  TTL_STAT_OPENED = 2,
+  TTL_STAT_FINISHED = 3,
+  TTL_STAT_MINUTES = 4,
+  TTL_STAT_SYNCS = 5
+};
 TTL_IMPORT(stat_get) int32_t ttl_stat_get(int32_t kind, int32_t days_ago);
 // Permission "clock": local time; -1 while the clock is unknown (before the first sync).
 enum { TTL_TIME_DAYS = 0, TTL_TIME_MINUTE = 1, TTL_TIME_WEEKDAY = 2, TTL_TIME_YMD = 3, TTL_TIME_EPOCH = 4 };
 TTL_IMPORT(time_now) int32_t ttl_time_now(int32_t which);
-// Permission "ui": Home badge on the Apps row ("Apps (n)"), shown on the day it was set; 0 clears it.
+// Permission "ui": the app's tile badge ("News (5)" on Home / Apps). Shown on the day it was set, or until
+// changed with manifest "badge": "count" (core 7). 0 clears it. Works in tta_on_fetch too.
 TTL_IMPORT(badge_set) int32_t ttl_badge_set(int32_t value);
 // Permission "ui": rows view, drawn by the firmware (<= 24 rows, text <= 48 bytes each). Up/Left and
 // Down/Right move the focus before tta_on_button runs; read it with rows_get(TTL_ROWS_FOCUS).

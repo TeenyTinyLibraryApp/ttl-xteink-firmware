@@ -37,6 +37,7 @@ const char* loadAppVm(const std::string& appId, Vm& vm, HostState& host, Manifes
   engine::settle();  // counters current before the app reads them
   host.appId = appId;
   host.statePath = appPath(appId, "Out", "state.json");
+  host.badgeCount = manifest.badgeCount;
   manifest.limits.callBudgetMs = callBudgetMs;
   Vm::setClock(clockMs);
   size_t importCount = 0;

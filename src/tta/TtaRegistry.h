@@ -11,6 +11,7 @@
 #include <string_view>
 #include <vector>
 
+#include "tta/TtaLimits.h"
 #include "tta/TtaManifest.h"
 
 // Installed Teeny Tiny Apps on the SD card: /TTL/System/Apps/<id>/{System,In,Out}/. The one place
@@ -25,6 +26,7 @@ struct AppEntry {
   char version[16];
   uint32_t build;
   AppStatus status;
+  bool canFetch;  // "net.fetch": the app has a sync half and joins One Sync
 };
 
 // Storage helpers shared with the installer: one directory loop for every caller. visit() returns
@@ -41,6 +43,9 @@ std::vector<AppEntry> scanApps();
 
 // Validated manifest + module bytes for one installed app. nullptr on success, else a short reason.
 const char* loadApp(const std::string& id, Manifest& manifest, std::unique_ptr<uint8_t[]>& code, uint32_t& codeSize);
+
+// System/icon.bin (core 7): false when missing or not exactly kIconBytes.
+bool readIcon(const std::string& id, uint8_t* icon);  // icon: kIconBytes
 
 // Files (not folders) in the app's Out/, for the Out quota.
 uint8_t outFileCount(const std::string& id);

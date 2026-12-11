@@ -30,7 +30,11 @@
 #include "util/BookProgress.h"
 #include "util/ListWindow.h"
 
-int HomeActivity::menuItemToIndex(const HomeMenuItem item, const HomeMenuItem slot) {
+HomeActivity::~HomeActivity() = default;
+
+int HomeActivity::appRowCount() const { return appRows_ ? appRows_->count : 0; }
+
+int HomeActivity::menuItemToIndex(const HomeMenuItem item, const HomeMenuItem slot) const {
   int i = 0;
   if (item == HomeMenuItem::FILE_BROWSER) return i;
   ++i;
@@ -42,30 +46,28 @@ int HomeActivity::menuItemToIndex(const HomeMenuItem item, const HomeMenuItem sl
   // File Transfer also opens the OPDS browser, so it returns there without its slot.
   if (item == HomeMenuItem::FILE_TRANSFER || item == HomeMenuItem::OPDS_BROWSER) return i;
   ++i;
-  for (const auto& app : apps::all()) {
-    if (item == app.homeItem) return i;
-    ++i;
+  for (int row = 0; row < appRowCount(); ++row, ++i) {
+    if (item == appRows_->rows[row].item) return i;
   }
   if (item == HomeMenuItem::SETTINGS_MENU) return i;
   return 0;
 }
 
-HomeMenuItem HomeActivity::indexToMenuItem(const int idx, const HomeMenuItem slot) {
+HomeMenuItem HomeActivity::indexToMenuItem(const int idx, const HomeMenuItem slot) const {
   int i = 0;
   if (idx == i++) return HomeMenuItem::FILE_BROWSER;
   if (idx == i++) return HomeMenuItem::LIBRARY;
   if (slot != HomeMenuItem::NONE && idx == i++) return slot;
   if (idx == i++) return HomeMenuItem::FILE_TRANSFER;
-  const auto list = apps::all();
-  if (idx >= i && idx < i + static_cast<int>(list.size)) return list.first[idx - i].homeItem;
-  i += static_cast<int>(list.size);
+  if (idx >= i && idx < i + appRowCount()) return appRows_->rows[idx - i].item;
+  i += appRowCount();
   if (idx == i) return HomeMenuItem::SETTINGS_MENU;
   return HomeMenuItem::NONE;
 }
 
 int HomeActivity::getMenuItemCount() const {
-  // Browse, Library, File transfer, Settings, plus one row per built-in app
-  int count = 4 + static_cast<int>(apps::all().size);
+  // Browse, Library, File transfer, Settings, plus the app rows
+  int count = 4 + appRowCount();
   if (!recentBooks.empty()) {
     count += recentBooks.size();
   }
@@ -309,6 +311,12 @@ void HomeActivity::onEnter() {
     continueReadingProgress = loadBookProgress(recentBooks.front().path);
   }
 
+  appRows_ = makeUniqueNoThrow<apps::HomeRows>();
+  if (appRows_) {
+    apps::buildHomeRows(*appRows_);
+  } else {
+    LOG_ERR("HOME", "OOM: app rows");
+  }
   const auto base = static_cast<int>(recentBooks.size());
   selectorIndex = initialMenuItem == HomeMenuItem::NONE ? 0 : base + menuItemToIndex(initialMenuItem, slotItem());
 
@@ -393,8 +401,8 @@ void HomeActivity::loop() {
         onSettingsOpen();
         break;
       default:
-        if (const apps::BuiltinApp* app = apps::byHomeItem(item)) {
-          (splitRight_ && app->split ? app->split->openRight : app->open)(activityManager);
+        if (const apps::HomeRow* row = appRows_ ? apps::findRow(*appRows_, item) : nullptr) {
+          apps::openRow(*row, activityManager);
         }
         break;
     }
@@ -403,38 +411,15 @@ void HomeActivity::loop() {
   // Cover grid home splits navigation by button group (see below); the flat
   // next/previous cycle is for the classic list home only.
   if (!coverGridUi) {
-    if (selectedSplitApp()) {
-      buttonNavigator.onPressAndContinuous({MappedInputManager::Button::Down}, [this, menuCount] {
-        selectorIndex = ButtonNavigator::nextIndex(selectorIndex, menuCount);
-        requestUpdate();
-      });
-      buttonNavigator.onPressAndContinuous({MappedInputManager::Button::Up}, [this, menuCount] {
-        selectorIndex = ButtonNavigator::previousIndex(selectorIndex, menuCount);
-        requestUpdate();
-      });
-      buttonNavigator.onPress({MappedInputManager::Button::Left}, [this] {
-        if (splitRight_) {
-          splitRight_ = false;
-          requestUpdate();
-        }
-      });
-      buttonNavigator.onPress({MappedInputManager::Button::Right}, [this] {
-        if (!splitRight_) {
-          splitRight_ = true;
-          requestUpdate();
-        }
-      });
-    } else {
-      buttonNavigator.onNext([this, menuCount] {
-        selectorIndex = ButtonNavigator::nextIndex(selectorIndex, menuCount);
-        requestUpdate();
-      });
+    buttonNavigator.onNext([this, menuCount] {
+      selectorIndex = ButtonNavigator::nextIndex(selectorIndex, menuCount);
+      requestUpdate();
+    });
 
-      buttonNavigator.onPrevious([this, menuCount] {
-        selectorIndex = ButtonNavigator::previousIndex(selectorIndex, menuCount);
-        requestUpdate();
-      });
-    }
+    buttonNavigator.onPrevious([this, menuCount] {
+      selectorIndex = ButtonNavigator::previousIndex(selectorIndex, menuCount);
+      requestUpdate();
+    });
   }
 
   const auto swipe = mappedInput.wasSwipe();
@@ -651,9 +636,8 @@ void HomeActivity::render(RenderLock&&) {
                           std::bind(&HomeActivity::storeCoverBuffer, this), continueReadingProgress);
 
   // Build menu items dynamically
-  const auto builtinApps = apps::all();
   // Fixed-size row buffers on the stack: no heap work per render.
-  constexpr size_t kMaxRows = 6 + apps::kBuiltinAppCount;  // Continue, Browse, Library, slot, Transfer, apps, Settings
+  constexpr size_t kMaxRows = 6 + apps::kMaxHomeRows;  // Continue, Browse, Library, slot, Transfer, apps, Settings
   std::array<const char*, kMaxRows> menuItems{};
   std::array<UIIcon, kMaxRows> menuIcons{};
   size_t rowCount = 0;
@@ -670,7 +654,7 @@ void HomeActivity::render(RenderLock&&) {
     addRow(hasPlugins ? tr(STR_PLUGINS) : tr(STR_OPDS_BROWSER), hasPlugins ? Plugins : Book);
   }
   addRow(tr(STR_FILE_TRANSFER), Transfer);
-  for (const auto& app : builtinApps) addRow(apps::homeLabel(app), app.icon);
+  for (int row = 0; row < appRowCount(); ++row) addRow(appRows_->rows[row].label, appRows_->rows[row].icon);
   addRow(tr(STR_SETTINGS_TITLE), Settings);
 
   const Rect menuArea = menuRect();
@@ -678,18 +662,12 @@ void HomeActivity::render(RenderLock&&) {
       metrics.homeContinueReadingInMenu ? selectorIndex : selectorIndex - static_cast<int>(recentBooks.size());
   const MenuWindow window = menuWindow(static_cast<int>(rowCount), renderedSelected);
   const int windowSelected = renderedSelected - window.first;
-  GUI.drawButtonMenu(
-      renderer, menuArea, window.visible, windowSelected,
-      [&menuItems, &window](int index) { return std::string(menuItems[window.first + index]); },
-      [&menuIcons, &window](int index) { return menuIcons[window.first + index]; });
-  const int renderedMenuCount = static_cast<int>(rowCount);
-  const int renderedBase = metrics.homeContinueReadingInMenu && !recentBooks.empty() ? 1 : 0;
-  for (const auto& app : builtinApps) {
-    if (!app.split) continue;
-    const int row = renderedBase + menuItemToIndex(app.homeItem, slotItem()) - window.first;
-    if (row < 0 || row >= window.visible || row + window.first >= renderedMenuCount) continue;
-    GUI.drawSplitMenuRow(renderer, menuArea, row, windowSelected, window.visible, app.split->leftLabel,
-                         app.split->rightLabel, !splitRight_, app.split->leftIcon, app.split->rightIcon);
+  {
+    const apps::IconSlots icons(appRows_ ? appRows_->slots : nullptr, appRows_ ? std::size(appRows_->slots) : 0);
+    GUI.drawButtonMenu(
+        renderer, menuArea, window.visible, windowSelected,
+        [&menuItems, &window](int index) { return std::string(menuItems[window.first + index]); },
+        [&menuIcons, &window](int index) { return menuIcons[window.first + index]; });
   }
 
   const auto labels = mappedInput.mapLabels(recentBooks.empty() ? "" : tr(STR_RESUME), tr(STR_SELECT), tr(STR_DIR_UP),
@@ -713,13 +691,6 @@ void HomeActivity::onFileBrowserOpen() { activityManager.goToFileBrowser(); }
 void HomeActivity::onLibraryOpen() { activityManager.goToLibrary(); }
 
 void HomeActivity::onSettingsOpen() { activityManager.goToSettings(); }
-
-const apps::BuiltinApp* HomeActivity::selectedSplitApp() const {
-  if (selectorIndex < static_cast<int>(recentBooks.size())) return nullptr;
-  const int menuIndex = selectorIndex - static_cast<int>(recentBooks.size());
-  const apps::BuiltinApp* app = apps::byHomeItem(indexToMenuItem(menuIndex, slotItem()));
-  return app && app->split ? app : nullptr;
-}
 
 void HomeActivity::onFileTransferOpen() { activityManager.goToFileTransfer(); }
 

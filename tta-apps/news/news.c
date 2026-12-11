@@ -302,7 +302,10 @@ TTL_EXPORT(tta_on_fetch) int32_t tta_on_fetch(int32_t stage, int32_t status) {
     const int32_t run = writeArticleQueue();
     return run && tamil ? run | TTL_FETCH_TAMIL << 8 : run;
   }
-  if (stage == 2 && status != TTL_FETCH_FAILED) writeIndex(status == TTL_FETCH_COMPLETE);
+  if (stage == 2 && status != TTL_FETCH_FAILED) {
+    writeIndex(status == TTL_FETCH_COMPLETE);
+    fhScanIndex();  // the tile badge counts the new posts without opening the app
+  }
   return 0;
 }
 
@@ -329,6 +332,8 @@ TTL_EXPORT(tta_init) void tta_init(void) {
     fhShowHome(TTL_STR("No news yet."));
   }
 }
+
+TTL_EXPORT(tta_on_exit) void tta_on_exit(void) { fhScanIndex(); }  // tile badge = unread left
 
 TTL_EXPORT(tta_on_button) void tta_on_button(int32_t id, int32_t kind) {
   const int32_t isLong = kind == TTL_LONG;

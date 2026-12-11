@@ -39,6 +39,7 @@ enum class SettingAction {
   ControlsSide,
   ControlsTouch,
   About,
+  AppsSettings,  // TTL: Teeny Tiny Apps (pin, One Sync, remove)
 };
 
 struct SettingInfo {

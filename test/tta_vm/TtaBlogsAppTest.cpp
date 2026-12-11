@@ -294,6 +294,9 @@ TEST(TtaBlogsApp, HomeShowsUnreadCountsAndAPostMenuKeepsAndDeletes) {
   EXPECT_EQ(gRowCounts[1], 1);
   EXPECT_EQ(gRows[2], "Fetch new posts");
   EXPECT_EQ(gBadge, 2);
+  gBadge = -1;
+  app.call("tta_on_exit");  // leaving the app refreshes the tile badge
+  EXPECT_EQ(gBadge, 2);
 
   gFocus = 2;
   app.button(1);

@@ -346,6 +346,7 @@ TEST(TtaNewsApp, StageTwoWritesTheIndexOfArticlesOnTheCardAndTheLogoLines) {
             "news-a2.epub\tBBC News\tTop\tNvidia shares fall further as Huang's affair delays financial filing\ten\n"
             "news-x9.epub\tNews\tTech\t2027 - Lucid Gravity\n");
   EXPECT_EQ(gStore["ix"], 1);
+  EXPECT_EQ(gBadge, 3);  // the tile badge counts the new articles at sync time (none read yet)
   ASSERT_EQ(gLog.size(), 2u);
   EXPECT_EQ(gLog[0], "logo error bbc-tamil");
   EXPECT_EQ(gLog[1], "logos want=2 got=1");

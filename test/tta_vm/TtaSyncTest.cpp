@@ -96,6 +96,28 @@ TEST(TtaSyncPlan, PlansOnlyWhatTheServerAsks) {
   EXPECT_EQ(tta::planApp(remove, 0, false), tta::SyncAction::Skip);
 }
 
+TEST(TtaSyncPlan, ADeviceRemoveIsNeverInstalledAgainAndIsReported) {
+  tta::WantedApp install;
+  install.id = "lab";
+  install.build = 2;
+  EXPECT_EQ(tta::planApp(install, 0, false, /*removedHere=*/true), tta::SyncAction::Skip);
+  tta::WantedApp remove;
+  remove.id = "lab";
+  remove.uninstall = true;
+  EXPECT_EQ(tta::planApp(remove, 0, true, true), tta::SyncAction::Uninstall);  // leftovers still go
+
+  EXPECT_TRUE(tta::wantsInstall({install}, "lab"));
+  EXPECT_FALSE(tta::wantsInstall({remove}, "lab"));  // the portal took the report: the mark can go
+  EXPECT_FALSE(tta::wantsInstall({}, "lab"));
+
+  tta::ReportApp removed{"lab", 0, "", true};
+  JsonDocument doc;
+  ASSERT_EQ(deserializeJson(doc, tta::buildReportJson({removed, {"news", 9, ""}})), DeserializationError::Ok);
+  EXPECT_TRUE(doc["apps"][0]["removed"].as<bool>());
+  EXPECT_EQ(doc["apps"][0]["build"].as<int>(), 0);
+  EXPECT_TRUE(doc["apps"][1]["removed"].isNull());
+}
+
 TEST(TtaSyncPlan, ReportsOnlyWhenTheServerIsBehind) {
   tta::WantedApp app;
   app.id = "click";
@@ -135,7 +157,7 @@ TEST(TtaSyncPlan, ReportIsBoundedAndErrorsAreCut) {
 
 TEST(TtaSyncPlan, BuildsPortalUrlsFromTheConfiguredServerOnly) {
   const std::string server = "https://teenytinylibrary.app";
-  EXPECT_EQ(tta::appListUrl(server), server + "/api/device/apps?core=6&abi=4");
+  EXPECT_EQ(tta::appListUrl(server), server + "/api/device/apps?core=7&abi=4");
   EXPECT_EQ(tta::appDownloadUrl(server, "click", 7), server + "/api/device/apps/click/7/download");
   EXPECT_EQ(tta::appOutUrl(server, "click", "score.json"), server + "/api/device/apps/click/out?name=score.json");
   EXPECT_EQ(tta::appReportUrl(server), server + "/api/device/apps/report");

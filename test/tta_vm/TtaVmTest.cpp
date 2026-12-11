@@ -298,7 +298,7 @@ TEST(TtaManifest, StatusGatesCoreAndSize) {
   EXPECT_EQ(tta::appStatus(m, 1000), tta::AppStatus::Ok);
   EXPECT_EQ(tta::appStatus(m, tta::kMaxAppBytes), tta::AppStatus::Ok);
   EXPECT_EQ(tta::appStatus(m, tta::kMaxAppBytes + 1), tta::AppStatus::TooBig);
-  ASSERT_TRUE(tta::parseManifest(R"({"schema":1,"id":"a","minCore":7})", m));
+  ASSERT_TRUE(tta::parseManifest(R"({"schema":1,"id":"a","minCore":8})", m));
   EXPECT_EQ(tta::appStatus(m, 1000), tta::AppStatus::NeedsUpdate);
   ASSERT_TRUE(tta::parseManifest(R"({"schema":1,"id":"a","abi":2,"minCore":4})", m));  // News 1.3.0 still runs
   EXPECT_EQ(tta::appStatus(m, 1000), tta::AppStatus::Ok);

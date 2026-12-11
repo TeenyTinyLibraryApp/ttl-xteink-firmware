@@ -19,6 +19,7 @@ add_executable(TtaVmTest
   TtaEngineTest.cpp
   TtaNewsAppTest.cpp
   TtaBlogsAppTest.cpp
+  TtaAppPrefsTest.cpp
   ${REPO_ROOT}/src/tta/TtaVm.cpp
   ${REPO_ROOT}/src/tta/TtaHostView.cpp
   ${REPO_ROOT}/src/tta/TtaManifest.cpp
@@ -27,6 +28,7 @@ add_executable(TtaVmTest
   ${REPO_ROOT}/src/tta/TtaSyncPlan.cpp
   ${REPO_ROOT}/src/tta/TtaFetchPlan.cpp
   ${REPO_ROOT}/src/tta/engine/EngineCore.cpp
+  ${REPO_ROOT}/src/apps/AppPrefs.cpp
 )
 target_include_directories(TtaVmTest PRIVATE ${REPO_ROOT}/src)
 target_include_directories(TtaVmTest SYSTEM PRIVATE ${arduinojson_SOURCE_DIR}/src)

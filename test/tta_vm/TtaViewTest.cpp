@@ -146,7 +146,7 @@ TEST(TtaView, NewsViewAppDrivesTheFirmwareList) {
 
   ASSERT_TRUE(vm.call(tta::Export::Init)) << vm.error();
   EXPECT_EQ(view.index, "_index.tsv");  // 2.0.3: the list is Out/_index.tsv only
-  EXPECT_EQ(view.openSource, 2);  // the stored cursor is handed straight to the firmware
+  EXPECT_EQ(view.openSource, 2);        // the stored cursor is handed straight to the firmware
   EXPECT_EQ(view.openRow, 5);
 
   ASSERT_TRUE(vm.call(tta::Export::Draw));

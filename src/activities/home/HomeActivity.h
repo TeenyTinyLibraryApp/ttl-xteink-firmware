@@ -10,7 +10,7 @@
 
 struct Rect;
 namespace apps {
-struct BuiltinApp;
+struct HomeRows;
 }
 
 class HomeActivity final : public Activity {
@@ -44,16 +44,15 @@ class HomeActivity final : public Activity {
   const HomeMenuItem initialMenuItem;
   const bool cleanInitialRefresh;
 
-  // Home rows: Browse, Library, [slot], File transfer, built-in apps (AppRegistry), Settings.
-  static int menuItemToIndex(HomeMenuItem item, HomeMenuItem slot);
-  static HomeMenuItem indexToMenuItem(int idx, HomeMenuItem slot);
+  // Home rows: Browse, Library, [slot], File transfer, app rows (apps/AppRegistry: TTL, pins, Apps), Settings.
+  std::unique_ptr<apps::HomeRows> appRows_;  // built in onEnter; nullptr (no app rows) when the heap is short
+  int appRowCount() const;
+  int menuItemToIndex(HomeMenuItem item, HomeMenuItem slot) const;
+  HomeMenuItem indexToMenuItem(int idx, HomeMenuItem slot) const;
   void onRecentBookSelected(const std::string& path);
   void onFileBrowserOpen();
   void onLibraryOpen();
   void onSettingsOpen();
-  // Built-in app under the selector when its Home row is split (News), else nullptr.
-  const apps::BuiltinApp* selectedSplitApp() const;
-  bool splitRight_ = false;  // right half of a split row is selected
   // Menu rows that fit above the button hints; the window follows the selection when there are more rows.
   struct MenuWindow {
     int first;
@@ -81,6 +80,7 @@ class HomeActivity final : public Activity {
       : Activity("Home", renderer, mappedInput),
         initialMenuItem(initialMenuItemValue),
         cleanInitialRefresh(cleanInitialRefresh) {}
+  ~HomeActivity() override;
   void onEnter() override;
   void onExit() override;
   void loop() override;

@@ -153,10 +153,17 @@ bool applyPins(std::vector<WantedApp>& wanted, const Updates& updates, std::vect
   return pins.size() != before;
 }
 
-SyncAction planApp(const WantedApp& wanted, const uint32_t localBuild, const bool appFolderExists) {
+SyncAction planApp(const WantedApp& wanted, const uint32_t localBuild, const bool appFolderExists,
+                   const bool removedHere) {
   if (wanted.uninstall) return appFolderExists ? SyncAction::Uninstall : SyncAction::Skip;
+  if (removedHere) return SyncAction::Skip;
   if (!wanted.installable) return SyncAction::Blocked;
   return localBuild >= wanted.build ? SyncAction::Skip : SyncAction::Install;
+}
+
+bool wantsInstall(const std::vector<WantedApp>& wanted, const std::string_view id) {
+  return std::any_of(wanted.begin(), wanted.end(),
+                     [id](const WantedApp& app) { return !app.uninstall && app.id == id; });
 }
 
 bool serverIsStale(const WantedApp& wanted, const uint32_t localBuild, const bool failed) {
@@ -173,6 +180,7 @@ std::string buildReportJson(const std::vector<ReportApp>& apps) {
     row["id"] = app.id;
     row["build"] = app.build;
     if (!app.error.empty()) row["error"] = app.error.substr(0, kMaxErrorChars);
+    if (app.removed) row["removed"] = true;
   }
   std::string text;
   serializeJson(doc, text);

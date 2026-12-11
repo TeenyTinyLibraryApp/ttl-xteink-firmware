@@ -34,6 +34,7 @@ struct HostState {
   int16_t width = 0;
   int16_t height = 0;
   bool exitRequested = false;
+  bool badgeCount = false;  // manifest "badge": "count": badge_set keeps the count past today
   uint32_t changedAtMs = 0;
   ListView* view = nullptr;    // set by the activity; the "view_*" imports talk to it
   std::unique_ptr<Rows> rows;  // v3 rows view: allocated on the first rows_* call, freed with the app

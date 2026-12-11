@@ -147,7 +147,8 @@ enum UIIcon {
   Hotspot,
   Bookmark,
   Usb,
-  Blocks
+  Blocks,
+  AppIcon0 = 64  // TTL: 64.. = custom app icons lent by the screen (apps/AppTile.h)
 };
 
 // Default theme implementation (Classic Theme)

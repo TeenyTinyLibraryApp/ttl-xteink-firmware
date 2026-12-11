@@ -300,6 +300,19 @@ InstallResult installPackage(const InstallRequest& request) {
       error != InstallError::None) {
     return abortWith(error);
   }
+  // Optional tile icon (core 7): exactly kIconBytes, anything else is ignored like on older cores.
+  const std::string iconName = prefix + "icon.bin";
+  size_t iconSize = 0;
+  if (zip.getInflatedFileSize(iconName.c_str(), &iconSize) && iconSize == kIconBytes) {
+    size_t iconRead = 0;
+    const std::unique_ptr<uint8_t, decltype(&free)> icon(zip.readFileToMemory(iconName.c_str(), &iconRead), &free);
+    if (icon && iconRead == kIconBytes) {
+      if (const InstallError error = writeAll(appPath(id, kStageDir, "icon.bin"), icon.get(), iconRead);
+          error != InstallError::None) {
+        return abortWith(error);
+      }
+    }
+  }
 
   // 5. Swap. The old version stays until the new one is in place.
   if (!commitSwap(*fs, id)) return fail(interrupted() ? InstallError::Interrupted : InstallError::WriteFailed);

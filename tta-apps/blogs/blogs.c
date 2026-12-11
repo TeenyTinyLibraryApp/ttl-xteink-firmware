@@ -29,7 +29,6 @@ enum {
 };
 enum { F_READ = 1, F_GONE = 2, F_WANT = 4 };
 
-
 // ---- ids, file names and the read / gone sets (FNV hashes of post ids) ----
 static char file[ID_MAX + 11];  // "blog-<id>.epub"
 static int32_t fileLen;
@@ -271,7 +270,10 @@ TTL_EXPORT(tta_on_fetch) int32_t tta_on_fetch(int32_t stage, int32_t status) {
     readOpen(LIST, 0);
     return run && openHasTamil() ? run | TTL_FETCH_TAMIL << 8 : run;
   }
-  if (stage == 2 && status != TTL_FETCH_FAILED) writeIndex();
+  if (stage == 2 && status != TTL_FETCH_FAILED) {
+    writeIndex();
+    fhScanIndex();  // the tile badge counts the new posts without opening the app
+  }
   return 0;
 }
 
@@ -361,6 +363,8 @@ TTL_EXPORT(tta_init) void tta_init(void) {
   }
 }
 
+TTL_EXPORT(tta_on_exit) void tta_on_exit(void) { fhScanIndex(); }  // tile badge = unread left
+
 TTL_EXPORT(tta_on_button) void tta_on_button(int32_t id, int32_t kind) {
   const int32_t isLong = kind == TTL_LONG;
   note = 0;
@@ -397,8 +401,9 @@ TTL_EXPORT(tta_on_button) void tta_on_button(int32_t id, int32_t kind) {
 }
 
 TTL_EXPORT(tta_on_draw) void tta_on_draw(void) {
-  if (fhMode == FH_POSTS && ttl_view_get(TTL_VIEW_ARTICLES) <= 0) fhShowHome(TTL_STR("No posts yet. Add blogs at the portal."));  // the last post was deleted
-  if (fhMode == FH_POSTS) fhSaveCursor();                                        // after the host moved the cursor
+  if (fhMode == FH_POSTS && ttl_view_get(TTL_VIEW_ARTICLES) <= 0)
+    fhShowHome(TTL_STR("No posts yet. Add blogs at the portal."));  // the last post was deleted
+  if (fhMode == FH_POSTS) fhSaveCursor();                           // after the host moved the cursor
   ttl_ui_clear();
   if (note) {
     char text[24];

@@ -38,6 +38,7 @@ struct Manifest {
   uint8_t abi = 1;
   uint16_t permissions = 0;
   bool hasModuleSha = false;
+  bool badgeCount = false;     // "badge": "count": the tile badge is an unread count kept until changed
   uint8_t moduleSha[32] = {};  // optional "sha256": hash of the entry module
   VmLimits limits{};
 };

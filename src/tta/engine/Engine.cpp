@@ -14,17 +14,20 @@
 #include <ctime>
 #include <vector>
 
+#include "apps/AppPrefs.h"
 #include "tta/TtaLimits.h"
 #include "tta/TtaManifest.h"
 #include "tta/TtaRegistry.h"
 
 namespace tta::engine {
+
+int32_t today() { return localDay(trustedtime::trustedNow(), utcOffsetMinutes()); }
+
 namespace {
 
 constexpr char kDir[] = "/TTL/System/Engine";
 constexpr char kDaysPath[] = "/TTL/System/Engine/days.bin";
 constexpr char kCursorPath[] = "/TTL/System/Engine/cursor.bin";
-constexpr char kBadgePath[] = "/TTL/System/Engine/badge.bin";
 constexpr char kSessionLog[] = "/.crosspoint/reading_sessions.jsonl";
 constexpr size_t kMaxLine = 512;
 constexpr uint32_t kShadowMagic = 0x54544731;  // "TTG1"
@@ -47,10 +50,6 @@ DayRecord current;
 bool loaded = false;
 uint32_t lastTurnMs = 0;
 uint8_t unsaved = 0;
-int32_t badgeValue = -1;  // -1 = not read yet
-uint16_t badgeDay = 0;
-
-int32_t today() { return localDay(trustedtime::trustedNow(), utcOffsetMinutes()); }
 
 bool readAt(const char* path, const size_t offset, void* data, const size_t size) {
   HalFile file;
@@ -214,22 +213,9 @@ int32_t stat(const int32_t kind, const int32_t dayOffset) {
 
 int32_t timeNow(const int32_t which) { return timeField(trustedtime::trustedNow(), utcOffsetMinutes(), which); }
 
-void setBadge(const int32_t value) {
-  const int32_t day = today();
-  badgeValue = std::clamp<int32_t>(value, 0, 99);
-  badgeDay = day > 0 ? static_cast<uint16_t>(day) : 0;
-  const int32_t record[2] = {badgeDay, badgeValue};
-  writeAt(kBadgePath, 0, record, sizeof(record));
-}
-
-int32_t badge() {
-  if (badgeValue < 0) {
-    int32_t record[2] = {0, 0};
-    readAt(kBadgePath, 0, record, sizeof(record));
-    badgeDay = static_cast<uint16_t>(record[0]);
-    badgeValue = record[1];
-  }
-  return badgeDay != 0 && badgeDay == today() ? badgeValue : 0;
+void setBadge(const std::string& appId, const int32_t value, const bool persistent) {
+  apps::AppPrefs prefs = apps::loadPrefs();
+  if (apps::setBadge(prefs, appId, value, persistent, today())) apps::savePrefs(prefs);
 }
 
 }  // namespace tta::engine

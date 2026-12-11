@@ -26,8 +26,11 @@ enum class HomeMenuItem {
   PLUGINS,
   OPDS_BROWSER,
   FILE_TRANSFER,
-  NEWS,
-  TTL_SYNC,
+  TTL,    // Teeny Tiny Library tile (sync screen)
+  PIN_1,  // apps pinned to Home (apps/AppRegistry), in pin order
+  PIN_2,
+  PIN_3,
+  PIN_4,
 #if TTA_ENABLED
   TTA_APPS,  // Teeny Tiny Apps list (installed apps from the SD registry)
 #endif

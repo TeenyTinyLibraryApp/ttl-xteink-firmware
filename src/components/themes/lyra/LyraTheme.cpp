@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "RecentBooksStore.h"
+#include "apps/AppTile.h"
 #include "components/UITheme.h"
 #include "components/icons/blocks.h"
 #include "components/icons/book.h"
@@ -60,7 +61,7 @@ const uint8_t* iconForName(UIIcon icon) {
     case UIIcon::Blocks:
       return BlocksIcon;
     default:
-      return nullptr;
+      return apps::slotIcon(icon);  // TTL app icons
   }
 }
 }  // namespace

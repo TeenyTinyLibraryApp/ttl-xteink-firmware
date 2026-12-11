@@ -92,6 +92,7 @@ bool parseManifest(const std::string_view json, Manifest& out) {
   if (!doc["sha256"].isNull() && !doc["sha256"].is<const char*>()) return false;
   const char* moduleSha = doc["sha256"] | "";
   manifest.hasModuleSha = moduleSha[0] != '\0';
+  manifest.badgeCount = doc["badge"] == "count";
   if (manifest.hasModuleSha && !parseHexDigest(moduleSha, manifest.moduleSha)) return false;
   manifest.build = static_cast<uint32_t>(build);
   manifest.minCore = static_cast<uint16_t>(minCore);
