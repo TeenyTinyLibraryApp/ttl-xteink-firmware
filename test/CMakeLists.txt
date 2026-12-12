@@ -24,6 +24,12 @@ FetchContent_MakeAvailable(googletest)
 
 set(REPO_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/..")
 
+# Host tests see the same TTL_VERSION_NUMBER as the firmware build.
+file(STRINGS "${REPO_ROOT}/platformio.ini" _ttl_ver REGEX "^version = ")
+list(GET _ttl_ver 0 _ttl_ver)
+string(REGEX REPLACE "^version = *" "" _ttl_ver "${_ttl_ver}")
+add_compile_definitions(TTL_VERSION_NUMBER="${_ttl_ver}")
+
 # lib/OtShaper, the Indic shaping engine, for tests that shape.
 file(GLOB OT_SHAPER_SOURCES ${REPO_ROOT}/lib/OtShaper/*.cpp)
 set(OT_SHAPER_INCLUDE_DIR ${REPO_ROOT}/lib/OtShaper)

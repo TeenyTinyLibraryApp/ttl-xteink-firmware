@@ -17,8 +17,12 @@
 
 namespace ttl {
 
-inline constexpr const char kVersionNumber[] = "0.13.1";
-inline constexpr const char kVersionLabel[] = "TTL 0.13.1";
+#ifndef TTL_VERSION_NUMBER
+#error "TTL_VERSION_NUMBER must be defined by the build (platformio.ini or test/CMakeLists.txt)"
+#endif
+// The running release, from the build flag, so OTA never compares against a stale number.
+inline constexpr const char kVersionNumber[] = TTL_VERSION_NUMBER;
+inline constexpr const char kVersionLabel[] = "TTL " TTL_VERSION_NUMBER;
 inline constexpr const char kDefaultServerUrl[] = "https://teenytinylibrary.app";
 inline constexpr const char kDeviceModel[] = "xteink-x4";
 inline constexpr const char kBookDirectory[] = "/TTL";
