@@ -26,7 +26,6 @@
 #include "RecentBooksStore.h"
 #include "apps/AppRegistry.h"
 #include "apps/HomeDock.h"
-#include "apps/TtlSleepSync.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
 #include "util/BookProgress.h"
@@ -321,9 +320,6 @@ void HomeActivity::onEnter() {
   } else {
     LOG_ERR("HOME", "OOM: app rows");
   }
-#ifdef SIMULATOR
-  apps::sleepsync::previewIfRequested(renderer, mappedInput);  // UI mock screenshot hook (sleep-ui branch)
-#endif
   const auto base = static_cast<int>(recentBooks.size());
   selectorIndex = initialMenuItem == HomeMenuItem::NONE ? 0 : base + menuItemToIndex(initialMenuItem, slotItem());
 

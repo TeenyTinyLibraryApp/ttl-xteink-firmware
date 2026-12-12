@@ -118,6 +118,7 @@ add_subdirectory(plugin_manifest_classification)
 add_subdirectory(plugin_picker_layout)
 add_subdirectory(protected_paths)
 add_subdirectory(ttl_sync)
+add_subdirectory(ttl_sleep_sync)
 add_subdirectory(tta_vm)
 
 find_package(Python3 REQUIRED COMPONENTS Interpreter)

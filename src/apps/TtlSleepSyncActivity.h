@@ -3,31 +3,25 @@
 
 #pragma once
 
-#include <array>
 #include <vector>
 
 #include "activities/Activity.h"
 #include "apps/AppIcon.h"
-#include "apps/AppRegistry.h"
 #include "tta/TtaRegistry.h"
 
-// The short screen shown while One Sync runs before the X4 sleeps ("Sync before sleep"). UI mock
-// (sleep-ui branch): laid out like the One Sync busy screen (centred icon + heading, status line,
-// progress bar, Cancel), with the Teeny face in its dock box, "Syncing before sleep…" and the boxed
-// icons of the apps in One Sync. The real build will drive the status, progress and app marks from
-// the sync session and sleep afterwards.
+// "Syncing before sleep…": the screen apps::sleepsync::beforeSleep() puts up while One Sync runs on the
+// way into sleep. Laid out like the One Sync busy screen: Teeny's face in its dock box, the heading, the
+// app or book being synced, the boxed icons of the apps in One Sync, the progress bar and Cancel. Only
+// draws: the sync loop owns the buttons (Back = Cancel) and the state (sleepsync::screenState()).
 class TtlSleepSyncActivity final : public Activity {
  public:
   TtlSleepSyncActivity(GfxRenderer& renderer, MappedInputManager& input) : Activity("TtlSleepSync", renderer, input) {}
 
   bool preventAutoSleep() override { return true; }
   void onEnter() override;
-  void loop() override;
   void render(RenderLock&&) override;
 
  private:
   std::vector<tta::AppEntry> apps_;
-  std::vector<std::array<uint8_t, apps::kIconBytes>> bits_;
-  std::vector<const uint8_t*> art_;
-  int percent_ = 40;  // UI mock
+  apps::AppIconSet icons_;
 };

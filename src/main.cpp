@@ -57,6 +57,7 @@
 #ifndef TTL_DISABLE_FIRMWARE_OTA
 #include "activities/settings/SdFirmwareUpdateActivity.h"
 #endif
+#include "apps/TtlSleepSync.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
 #include "platform/UsbSerialJtagHandoff.h"
@@ -605,6 +606,8 @@ void enterDeepSleep(bool fromTimeout = false) {
   if (!bluetoothStopped) LOG_ERR("SLP", "Bluetooth did not stop; deferring sleep-event delivery");
   sleepJoinFailed = false;
   deliverSleepPluginEvents(bluetoothStopped);
+  // TTL hook: Sync on sleep, before sleep (power button only; logic in src/apps/TtlSleepSync.cpp).
+  if (!fromTimeout) apps::sleepsync::beforeSleep(renderer, mappedInputManager, joinWifiForSleep, bluetoothStopped);
 
   const bool isQuickResumeSleep =
       SETTINGS.sleepScreen == CrossPointSettings::SLEEP_SCREEN_MODE::QUICK_RESUME ||
@@ -645,6 +648,7 @@ void enterDeepSleep(bool fromTimeout = false) {
   Storage.prepareForDeepSleep();
   LOG_DBG("MAIN", "Entering deep sleep");
 
+  apps::sleepsync::armWake();  // TTL hook: Sync on sleep, while asleep (timer wake)
   powerManager.startDeepSleep(gpio, wakeOnHeldButton);
 }
 
@@ -828,6 +832,11 @@ void setup() {
   // Restore the monotonic clock floor before anything reads time() (event
   // timestamps, loan-expiry checks).
   trustedtime::init();
+  // TTL hook: a Sync on sleep timer wake syncs headless and sleeps again, before Bluetooth or any paint.
+  if (apps::sleepsync::onBoot(joinWifiForSleep)) {
+    Storage.prepareForDeepSleep();
+    powerManager.startDeepSleep(gpio);
+  }
   bleturner::begin(pageturner::host, SETTINGS.ble);
 
   switch (wakeupReason) {

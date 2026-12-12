@@ -3,69 +3,84 @@
 
 #include "apps/TtlSleepSyncSettingsActivity.h"
 
-#include "apps/TtlSleepSync.h"
+#include <cstdio>
+
 #include "components/UITheme.h"
 
 namespace fui = freeink::ui;
 namespace ss = apps::sleepsync;
+
+void TtlSleepSyncSettingsActivity::onEnter() {
+  prefs_ = ss::loadPrefs();
+  ss::formatLast(prefs_.lastAt, last_, sizeof(last_));
+  layout();
+  UiListActivity::onEnter();
+}
+
+void TtlSleepSyncSettingsActivity::layout() {
+  actions_ = {kBefore, kWhile};
+  if (prefs_.whileAsleep) actions_.push_back(kEvery);
+  actions_.push_back(kLast);
+  std::snprintf(every_, sizeof(every_), "%u h", static_cast<unsigned>(prefs_.everyHours));
+}
 
 void TtlSleepSyncSettingsActivity::buildScreen(UiScreen& screen) {
   const auto& metrics = UITheme::getInstance().getMetrics();
   screen.setContentMarginFromScreen(fui::Insets{static_cast<int16_t>(metrics.topPadding + metrics.headerHeight), 0,
                                                 static_cast<int16_t>(metrics.buttonHintsHeight), 0});
   screen.spacer(static_cast<int16_t>(metrics.verticalSpacing));
-  const ss::Prefs& p = ss::prefs();
-  every_ = std::to_string(p.everyHours) + " h";
-  rows_.assign(kRows, fui::ListItem{});
-  for (int i = 0; i < kRows; ++i) rows_[static_cast<size_t>(i)].actionValue = static_cast<int16_t>(i);
-
-  rows_[kBefore].label = "Before sleep";
-  rows_[kBefore].toggle = true;
-  rows_[kBefore].toggleChecked = p.beforeSleep;
-
-  rows_[kWhile].label = "While asleep";
-  rows_[kWhile].toggle = true;
-  rows_[kWhile].toggleChecked = p.whileAsleep;
-
-  rows_[kEvery].label = "Every";
-  rows_[kEvery].value = every_.c_str();
-  rows_[kEvery].enabled = p.whileAsleep;
-
-  rows_[kLast].label = "Last sleep sync";
-  rows_[kLast].value = p.lastSync[0] ? p.lastSync : "Never";
-  rows_[kLast].enabled = false;  // info only
-
+  rows_.assign(actions_.size(), fui::ListItem{});
+  for (size_t i = 0; i < actions_.size(); ++i) {
+    fui::ListItem& row = rows_[i];
+    row.actionValue = static_cast<int16_t>(i);
+    switch (actions_[i]) {
+      case kBefore:
+        row.label = "Before sleep";
+        row.toggle = true;
+        row.toggleChecked = prefs_.beforeSleep;
+        break;
+      case kWhile:
+        row.label = "While asleep";
+        row.toggle = true;
+        row.toggleChecked = prefs_.whileAsleep;
+        break;
+      case kEvery:
+        row.label = "Every";
+        row.value = every_;
+        break;
+      case kLast:
+        row.label = "Last sleep sync";
+        row.value = last_;
+        row.enabled = false;  // info only
+        break;
+    }
+  }
   fui::ListProps props;
   props.items = rows_.data();
-  props.count = kRows;
+  props.count = static_cast<uint16_t>(rows_.size());
   props.action = ACTION_ROW;
-  // The X4 themes paint disabled rows in normal ink, so dim them here (light-grey text).
-  props.rowStyles = fui::defaultListRowStyles();
-  props.rowStyles.selected.background = props.rowStyles.focused.background;
-  props.rowStyles.selected.foreground = fui::Paint::solid(fui::Color::Black);
-  props.rowStyles.active = props.rowStyles.selected;
   props.inputMask = fui::InputTouch;
   syncListViewport(screen, props);
   screen.list(props);
 }
 
 void TtlSleepSyncSettingsActivity::activateIndex(const int index) {
-  ss::Prefs& p = ss::prefs();
-  switch (static_cast<Row>(index)) {
+  if (index < 0 || index >= listCount()) return;
+  switch (actions_[static_cast<size_t>(index)]) {
     case kBefore:
-      p.beforeSleep = !p.beforeSleep;
+      prefs_.beforeSleep = !prefs_.beforeSleep;
       break;
     case kWhile:
-      p.whileAsleep = !p.whileAsleep;
+      prefs_.whileAsleep = !prefs_.whileAsleep;
       break;
     case kEvery:
-      if (!p.whileAsleep) return;
-      ss::nextEvery(p);
+      prefs_.everyHours = ss::nextEvery(prefs_.everyHours);
       break;
     case kLast:
-    case kRows:
       return;
   }
   app.clearTapFlash();
+  ss::savePrefs(prefs_);
+  layout();
   requestUpdate();
 }

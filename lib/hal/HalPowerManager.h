@@ -19,6 +19,7 @@ class HalPowerManager {
 
   mutable int _batteryCachedPercent = 0;         // Last read battery percentage (0-100)
   mutable unsigned long _batteryLastPollMs = 0;  // Timestamp of last battery read in milliseconds
+  bool keepBatteryOn_ = false;                   // TTL: see keepBatteryOnInSleep()
 
   enum LockMode { None, NormalSpeed };
   LockMode currentLockMode = None;
@@ -44,6 +45,9 @@ class HalPowerManager {
   // release, so a press that is still down wakes the device straight back up
   // through the normal power-button wake path.
   void startDeepSleep(HalGPIO& gpio, bool wakeOnHeldButton = false) const;
+  // TTL hook (Sync on sleep, while asleep): keep the Xteink C3 battery latch (GPIO13) on through deep sleep
+  // so an armed timer wake can fire; off (the default) = the usual battery power-off.
+  void keepBatteryOnInSleep(bool on) { keepBatteryOn_ = on; }
 
 #if FREEINK_DEVICE_PICCO
   // While USB powers the device, light-sleep instead of deep sleep (deep sleep
