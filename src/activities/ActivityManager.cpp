@@ -19,7 +19,6 @@
 #include "SdCardFontSystem.h"
 #if TTA_ENABLED
 #include "tta/TtaAppActivity.h"
-#include "tta/TtaAppsActivity.h"
 #include "tta/TtaLimits.h"
 #endif
 #include "apps/AppRegistry.h"
@@ -41,6 +40,7 @@
 #include "settings/SettingsListActivity.h"
 #include "ttl/TtlSyncActivity.h"
 #include "ttl/TtlSystemFiles.h"
+#include "ttl/UpdateAlertActivity.h"
 #include "util/BmpViewerActivity.h"
 #include "util/FrontlightPanelActivity.h"
 #include "util/FullScreenMessageActivity.h"
@@ -360,17 +360,8 @@ void ActivityManager::goToTtlSync(const uint8_t autoStart) {
 }
 
 #if TTA_ENABLED
-void ActivityManager::goToTtaApps() {
-  auto activity = makeUniqueNoThrow<TtaAppsActivity>(renderer, mappedInput);
-  if (!activity) {
-    LOG_ERR("ACT", "OOM: TTA apps");
-    return;
-  }
-  replaceActivity(std::move(activity));
-}
-
 void ActivityManager::goToTtaApp(std::string appId) {
-  auto activity = makeUniqueNoThrow<TtaAppActivity>(renderer, mappedInput, std::move(appId), /*fromDoc=*/true);
+  auto activity = makeUniqueNoThrow<TtaAppActivity>(renderer, mappedInput, std::move(appId));
   if (!activity) {
     LOG_ERR("ACT", "OOM: TTA app");
     return;
@@ -381,12 +372,16 @@ void ActivityManager::goToTtaApp(std::string appId) {
 
 void ActivityManager::goToInstalledApp(const std::string& appId) {
 #if TTA_ENABLED
-  // The app; without it, the Apps screen where it can be installed.
-  if (tta::isSafeAppId(appId) && Storage.exists(tta::appPath(appId, "System", "app.json").c_str())) {
-    goToTtaApp(appId);
-  } else {
-    goToTtaApps();
+  // The app (after its update alert when one waits); without it, Home.
+  if (!tta::isSafeAppId(appId) || !Storage.exists(tta::appPath(appId, "System", "app.json").c_str())) {
+    goHome();
+    return;
   }
+  if (auto alert = UpdateAlertActivity::forApp(renderer, mappedInput, appId)) {
+    replaceActivity(std::move(alert));
+    return;
+  }
+  goToTtaApp(appId);
 #else
   goHome();
 #endif

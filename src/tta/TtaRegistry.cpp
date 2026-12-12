@@ -37,10 +37,11 @@ void copyText(char (&out)[N], const std::string& text) {
 
 }  // namespace
 
-bool readFile(const std::string& path, const uint32_t maxBytes, std::unique_ptr<uint8_t[]>& data, uint32_t& size) {
+bool readFile(const std::string& path, const uint32_t maxBytes, std::unique_ptr<uint8_t[]>& data, uint32_t& size,
+              const bool head) {
   HalFile file;
   if (!Storage.openFileForRead("TTA", path, file)) return false;
-  const size_t length = file.size();
+  const size_t length = head ? std::min<size_t>(file.size(), maxBytes) : file.size();
   if (length == 0 || length > maxBytes) return false;
   data = makeUniqueNoThrow<uint8_t[]>(length);
   if (!data || file.read(data.get(), length) != static_cast<int>(length)) return false;

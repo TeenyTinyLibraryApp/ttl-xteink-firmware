@@ -102,9 +102,6 @@ class RoundedRaffTheme : public BaseTheme {
                       const std::function<UIIcon(int index)>& rowIcon) const override;
   Rect buttonMenuRowRect(const GfxRenderer& renderer, Rect rect, int index, int selectedIndex,
                          int buttonCount) const override;
-  void drawSplitMenuRow(GfxRenderer& renderer, Rect rect, int index, int selectedIndex, int buttonCount,
-                        const char* leftLabel, const char* rightLabel, bool leftActive, UIIcon leftIcon,
-                        UIIcon rightIcon) const override;
   void drawHomeStyleSelection(GfxRenderer& renderer, Rect rect) const override;
   bool homeStyleSelectionInvertsText() const override;
   void drawTextField(const GfxRenderer& renderer, Rect rect, int textWidth, bool cursorMode = false,

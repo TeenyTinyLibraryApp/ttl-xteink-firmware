@@ -6,11 +6,12 @@
 #include <vector>
 
 #include "activities/UiListActivity.h"
+#include "apps/AppIcon.h"
 #include "apps/AppPrefs.h"
 #include "tta/TtaRegistry.h"
 
 // Settings > Teeny Tiny Library (TTL layer; the Settings list adds this one row). Everything settings-like
-// for TTL and its apps lives here, never inside an app: One Sync, Apps Settings, Home screen > Widgets
+// for TTL and its apps lives here, never inside an app: One Sync, Apps, Home screen > Widgets
 // (per app, default on) and Account & updates (the Teeny Tiny Library page: pairing, server, firmware).
 class TtlSettingsActivity final : public UiListActivity {
  public:
@@ -30,6 +31,7 @@ class TtlSettingsActivity final : public UiListActivity {
 
   bool widgets_ = false;             // the Home screen > Widgets list
   std::vector<tta::AppEntry> apps_;  // apps that can show a widget (net.fetch feed apps)
+  apps::AppIconSet icons_;
   apps::AppPrefs prefs_;
   std::vector<freeink::ui::ListItem> rows_;
 };

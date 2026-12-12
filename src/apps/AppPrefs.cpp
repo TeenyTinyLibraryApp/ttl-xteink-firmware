@@ -12,6 +12,20 @@
 namespace apps {
 namespace {
 
+// The text without a UTF-8 letter cut off at its end.
+std::string_view dropCutLetter(std::string_view text) {
+  size_t start = text.size();
+  size_t tail = 0;  // continuation bytes at the end
+  while (start > 0 && tail < 3 && (static_cast<unsigned char>(text[start - 1]) & 0xC0) == 0x80) {
+    --start;
+    ++tail;
+  }
+  if (start == 0) return text;
+  const auto lead = static_cast<unsigned char>(text[start - 1]);
+  const size_t need = lead >= 0xF0 ? 3 : lead >= 0xE0 ? 2 : lead >= 0xC0 ? 1 : 0;
+  return tail < need ? text.substr(0, start - 1) : text;
+}
+
 constexpr std::string_view kHeader = "#ttl-apps-v1";
 
 // Next tab-separated field of `line` (advances it); missing fields read as "".
@@ -76,7 +90,7 @@ bool parseWidgetLine(std::string_view text, WidgetLine& out) {
   text = text.substr(0, text.find('\n'));
   if (!text.empty() && text.back() == '\r') text.remove_suffix(1);
   out.doc = nextField(text);
-  out.title = nextField(text);
+  out.title = dropCutLetter(nextField(text));
   return !out.title.empty() && tta::isSafeFileName(out.doc);
 }
 
@@ -153,6 +167,19 @@ std::vector<std::string> pinnedIds(const AppPrefs& prefs) {
     if (it != prefs.end()) ids.emplace_back(it->id);
   }
   return ids;
+}
+
+std::vector<size_t> dockOrder(const AppPrefs& prefs, const std::vector<std::string_view>& installed, const size_t max) {
+  std::vector<size_t> order;
+  const auto add = [&order, max](const size_t index) {
+    if (order.size() < max && std::find(order.begin(), order.end(), index) == order.end()) order.push_back(index);
+  };
+  for (const std::string& id : pinnedIds(prefs)) {
+    const auto it = std::find(installed.begin(), installed.end(), std::string_view(id));
+    if (it != installed.end()) add(static_cast<size_t>(it - installed.begin()));
+  }
+  for (size_t i = 0; i < installed.size(); ++i) add(i);
+  return order;
 }
 
 void forgetApp(AppPrefs& prefs, const std::string_view id, const bool markRemoved) {

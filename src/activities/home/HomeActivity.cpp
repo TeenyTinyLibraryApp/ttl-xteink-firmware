@@ -49,13 +49,9 @@ int HomeActivity::menuItemToIndex(const HomeMenuItem item, const HomeMenuItem sl
   // File Transfer also opens the OPDS browser, so it returns there without its slot.
   if (item == HomeMenuItem::FILE_TRANSFER || item == HomeMenuItem::OPDS_BROWSER) return i;
   ++i;
-  const int menuRows = appRows_ ? appRows_->menuRows : 0;
-  for (int row = 0; row < menuRows; ++row, ++i) {
-    if (item == appRows_->rows[row].item) return i;
-  }
   if (item == HomeMenuItem::SETTINGS_MENU) return i;
   ++i;
-  for (int row = menuRows; row < appRowCount(); ++row, ++i) {  // bottom band: widgets, then the dock
+  for (int row = 0; row < appRowCount(); ++row, ++i) {  // bottom band: widgets, then the dock
     if (item == appRows_->rows[row].item) return i;
   }
   return 0;
@@ -67,11 +63,8 @@ HomeMenuItem HomeActivity::indexToMenuItem(const int idx, const HomeMenuItem slo
   if (idx == i++) return HomeMenuItem::LIBRARY;
   if (slot != HomeMenuItem::NONE && idx == i++) return slot;
   if (idx == i++) return HomeMenuItem::FILE_TRANSFER;
-  const int menuRows = appRows_ ? appRows_->menuRows : 0;
-  if (idx >= i && idx < i + menuRows) return appRows_->rows[idx - i].item;
-  i += menuRows;
   if (idx == i++) return HomeMenuItem::SETTINGS_MENU;
-  if (idx >= i && idx < i + appRowCount() - menuRows) return appRows_->rows[menuRows + idx - i].item;
+  if (idx >= i && idx < i + appRowCount()) return appRows_->rows[idx - i].item;
   return HomeMenuItem::NONE;
 }
 
@@ -647,7 +640,7 @@ void HomeActivity::render(RenderLock&&) {
 
   // Build menu items dynamically
   // Fixed-size row buffers on the stack: no heap work per render.
-  constexpr size_t kMaxRows = 6 + apps::kMaxHomeRows;  // Continue, Browse, Library, slot, Transfer, apps, Settings
+  constexpr size_t kMaxRows = 6;  // Continue, Browse, Library, slot, Transfer, Settings
   std::array<const char*, kMaxRows> menuItems{};
   std::array<UIIcon, kMaxRows> menuIcons{};
   size_t rowCount = 0;
@@ -664,7 +657,6 @@ void HomeActivity::render(RenderLock&&) {
     addRow(hasPlugins ? tr(STR_PLUGINS) : tr(STR_OPDS_BROWSER), hasPlugins ? Plugins : Book);
   }
   addRow(tr(STR_FILE_TRANSFER), Transfer);
-  for (int row = 0; row < (appRows_ ? appRows_->menuRows : 0); ++row) addRow(appRows_->rows[row].label, Blocks);
   addRow(tr(STR_SETTINGS_TITLE), Settings);
 
   const Rect menuArea = menuRect();

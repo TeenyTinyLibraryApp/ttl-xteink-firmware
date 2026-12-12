@@ -24,11 +24,11 @@ struct ThemeMetrics;
 // Host API v2: also the app's list view (tta::ListView). The article list lives here, in a
 // DocListView, not in the app: open/doc requests are recorded during a wasm call and served
 // right after it returns, so SD reads and text wrap never count against the call budget.
-// `fromDoc` = reopened after reading a document: Back then goes to the Apps list.
+// Back (at the app's top) goes Home, onto the app's dock icon.
 class TtaAppActivity final : public Activity, private tta::ListView {
  public:
-  TtaAppActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, std::string appId, bool fromDoc = false)
-      : Activity("TtaApp", renderer, mappedInput), appId_(std::move(appId)), fromDoc_(fromDoc) {}
+  TtaAppActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, std::string appId)
+      : Activity("TtaApp", renderer, mappedInput), appId_(std::move(appId)) {}
 
   void onEnter() override;
   void onExit() override;
@@ -62,7 +62,6 @@ class TtaAppActivity final : public Activity, private tta::ListView {
   int32_t listRow_ = 0;
   bool docRequested_ = false;
   bool refreshRequested_ = false;
-  bool fromDoc_ = false;
   uint32_t heapBefore_ = 0;
   uint16_t permissions_ = 0;
 };

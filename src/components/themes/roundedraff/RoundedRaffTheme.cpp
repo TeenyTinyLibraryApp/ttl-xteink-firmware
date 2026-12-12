@@ -277,31 +277,3 @@ void RoundedRaffTheme::drawHomeStyleSelection(GfxRenderer& renderer, Rect rect) 
 }
 
 bool RoundedRaffTheme::homeStyleSelectionInvertsText() const { return true; }
-
-void RoundedRaffTheme::drawSplitMenuRow(GfxRenderer& renderer, Rect rect, int index, int selectedIndex, int buttonCount,
-                                        const char* leftLabel, const char* rightLabel, bool leftActive, UIIcon,
-                                        UIIcon) const {
-  const Rect row = buttonMenuRowRect(renderer, rect, index, selectedIndex, buttonCount);
-  if (row.width <= 0 || row.height <= 0) return;
-  renderer.fillRoundedRect(row.x, row.y, row.width, row.height, kMenuRadius, Color::White);
-  const int gap = 8;
-  const int leftW = std::max(20, (row.width - gap) * 58 / 100);
-  const int rightW = std::max(20, row.width - gap - leftW);
-  const bool rowOn = selectedIndex == index;
-  const auto drawHalf = [&](int x, int w, const char* label, bool on) {
-    const bool selected = on && rowOn;
-    if (selected)
-      drawHomeStyleSelection(renderer, Rect{x, row.y, w, row.height});
-    else
-      renderer.fillRoundedRect(x, row.y, w, row.height, kMenuRadius, Color::White);
-    if (!selected) renderer.drawRect(x, row.y, w, row.height, true);
-    const int lineH = renderer.getLineHeight(kTitleFontId);
-    const std::string truncated = renderer.truncatedText(kTitleFontId, label, std::max(0, w - 16), EpdFontFamily::BOLD);
-    const int textW = renderer.getTextWidth(kTitleFontId, truncated.c_str(), EpdFontFamily::BOLD);
-    const int textX = x + std::max(4, (w - textW) / 2);
-    const int textY = row.y + (row.height - lineH) / 2;
-    renderer.drawText(kTitleFontId, textX, textY, truncated.c_str(), !selected, EpdFontFamily::BOLD);
-  };
-  drawHalf(row.x, leftW, leftLabel, leftActive);
-  drawHalf(row.x + leftW + gap, rightW, rightLabel, !leftActive);
-}

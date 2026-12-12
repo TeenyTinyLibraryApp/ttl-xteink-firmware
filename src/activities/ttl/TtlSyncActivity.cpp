@@ -24,6 +24,7 @@
 #include "activities/network/WifiSelectionActivity.h"
 #include "activities/ttl/UpdateAlertActivity.h"
 #include "activities/util/KeyboardEntryActivity.h"
+#include "apps/AppIcon.h"
 #include "components/BigText.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
@@ -69,6 +70,7 @@ void TtlSyncActivity::onEnter() {
   tta::Manifest manifest;
   fetchTitle_ = tta::readManifest(fetchApp_, manifest) ? manifest.name : fetchApp_;
   fetchHeading_ = fetchTitle_ + " list";
+  fetchIcon_ = apps::appIcon(fetchApp_.c_str(), manifest.icon.c_str(), fetchIconBits_);
   int32_t next = 0;
   std::string error;
   const int32_t args[2] = {0, tta::kFetchComplete};
@@ -933,7 +935,12 @@ void TtlSyncActivity::render(RenderLock&& lock) {
         heading = "Uploading";
         break;
     }
-    renderer.drawCenteredText(UI_10_FONT_ID, centerY - lineHeight * 2, heading, true, EpdFontFamily::BOLD);
+    if (fetchRun_ && fetchIcon_) {  // One Sync running an app: its icon and name
+      apps::drawIconName(renderer, UI_10_FONT_ID, side, centerY - lineHeight * 2 - apps::kIconSize / 2,
+                         pageWidth - 2 * side, fetchIcon_, heading, /*centred=*/true);
+    } else {
+      renderer.drawCenteredText(UI_10_FONT_ID, centerY - lineHeight * 2, heading, true, EpdFontFamily::BOLD);
+    }
     if (busyJob_ == BusyJob::Sync || busyJob_ == BusyJob::Upload) {
       if (!statusTitle_.empty()) {
         renderer.drawCenteredText(UI_10_FONT_ID, centerY, statusTitle_.c_str());

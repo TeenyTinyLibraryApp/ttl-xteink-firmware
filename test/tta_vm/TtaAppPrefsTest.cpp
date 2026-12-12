@@ -3,6 +3,7 @@
 
 #include <gtest/gtest.h>
 
+#include "apps/AppIconBits.h"
 #include "apps/AppPrefs.h"
 #include "tta/TtaManifest.h"
 
@@ -91,4 +92,41 @@ TEST(AppPrefs, WidgetLine) {
   EXPECT_FALSE(apps::parseWidgetLine("", line));                  // nothing unread
   EXPECT_FALSE(apps::parseWidgetLine("../x.epub\tBad\n", line));  // unsafe file name
   EXPECT_FALSE(apps::parseWidgetLine("news-a2.epub\t\n", line));  // no title
+}
+
+TEST(AppPrefs, DockPutsKeptAppsFirstThenTheRestAndCaps) {
+  apps::AppPrefs prefs;
+  ASSERT_TRUE(apps::setPinned(prefs, "news", true));
+  ASSERT_TRUE(apps::setPinned(prefs, "gone", true));  // kept on Home but not installed: skipped
+  ASSERT_TRUE(apps::setPinned(prefs, "blogs", true));
+  const std::vector<std::string_view> installed = {"blogs", "lab", "news", "click"};
+  EXPECT_EQ(apps::dockOrder(prefs, installed, 6), (std::vector<size_t>{2, 0, 1, 3}));
+  EXPECT_EQ(apps::dockOrder(prefs, installed, 3), (std::vector<size_t>{2, 0, 1}));
+  EXPECT_TRUE(apps::dockOrder(prefs, {}, 6).empty());
+}
+
+TEST(AppPrefs, WidgetLineCutMidLetterDropsTheHalfLetter) {
+  apps::WidgetLine line;
+  const std::string tamil = "\xE0\xAE\xA4\xE0\xAE\xAE";   // two Tamil letters
+  const std::string whole = "b-1.epub\t" + tamil + "\n";  // line views into it
+  ASSERT_TRUE(apps::parseWidgetLine(whole, line));
+  EXPECT_EQ(line.title, tamil);
+  const std::string cut = "b-1.epub\t" + tamil.substr(0, 4);  // the file's head ended inside letter 2
+  ASSERT_TRUE(apps::parseWidgetLine(cut, line));
+  EXPECT_EQ(line.title, tamil.substr(0, 3));
+}
+
+TEST(AppIconBits, UprightTurnsTheDrawIconLayoutBack) {
+  // pack-tta.py: art pixel (y, x) is packed at row 31 - x, column y.
+  uint8_t packed[apps::kIconBytes];
+  uint8_t upright[apps::kIconBytes];
+  std::fill(std::begin(packed), std::end(packed), 0xFF);
+  const int y = 3, x = 10;
+  const int row = 31 - x, col = y;
+  packed[row * 4 + col / 8] &= static_cast<uint8_t>(~(0x80 >> (col % 8)));
+  apps::uprightIcon(packed, upright);
+  for (int i = 0; i < 128; ++i) {
+    const uint8_t want = i == y * 4 + x / 8 ? static_cast<uint8_t>(~(0x80 >> (x % 8))) : 0xFF;
+    EXPECT_EQ(upright[i], want) << i;
+  }
 }

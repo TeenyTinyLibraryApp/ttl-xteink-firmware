@@ -147,8 +147,7 @@ enum UIIcon {
   Hotspot,
   Bookmark,
   Usb,
-  Blocks,
-  AppIcon0 = 64  // TTL: 64.. = custom app icons lent by the screen (apps/AppTile.h)
+  Blocks
 };
 
 // Default theme implementation (Classic Theme)
@@ -292,10 +291,6 @@ class BaseTheme {
                               const std::function<UIIcon(int index)>& rowIcon) const;
   virtual Rect buttonMenuRowRect(const GfxRenderer& renderer, Rect rect, int index, int selectedIndex,
                                  int buttonCount) const;
-  // Overdraws one home-menu row as Newspaper | Deliver Now (58/42).
-  virtual void drawSplitMenuRow(GfxRenderer& renderer, Rect rect, int index, int selectedIndex, int buttonCount,
-                                const char* leftLabel, const char* rightLabel, bool leftActive,
-                                UIIcon leftIcon = UIIcon::Book, UIIcon rightIcon = UIIcon::Wifi) const;
   // Same selected-row treatment as the Home list (Lyra: light-gray rounded fill).
   virtual void drawHomeStyleSelection(GfxRenderer& renderer, Rect rect) const;
   virtual bool homeStyleSelectionInvertsText() const;

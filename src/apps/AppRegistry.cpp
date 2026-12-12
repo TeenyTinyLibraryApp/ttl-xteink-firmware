@@ -5,12 +5,11 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
-#include <iterator>
 #include <memory>
-#include <numeric>
 #include <string_view>
 #include <vector>
 
+#include "apps/AppIcon.h"
 #include "ttl/TtlSystemFiles.h"
 
 #if TTA_ENABLED
@@ -20,14 +19,6 @@
 
 namespace apps {
 namespace {
-
-struct IconName {
-  const char* name;
-  UIIcon icon;
-};
-// Manifest icon names the theme has art for.
-constexpr IconName kIcons[] = {{"Book", Book},         {"Recent", Recent},     {"Folder", Folder}, {"Library", Library},
-                               {"Bookmark", Bookmark}, {"Settings", Settings}, {"Wifi", Wifi}};
 
 HomeRow& addRow(HomeRows& out, const RowKind kind, const HomeMenuItem item) {
   HomeRow& row = out.rows[out.count++];
@@ -43,19 +34,32 @@ void copyText(char* out, const size_t capacity, const std::string_view text) {
 }
 
 #if TTA_ENABLED
+// A widget file is one short line; a longer one (Tamil titles are 3 bytes a letter) is read up to here.
 constexpr uint32_t kWidgetFileMax = 256;
 
-void addPins(HomeRows& out, const AppPrefs& prefs, const int32_t today) {
-  const std::vector<std::string> pins = pinnedIds(prefs);
-  for (size_t i = 0; i < pins.size(); ++i) {
-    tta::Manifest manifest;
-    if (!tta::readManifest(pins[i], manifest)) continue;  // removed behind our back: no icon
-    const auto item = static_cast<HomeMenuItem>(static_cast<int>(HomeMenuItem::PIN_1) + static_cast<int>(i));
+// The dock's apps: indexes into `apps`, in dock order.
+std::vector<size_t> dockApps(const AppPrefs& prefs, const std::vector<tta::AppEntry>& apps) {
+  std::vector<std::string_view> ids(apps.size());
+  std::transform(apps.begin(), apps.end(), ids.begin(),
+                 [](const tta::AppEntry& app) { return std::string_view(app.id); });
+  return dockOrder(prefs, ids, kDockApps);
+}
+
+void addApps(HomeRows& out, const AppPrefs& prefs, const int32_t today) {
+  const std::vector<tta::AppEntry> apps = tta::scanApps();
+  std::vector<ttl::TtlUpdate> updates;
+  if (ttl::ttlHasPendingUpdate('A')) updates = ttl::ttlPendingUpdates();
+  const std::vector<size_t> order = dockApps(prefs, apps);
+  for (size_t i = 0; i < order.size(); ++i) {
+    const tta::AppEntry& app = apps[order[i]];
+    const auto item = static_cast<HomeMenuItem>(static_cast<int>(HomeMenuItem::APP_1) + static_cast<int>(i));
     HomeRow& row = addRow(out, RowKind::App, item);
-    row.icon = tta::readIcon(pins[i], out.icons[i]) ? out.icons[i] : kAppIcon;
-    row.badge = shownBadge(*findPref(prefs, pins[i]), today);
-    copyText(row.id, sizeof(row.id), pins[i]);
-    copyText(row.label, sizeof(row.label), manifest.name);
+    row.icon = appIcon(app.id, app.icon, out.icons[i]);
+    const AppPref* pref = findPref(prefs, app.id);
+    row.badge = pref ? shownBadge(*pref, today) : 0;
+    row.dot = ttl::ttlFindUpdate(updates, 'A', app.id) != nullptr;
+    copyText(row.id, sizeof(row.id), app.id);
+    copyText(row.label, sizeof(row.label), app.name);
   }
 }
 
@@ -67,7 +71,7 @@ void addWidgets(HomeRows& out, const AppPrefs& prefs) {
     std::unique_ptr<uint8_t[]> data;
     uint32_t size = 0;
     WidgetLine line;
-    if (!tta::readFile(tta::appPath(pref.id, "Out", kWidgetFile), kWidgetFileMax, data, size) ||
+    if (!tta::readFile(tta::appPath(pref.id, "Out", kWidgetFile), kWidgetFileMax, data, size, /*head=*/true) ||
         !parseWidgetLine(std::string_view(reinterpret_cast<const char*>(data.get()), size), line)) {
       continue;
     }
@@ -82,33 +86,14 @@ void addWidgets(HomeRows& out, const AppPrefs& prefs) {
     ++out.widgets;
   }
 }
-
-// Apps tile badge: the unread counts of the apps that have no dock icon of their own.
-uint8_t unpinnedBadge(const AppPrefs& prefs, const int32_t today) {
-  const uint32_t total = std::accumulate(prefs.begin(), prefs.end(), 0u, [today](uint32_t sum, const AppPref& pref) {
-    return pref.pin == 0 && !pref.removed ? sum + shownBadge(pref, today) : sum;
-  });
-  return static_cast<uint8_t>(std::min<uint32_t>(total, 99));
-}
 #endif
 
 }  // namespace
 
-UIIcon builtinIcon(const char* name) {
-  const auto it = std::find_if(std::begin(kIcons), std::end(kIcons),
-                               [name](const IconName& entry) { return std::string_view(name) == entry.name; });
-  return it == std::end(kIcons) ? Blocks : it->icon;
-}
-
 void buildHomeRows(HomeRows& out) {
-  out.count = out.menuRows = out.widgets = 0;
+  out.count = out.widgets = 0;
 #if TTA_ENABLED
   const AppPrefs prefs = loadPrefs();
-  const int32_t today = tta::engine::today();
-  HomeRow& all = addRow(out, RowKind::Apps, HomeMenuItem::TTA_APPS);
-  all.dot = ttl::ttlHasPendingUpdate('A');
-  tileLabel(all.label, sizeof(all.label), "Apps", unpinnedBadge(prefs, today), all.dot ? " \xE2\x80\xA2" : "");
-  out.menuRows = out.count;
   addWidgets(out, prefs);
 #endif
   HomeRow& ttl = addRow(out, RowKind::Ttl, HomeMenuItem::TTL);
@@ -116,7 +101,7 @@ void buildHomeRows(HomeRows& out) {
   ttl.dot = ttl::ttlHasPendingUpdate('F');
   copyText(ttl.label, sizeof(ttl.label), "Teeny Tiny Library");
 #if TTA_ENABLED
-  addPins(out, prefs, today);
+  addApps(out, prefs, tta::engine::today());
 #endif
 }
 
@@ -136,9 +121,6 @@ void openRow(const HomeRow& row, ActivityManager& manager) {
     case RowKind::App:
       manager.goToInstalledApp(row.id);
       break;
-    case RowKind::Apps:
-      manager.goToTtaApps();
-      break;
     case RowKind::Widget: {
       // The article opens in the reader like one picked in the app: the end marks it read, Back goes to the app.
       const std::string path = tta::appPath(row.id, "In", row.doc);
@@ -157,19 +139,20 @@ void openRow(const HomeRow& row, ActivityManager& manager) {
 }
 
 bool homeItemOfApp(const std::string& appId, HomeMenuItem& item) {
-  const std::vector<std::string> pins = pinnedIds(loadPrefs());
-  const auto it = std::find(pins.begin(), pins.end(), appId);
-  if (it == pins.end()) return false;
-  item = static_cast<HomeMenuItem>(static_cast<int>(HomeMenuItem::PIN_1) + static_cast<int>(it - pins.begin()));
-  return true;
+#if TTA_ENABLED
+  const std::vector<tta::AppEntry> apps = tta::scanApps();
+  const std::vector<size_t> order = dockApps(loadPrefs(), apps);
+  for (size_t i = 0; i < order.size(); ++i) {
+    if (appId != apps[order[i]].id) continue;
+    item = static_cast<HomeMenuItem>(static_cast<int>(HomeMenuItem::APP_1) + static_cast<int>(i));
+    return true;
+  }
+#endif
+  return false;
 }
 
 HomeMenuItem homeItemOfActivity(const std::string& activityName) {
-  if (activityName == "TtlSync") return HomeMenuItem::TTL;
-#if TTA_ENABLED
-  if (activityName == "TtaApps") return HomeMenuItem::TTA_APPS;
-#endif
-  return HomeMenuItem::NONE;
+  return activityName == "TtlSync" ? HomeMenuItem::TTL : HomeMenuItem::NONE;
 }
 
 }  // namespace apps

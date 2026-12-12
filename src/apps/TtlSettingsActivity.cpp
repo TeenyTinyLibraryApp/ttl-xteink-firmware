@@ -15,7 +15,7 @@
 namespace fui = freeink::ui;
 
 namespace {
-constexpr const char* kRootLabels[] = {"One Sync", "Apps Settings", "Home screen", "Account & updates"};
+constexpr const char* kRootLabels[] = {"One Sync", "Apps", "Home screen", "Account & updates"};
 }
 
 int TtlSettingsActivity::listCount() const { return widgets_ ? static_cast<int>(apps_.size()) : kRows; }
@@ -36,6 +36,7 @@ void TtlSettingsActivity::buildScreen(UiScreen& screen) {
       continue;
     }
     const apps::AppPref* pref = apps::findPref(prefs_, apps_[static_cast<size_t>(i)].id);
+    row.icon = icons_.ref(static_cast<size_t>(i));
     row.label = apps_[static_cast<size_t>(i)].name;
     row.toggle = true;
     row.toggleChecked = !pref || pref->widget;
@@ -53,6 +54,7 @@ void TtlSettingsActivity::openWidgets() {
   apps_ = tta::scanApps();
   apps_.erase(std::remove_if(apps_.begin(), apps_.end(), [](const tta::AppEntry& entry) { return !entry.canFetch; }),
               apps_.end());
+  icons_.load(apps_);
   prefs_ = apps::loadPrefs();
   widgets_ = true;
   moveSelectionTo(0);
@@ -66,6 +68,7 @@ void TtlSettingsActivity::onBackButton() {
   }
   widgets_ = false;
   std::vector<tta::AppEntry>().swap(apps_);
+  icons_.clear();
   apps::AppPrefs().swap(prefs_);
   moveSelectionTo(kHome);
   requestUpdate();

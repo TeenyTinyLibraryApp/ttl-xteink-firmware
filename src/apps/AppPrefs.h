@@ -44,11 +44,15 @@ bool setBadge(AppPrefs& prefs, std::string_view id, int32_t value, bool persiste
 bool setPinned(AppPrefs& prefs, std::string_view id, bool pinned);
 // Pinned ids in Home order.
 std::vector<std::string> pinnedIds(const AppPrefs& prefs);
+// Home dock order: the installed apps kept on Home (pin order), then the other installed apps in
+// "installed" order; at most "max". Indexes into "installed".
+std::vector<size_t> dockOrder(const AppPrefs& prefs, const std::vector<std::string_view>& installed, size_t max);
 // Drops the app's row (uninstall) or turns it into a removed mark (device Remove).
 void forgetApp(AppPrefs& prefs, std::string_view id, bool markRemoved);
 
 // An app's Home widget file Out/_widget.txt (core 8): "<In/ file name>\t<title>\n", or empty when
-// there is nothing unread. The app writes it at fetch and exit, like its badge; Home only reads it.
+// there is nothing unread. The app writes it at fetch and exit, like its badge; Home only reads it. Home
+// reads only the file's head, so a long title arrives cut: a letter cut in half is dropped.
 inline constexpr const char* kWidgetFile = "_widget.txt";
 struct WidgetLine {
   std::string_view doc;

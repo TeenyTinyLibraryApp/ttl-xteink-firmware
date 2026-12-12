@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "activities/UiListActivity.h"
+#include "apps/AppIconBits.h"
 #include "components/FetchCardView.h"
 #include "ttl/TtlOtaSession.h"
 #include "ttl/TtlSyncSession.h"
@@ -108,10 +109,12 @@ class TtlSyncActivity final : public UiListActivity {
   bool fetchRun_ = false;
   std::string fetchApp_;  // app fetch run (Deliver Now); empty = the TTL Sync menu
   bool fetchResume_ = false;
-  uint8_t autoStart_ = 0;     // update alerts: 1 = sync, 2 = firmware check, once on enter
-  std::string fetchTitle_;    // the app's name
-  std::string fetchHeading_;  // "<name> list" while the first queue runs
-  TtlFetchCard card_;         // what a fetch run is downloading
+  uint8_t autoStart_ = 0;               // update alerts: 1 = sync, 2 = firmware check, once on enter
+  std::string fetchTitle_;              // the app's name
+  std::string fetchHeading_;            // "<name> list" while the first queue runs
+  const uint8_t* fetchIcon_ = nullptr;  // the app's icon beside it
+  uint8_t fetchIconBits_[apps::kIconBytes] = {};
+  TtlFetchCard card_;  // what a fetch run is downloading
   bool openReaderOnExit_ = false;
   std::string itemsHeading_;
   std::vector<TtlSyncItem> items_;

@@ -818,31 +818,6 @@ void BaseTheme::drawHomeStyleSelection(GfxRenderer& renderer, Rect rect) const {
 
 bool BaseTheme::homeStyleSelectionInvertsText() const { return true; }
 
-void BaseTheme::drawSplitMenuRow(GfxRenderer& renderer, Rect rect, int index, int selectedIndex, int buttonCount,
-                                 const char* leftLabel, const char* rightLabel, bool leftActive, UIIcon, UIIcon) const {
-  const Rect row = buttonMenuRowRect(renderer, rect, index, selectedIndex, buttonCount);
-  if (row.width <= 0 || row.height <= 0) return;
-  renderer.fillRect(row.x, row.y, row.width, row.height, false);
-  const int gap = 6;
-  const int leftW = std::max(20, (row.width - gap) * 58 / 100);
-  const int rightW = std::max(20, row.width - gap - leftW);
-  const bool rowOn = selectedIndex == index;
-  const auto drawHalf = [&](int x, int w, const char* label, bool on) {
-    if (on && rowOn)
-      drawHomeStyleSelection(renderer, Rect{x, row.y, w, row.height});
-    else
-      renderer.drawRect(x, row.y, w, row.height, true);
-    const int font = UI_10_FONT_ID;
-    const int textW = renderer.getTextWidth(font, label);
-    const int lineH = renderer.getLineHeight(font);
-    const int textX = x + std::max(2, (w - textW) / 2);
-    const int textY = row.y + (row.height - lineH) / 2;
-    renderer.drawText(font, textX, textY, label, !(on && rowOn && homeStyleSelectionInvertsText()));
-  };
-  drawHalf(row.x, leftW, leftLabel, leftActive);
-  drawHalf(row.x + leftW + gap, rightW, rightLabel, !leftActive);
-}
-
 Rect BaseTheme::drawPopup(const GfxRenderer& renderer, const char* message) const {
   const auto& metrics = UITheme::getInstance().getMetrics();
   const int marginX = metrics.popupMarginX;

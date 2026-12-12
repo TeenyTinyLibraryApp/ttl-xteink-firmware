@@ -223,13 +223,7 @@ void TtaAppActivity::loop() {
   }
   if (mappedInput.wasHomeGesture() || back || host_.exitRequested) {
     HomeMenuItem homeItem;
-    if (fromDoc_ && apps::homeItemOfApp(appId_, homeItem)) {
-      onGoHome(homeItem);  // the app is a Home row
-    } else if (fromDoc_) {
-      activityManager.goToTtaApps();  // the Apps list is not on the stack after the reader
-    } else {
-      finish();  // back to the Apps list
-    }
+    onGoHome(apps::homeItemOfApp(appId_, homeItem) ? homeItem : HomeMenuItem::NONE);  // its dock icon
     return;
   }
   if (vm_.loaded() && (permissions_ & tta::kPermInput) != 0) {

@@ -33,8 +33,10 @@ struct AppEntry {
 // false to stop. `entry` is open for the duration of the call.
 using EntryVisitor = bool (*)(HalFile& entry, std::string_view name, void* context);
 void forEachEntry(const std::string& path, EntryVisitor visit, void* context);
-// Whole small file into a new buffer; false when missing, empty, too big or short.
-bool readFile(const std::string& path, uint32_t maxBytes, std::unique_ptr<uint8_t[]>& data, uint32_t& size);
+// Whole small file into a new buffer; false when missing, empty, too big or short. With head, a bigger
+// file gives its first maxBytes instead.
+bool readFile(const std::string& path, uint32_t maxBytes, std::unique_ptr<uint8_t[]>& data, uint32_t& size,
+              bool head = false);
 // System/app.json of an installed app, validated; its id must equal the folder name.
 bool readManifest(const std::string& id, Manifest& manifest);
 
