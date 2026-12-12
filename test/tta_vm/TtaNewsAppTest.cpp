@@ -538,8 +538,8 @@ TEST(TtaNewsApp, NewspapersHomeShowsUnreadCountsAndOpensOneNewspaper) {
   app.button(6);  // Back on home: leave the app
   EXPECT_EQ(gExit, 1);
 
-  app.call("tta_on_exit");  // the Home widget: the one unread article
-  EXPECT_EQ(gOut["_widget.txt"], "news-a2.epub\tTwo\n");
+  app.call("tta_on_exit");                                          // the Home widget: the one unread article
+  EXPECT_EQ(gOut["_widget.txt"], "news-a2.epub\tBBC News\tTwo\n");  // file, source, title
   gOut["read.txt"] += "news-a2.epub\n";
   app.call("tta_on_exit");
   EXPECT_EQ(gOut["_widget.txt"], "");  // nothing unread: no widget

@@ -20,7 +20,6 @@ constexpr int kRadius = 6;
 constexpr int kBadgeOut = 4;                        // the badge sits on the box's top-right corner
 constexpr int kIconRow = kIconBox + 2 * kBadgeOut;  // box + badge overhang
 
-int widgetLine(const GfxRenderer& renderer) { return renderer.getLineHeight(UI_10_FONT_ID) + 2 * kPad; }
 int nameLine(const GfxRenderer& renderer) { return renderer.getLineHeight(SMALL_FONT_ID) + kPad; }
 
 void drawBadge(const GfxRenderer& renderer, const int right, const int top, const HomeRow& row) {
@@ -39,27 +38,18 @@ void drawBadge(const GfxRenderer& renderer, const int right, const int top, cons
 }  // namespace
 
 int dockHeight(const GfxRenderer& renderer, const HomeRows& rows) {
-  if (rows.count == 0) return 0;
-  return rows.widgets * widgetLine(renderer) + nameLine(renderer) + kIconRow + kPad;
+  if (rows.count <= rows.widgets) return 0;
+  return nameLine(renderer) + kIconRow + kPad;
 }
 
 void drawDock(const GfxRenderer& renderer, const Rect& area, const HomeRows& rows, const int focus) {
   const int height = dockHeight(renderer, rows);
   if (height == 0) return;
   int y = area.y + area.height - height;
-  const int side = area.x + 2 * kPad;
   const int width = area.width - 4 * kPad;
-  // Widgets: one unread article per app; Confirm opens it.
-  for (int i = 0; i < rows.widgets; ++i) {
-    const HomeRow& row = rows.rows[i];
-    if (focus == i) renderer.fillRoundedRect(side, y, width, widgetLine(renderer), kRadius, Color::LightGray);
-    const std::string text = renderer.truncatedText(UI_10_FONT_ID, row.label, width - 4 * kPad);
-    renderer.drawText(UI_10_FONT_ID, side + 2 * kPad, y + kPad, text.c_str(), true);
-    y += widgetLine(renderer);
-  }
   // The dock: the focused icon's name on the line above, then the boxes, evenly spaced.
   const int icons = rows.count - rows.widgets;
-  const int dockFocus = focus - rows.widgets;
+  const int dockFocus = focus >= rows.widgets ? focus - rows.widgets : -1;
   if (dockFocus >= 0 && dockFocus < icons) {
     const std::string name = renderer.truncatedText(SMALL_FONT_ID, rows.rows[rows.widgets + dockFocus].label, width);
     renderer.drawCenteredText(SMALL_FONT_ID, y, name.c_str(), true);

@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "apps/AppIcon.h"
+#include "ttl/TtlScriptFont.h"
 #include "ttl/TtlSystemFiles.h"
 
 #if TTA_ENABLED
@@ -35,7 +36,7 @@ void copyText(char* out, const size_t capacity, const std::string_view text) {
 
 #if TTA_ENABLED
 // A widget file is one short line; a longer one (Tamil titles are 3 bytes a letter) is read up to here.
-constexpr uint32_t kWidgetFileMax = 256;
+constexpr uint32_t kWidgetFileMax = 512;  // source + a 3-line Tamil title
 
 // The dock's apps: indexes into `apps`, in dock order.
 std::vector<size_t> dockApps(const AppPrefs& prefs, const std::vector<tta::AppEntry>& apps) {
@@ -81,8 +82,8 @@ void addWidgets(HomeRows& out, const AppPrefs& prefs) {
     HomeRow& row = addRow(out, RowKind::Widget, item);
     copyText(row.id, sizeof(row.id), pref.id);
     copyText(row.doc, sizeof(row.doc), line.doc);
-    std::snprintf(row.label, sizeof(row.label), "%s \xC2\xB7 %.*s", manifest.name.c_str(),
-                  static_cast<int>(line.title.size()), line.title.data());
+    copyText(row.source, sizeof(row.source), line.source);
+    copyText(row.title, sizeof(row.title), line.title);
     ++out.widgets;
   }
 }
@@ -153,6 +154,21 @@ bool homeItemOfApp(const std::string& appId, HomeMenuItem& item) {
 
 HomeMenuItem homeItemOfActivity(const std::string& activityName) {
   return activityName == "TtlSync" ? HomeMenuItem::TTL : HomeMenuItem::NONE;
+}
+
+void prepareHomeFonts(GfxRenderer& renderer, const HomeRows& rows) {
+#if TTA_ENABLED
+  // Tamil titles need a Tamil SD family registered as the UI fallback (as the app lists do), else they
+  // draw as boxes. Only when a widget shows Tamil; the reader restores the saved font for other books.
+  for (uint8_t i = 0; i < rows.widgets; ++i) {
+    if (!ttl::ttlNeedsTamilFont("", std::string(rows.rows[i].title) + rows.rows[i].source)) continue;
+    ttl::ttlApplyScriptFont(renderer, "ta", "");
+    return;
+  }
+#else
+  (void)renderer;
+  (void)rows;
+#endif
 }
 
 }  // namespace apps

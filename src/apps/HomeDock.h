@@ -8,7 +8,7 @@
 
 class GfxRenderer;
 
-// Home's bottom band (TTL layer), drawn under the menu: widget lines, then one line with the focused dock
+// Home's bottom band (TTL layer), drawn under the menu: one line with the focused dock
 // icon's name, then the dock: every app in the same rounded box (Teeny Tiny Library first), evenly spaced,
 // with unread badges. Reads only the prebuilt HomeRows: no I/O while painting.
 namespace apps {

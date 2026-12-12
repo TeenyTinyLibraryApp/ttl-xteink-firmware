@@ -4,7 +4,7 @@
 // its unread count. Confirm opens the focused source in the list view (mode POSTS).
 // Buttons (fhButton, same in every feed app; manifest "back": "app"): Back = up one level (POSTS -> Home,
 // Home -> exit), Confirm = open, Up/Down = one post (long = a page), Left/Right = page back/forward.
-// fhScanIndex(1) also writes the Home widget, Out/_widget.txt: one random unread post ("<file>\t<title>").
+// fhScanIndex(1) also writes the Home widget, Out/_widget.txt: one random unread post ("<file>\t<source>\t<title>").
 // Include after feed.h. Header-only; unused parts are dropped by the linker (--gc-sections).
 #pragma once
 
@@ -51,9 +51,11 @@ FEED_FN void fhWriteWidget(int32_t at) {
     readOpen(TTL_STR("_index.tsv"), 1);
     readPos = at;
     nextLine();
-    const char *name, *title;
-    const int32_t nn = fhField(0, &name), tn = fhField(3, &title);
+    const char *name, *source, *title;
+    const int32_t nn = fhField(0, &name), sn = fhField(1, &source), tn = fhField(3, &title);
     put(name, nn);
+    putRaw('\t');
+    put(source, sn);  // the news source or blog name: Home shows it on the widget box
     putRaw('\t');
     put(title, tn);
     putRaw('\n');

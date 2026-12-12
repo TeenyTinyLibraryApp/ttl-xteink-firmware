@@ -130,3 +130,16 @@ TEST(AppIconBits, UprightTurnsTheDrawIconLayoutBack) {
     EXPECT_EQ(upright[i], want) << i;
   }
 }
+
+TEST(AppPrefs, WidgetLineReadsTheSourceAndStillReadsTheOldFormat) {
+  apps::WidgetLine line;
+  const std::string withSource = "b-1.epub\tSimon\tNew post\n";
+  ASSERT_TRUE(apps::parseWidgetLine(withSource, line));
+  EXPECT_EQ(line.doc, "b-1.epub");
+  EXPECT_EQ(line.source, "Simon");
+  EXPECT_EQ(line.title, "New post");
+  const std::string old = "news-a2.epub\tTwo\n";  // News / Blogs before 0.17.1
+  ASSERT_TRUE(apps::parseWidgetLine(old, line));
+  EXPECT_EQ(line.source, "");
+  EXPECT_EQ(line.title, "Two");
+}

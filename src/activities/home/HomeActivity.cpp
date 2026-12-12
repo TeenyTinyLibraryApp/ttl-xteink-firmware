@@ -26,6 +26,7 @@
 #include "RecentBooksStore.h"
 #include "apps/AppRegistry.h"
 #include "apps/HomeDock.h"
+#include "apps/HomeWidgets.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
 #include "util/BookProgress.h"
@@ -36,6 +37,10 @@ HomeActivity::~HomeActivity() = default;
 int HomeActivity::appRowCount() const { return appRows_ ? appRows_->count : 0; }
 
 int HomeActivity::dockHeight() const { return appRows_ && !coverGridUi ? apps::dockHeight(renderer, *appRows_) : 0; }
+
+int HomeActivity::widgetsHeight() const {
+  return appRows_ && !coverGridUi ? apps::widgetsHeight(renderer, *appRows_) : 0;
+}
 
 int HomeActivity::menuItemToIndex(const HomeMenuItem item, const HomeMenuItem slot) const {
   int i = 0;
@@ -317,6 +322,7 @@ void HomeActivity::onEnter() {
   appRows_ = makeUniqueNoThrow<apps::HomeRows>();
   if (appRows_) {
     apps::buildHomeRows(*appRows_);
+    apps::prepareHomeFonts(renderer, *appRows_);
   } else {
     LOG_ERR("HOME", "OOM: app rows");
   }
@@ -545,15 +551,18 @@ void HomeActivity::loop() {
 Rect HomeActivity::menuRect() const {
   const auto& metrics = UITheme::getInstance().getMetrics();
   const Rect content = UITheme::getInstance().getContentArea(renderer);
-  return Rect{content.x, metrics.homeTopPadding + metrics.homeCoverTileHeight + metrics.homeMenuTopOffset,
-              content.width,
-              renderer.getScreenHeight() - (metrics.headerHeight + metrics.homeTopPadding + metrics.verticalSpacing +
-                                            metrics.homeMenuTopOffset + metrics.buttonHintsHeight + dockHeight())};
+  const int widgets = widgetsHeight();
+  return Rect{
+      content.x, metrics.homeTopPadding + metrics.homeCoverTileHeight + metrics.homeMenuTopOffset + widgets,
+      content.width,
+      renderer.getScreenHeight() - (metrics.headerHeight + metrics.homeTopPadding + metrics.verticalSpacing +
+                                    metrics.homeMenuTopOffset + metrics.buttonHintsHeight + dockHeight() + widgets)};
 }
 
 HomeActivity::MenuWindow HomeActivity::menuWindow(const int rowCount, const int renderedSelected) const {
   // Ask the theme where each row lands, so any theme's row height and spacing are honoured.
-  constexpr int kMinWindow = 3;  // a theme that fits fewer rows than this keeps drawing every row
+  constexpr int kMinWindow =
+      1;  // TTL 0.17.1: fewer rows than fit scroll instead of drawing over the dock (widget boxes)
   const Rect rect = menuRect();
   const int limit = renderer.getScreenHeight() - UITheme::getInstance().getMetrics().buttonHintsHeight - dockHeight();
   int visible = 0;
@@ -672,6 +681,11 @@ void HomeActivity::render(RenderLock&&) {
       [&menuItems, &window](int index) { return std::string(menuItems[window.first + index]); },
       [&menuIcons, &window](int index) { return menuIcons[window.first + index]; });
   if (appRows_) {
+    // Widget boxes right under the current-book area (they take no room when there are none).
+    apps::drawWidgets(renderer,
+                      Rect{content.x, metrics.homeTopPadding + metrics.homeCoverTileHeight + metrics.homeMenuTopOffset,
+                           content.width, 0},
+                      *appRows_, bandFocus);
     apps::drawDock(renderer, Rect{content.x, 0, content.width, renderer.getScreenHeight() - metrics.buttonHintsHeight},
                    *appRows_, bandFocus);
   }

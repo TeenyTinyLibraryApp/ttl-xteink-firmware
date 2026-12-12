@@ -50,12 +50,14 @@ std::vector<size_t> dockOrder(const AppPrefs& prefs, const std::vector<std::stri
 // Drops the app's row (uninstall) or turns it into a removed mark (device Remove).
 void forgetApp(AppPrefs& prefs, std::string_view id, bool markRemoved);
 
-// An app's Home widget file Out/_widget.txt (core 8): "<In/ file name>\t<title>\n", or empty when
-// there is nothing unread. The app writes it at fetch and exit, like its badge; Home only reads it. Home
-// reads only the file's head, so a long title arrives cut: a letter cut in half is dropped.
+// An app's Home widget file Out/_widget.txt (core 8): "<In/ file name>\t<source>\t<title>\n" (News and
+// Blogs 2.2.2 / 1.2.2 on; older apps wrote "<In/ file name>\t<title>\n", read with an empty source, so the box shows no
+// source line), or empty when there is nothing unread. The app writes it at fetch and exit, like its badge; Home only
+// reads it. Home reads only the file's head, so a long title arrives cut: a letter cut in half is dropped.
 inline constexpr const char* kWidgetFile = "_widget.txt";
 struct WidgetLine {
   std::string_view doc;
+  std::string_view source;  // empty from older apps
   std::string_view title;
 };
 bool parseWidgetLine(std::string_view text, WidgetLine& out);

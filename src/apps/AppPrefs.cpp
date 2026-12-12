@@ -90,7 +90,11 @@ bool parseWidgetLine(std::string_view text, WidgetLine& out) {
   text = text.substr(0, text.find('\n'));
   if (!text.empty() && text.back() == '\r') text.remove_suffix(1);
   out.doc = nextField(text);
-  out.title = dropCutLetter(nextField(text));
+  const std::string_view second = nextField(text);
+  // "<doc>\t<title>" (old) or "<doc>\t<source>\t<title>": a field left after the second one.
+  const bool threeFields = !text.empty();
+  out.source = threeFields ? second : std::string_view();
+  out.title = dropCutLetter(threeFields ? nextField(text) : second);
   return !out.title.empty() && tta::isSafeFileName(out.doc);
 }
 

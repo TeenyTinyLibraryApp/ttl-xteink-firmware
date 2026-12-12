@@ -58,7 +58,8 @@ class HomeActivity final : public Activity {
     int first;
     int visible;
   };
-  int dockHeight() const;  // TTL bottom band (widgets + dock) under the menu; 0 on the cover grid
+  int dockHeight() const;     // TTL bottom band (dock) under the menu; 0 on the cover grid
+  int widgetsHeight() const;  // TTL widget boxes between the current-book area and the menu; 0 on the cover grid
   Rect menuRect() const;
   MenuWindow menuWindow(int rowCount, int renderedSelected) const;
   void onFileTransferOpen();

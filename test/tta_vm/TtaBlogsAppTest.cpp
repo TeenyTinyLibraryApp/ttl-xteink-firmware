@@ -303,7 +303,8 @@ TEST(TtaBlogsApp, HomeShowsUnreadCountsReadingOnlyAndWritesTheWidget) {
   app.call("tta_on_exit");  // leaving the app refreshes the tile badge and the widget
   EXPECT_EQ(gBadge, 2);
   const std::string widget = gOut["_widget.txt"];
-  EXPECT_TRUE(widget.rfind(post('b') + "\tNew post", 0) == 0 || widget.rfind(post('d') + "\tTamil", 0) == 0)
+  EXPECT_TRUE(widget.rfind(post('b') + "\tSimon\tNew post", 0) == 0 ||
+              widget.rfind(post('d') + "\t" + kRa + "\tTamil", 0) == 0)
       << widget;  // one of the two unread posts, with its index title
   EXPECT_EQ(widget.back(), '\n');
 
