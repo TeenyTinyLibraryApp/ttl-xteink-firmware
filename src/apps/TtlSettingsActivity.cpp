@@ -9,13 +9,15 @@
 #include <algorithm>
 
 #include "activities/ActivityManager.h"
+#include "apps/TtlSleepSync.h"
+#include "apps/TtlSleepSyncSettingsActivity.h"
 #include "components/UITheme.h"
 #include "tta/TtaAppsSettingsActivity.h"
 
 namespace fui = freeink::ui;
 
 namespace {
-constexpr const char* kRootLabels[] = {"One Sync", "Apps", "Home screen", "Account & updates"};
+constexpr const char* kRootLabels[] = {"One Sync", "Sync on sleep", "Apps", "Home screen", "Account & updates"};
 }
 
 int TtlSettingsActivity::listCount() const { return widgets_ ? static_cast<int>(apps_.size()) : kRows; }
@@ -33,6 +35,8 @@ void TtlSettingsActivity::buildScreen(UiScreen& screen) {
     row.actionValue = static_cast<int16_t>(i);
     if (!widgets_) {
       row.label = kRootLabels[i];
+      if (i == kSleepSync)
+        row.value = apps::sleepsync::summary(apps::sleepsync::prefs(), sleepHint_, sizeof(sleepHint_));
       continue;
     }
     const apps::AppPref* pref = apps::findPref(prefs_, apps_[static_cast<size_t>(i)].id);
@@ -89,6 +93,15 @@ void TtlSettingsActivity::activateIndex(const int index) {
     case kOneSync:
       activityManager.goToTtlSync(1);
       return;
+    case kSleepSync: {
+      auto sleep = makeUniqueNoThrow<TtlSleepSyncSettingsActivity>(renderer, mappedInput);
+      if (!sleep) {
+        LOG_ERR("TTL", "OOM: sync on sleep settings");
+        return;
+      }
+      startActivityForResult(std::move(sleep), [this](const ActivityResult&) { requestUpdate(); });
+      return;
+    }
     case kApps: {
       auto settings = makeUniqueNoThrow<TtaAppsSettingsActivity>(renderer, mappedInput);
       if (!settings) {

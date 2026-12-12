@@ -19,7 +19,7 @@ class TtlSettingsActivity final : public UiListActivity {
       : UiListActivity("TtlSettings", renderer, input) {}
 
  private:
-  enum Row : uint8_t { kOneSync, kApps, kHome, kAccount, kRows };
+  enum Row : uint8_t { kOneSync, kSleepSync, kApps, kHome, kAccount, kRows };
 
   int listCount() const override;
   const char* headerTitle() const override;
@@ -34,4 +34,5 @@ class TtlSettingsActivity final : public UiListActivity {
   apps::AppIconSet icons_;
   apps::AppPrefs prefs_;
   std::vector<freeink::ui::ListItem> rows_;
+  char sleepHint_[16] = {};  // "Every 12 h"
 };
