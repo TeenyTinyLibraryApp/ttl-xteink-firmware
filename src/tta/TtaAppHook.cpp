@@ -38,6 +38,7 @@ const char* loadAppVm(const std::string& appId, Vm& vm, HostState& host, Manifes
   host.appId = appId;
   host.statePath = appPath(appId, "Out", "state.json");
   host.badgeCount = manifest.badgeCount;
+  host.backInApp = manifest.backInApp;
   manifest.limits.callBudgetMs = callBudgetMs;
   Vm::setClock(clockMs);
   size_t importCount = 0;

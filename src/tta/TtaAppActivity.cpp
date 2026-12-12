@@ -33,7 +33,8 @@
 namespace {
 
 constexpr unsigned long kLongPressMs = 500;  // same hold as the built-in lists
-constexpr uint32_t kSaveIdleMs = 2000;       // one SD write per burst of taps
+constexpr uint32_t kSaveIdleMs = 2000;
+constexpr int32_t kBackButton = 6;  // ttl.h TTL_BTN_BACK (core 8)       // one SD write per burst of taps
 
 void syncLog(const char* format, ...) __attribute__((format(printf, 1, 2)));
 void syncLog(const char* format, ...) {
@@ -210,8 +211,17 @@ void TtaAppActivity::onExit() {
 void TtaAppActivity::prepareForSleep() { flushValues(host_); }
 
 void TtaAppActivity::loop() {
-  if (mappedInput.wasHomeGesture() || mappedInput.wasReleased(MappedInputManager::Button::Back) ||
-      host_.exitRequested) {
+  const bool back = mappedInput.wasReleased(MappedInputManager::Button::Back);
+  if (back && mappedInput.getHeldTime() >= kLongPressMs) {  // long Back: Home, from any app screen
+    onGoHome();
+    return;
+  }
+  // "back": "app": a short Back is the app's (up one level); the app calls ttl_exit at its top screen.
+  if (back && host_.backInApp && vm_.loaded() && (permissions_ & tta::kPermInput) != 0) {
+    runFrame(kBackButton, 0);
+    if (!host_.exitRequested) return;
+  }
+  if (mappedInput.wasHomeGesture() || back || host_.exitRequested) {
     HomeMenuItem homeItem;
     if (fromDoc_ && apps::homeItemOfApp(appId_, homeItem)) {
       onGoHome(homeItem);  // the app is a Home row

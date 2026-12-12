@@ -111,7 +111,7 @@ const char* TtlSyncActivity::rowLabel(const Row row) {
     case Row::Pair:
       return "Pair with code";
     case Row::Sync:
-      return "Sync";
+      return "One Sync";
     case Row::Upload:
       return "Upload system files";
     case Row::Server:

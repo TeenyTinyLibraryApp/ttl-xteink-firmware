@@ -15,7 +15,7 @@ TEST(AppPrefs, RoundTripsAndDefaults) {
   ASSERT_TRUE(apps::setBadge(prefs, "news", 12, /*persistent=*/true, 900));
   apps::forgetApp(prefs, "lab", /*markRemoved=*/true);
   const std::string text = apps::formatPrefs(prefs);
-  EXPECT_EQ(text, "#ttl-apps-v1\nnews\t1\t1\t12\t0\t0\nlab\t0\t1\t0\t0\t1\n");
+  EXPECT_EQ(text, "#ttl-apps-v1\nnews\t1\t1\t12\t0\t0\t1\nlab\t0\t1\t0\t0\t1\t1\n");
   const apps::AppPrefs back = apps::parsePrefs(text);
   ASSERT_EQ(back.size(), 2u);
   EXPECT_EQ(apps::formatPrefs(back), text);
@@ -65,10 +65,30 @@ TEST(AppPrefs, BadgesAreDayScopedUnlessACount) {
   EXPECT_EQ(apps::shownBadge(*apps::findPref(prefs, "news"), 555), 99);
 }
 
-TEST(AppPrefs, ManifestBadgeCount) {
+TEST(AppPrefs, ManifestBadgeCountAndBack) {
   tta::Manifest m;
-  ASSERT_TRUE(tta::parseManifest(R"({"schema":1,"id":"news","badge":"count"})", m));
+  ASSERT_TRUE(tta::parseManifest(R"({"schema":1,"id":"news","badge":"count","back":"app"})", m));
   EXPECT_TRUE(m.badgeCount);
+  EXPECT_TRUE(m.backInApp);
   ASSERT_TRUE(tta::parseManifest(R"({"schema":1,"id":"habit"})", m));
   EXPECT_FALSE(m.badgeCount);
+  EXPECT_FALSE(m.backInApp);
+}
+
+TEST(AppPrefs, WidgetToggleDefaultsOnAndReadsOldFiles) {
+  apps::AppPrefs prefs = apps::parsePrefs("#ttl-apps-v1\nnews\t1\t1\t0\t0\t0\nblogs\t0\t1\t0\t0\t0\t0\n");
+  ASSERT_EQ(prefs.size(), 2u);
+  EXPECT_TRUE(prefs[0].widget);  // 0.14.0 line: six fields
+  EXPECT_FALSE(prefs[1].widget);
+  EXPECT_EQ(apps::formatPrefs(prefs), "#ttl-apps-v1\nnews\t1\t1\t0\t0\t0\t1\nblogs\t0\t1\t0\t0\t0\t0\n");
+}
+
+TEST(AppPrefs, WidgetLine) {
+  apps::WidgetLine line;
+  ASSERT_TRUE(apps::parseWidgetLine("news-a2.epub\tTwo \xE0\xAE\x85\n", line));
+  EXPECT_EQ(line.doc, "news-a2.epub");
+  EXPECT_EQ(line.title, "Two \xE0\xAE\x85");
+  EXPECT_FALSE(apps::parseWidgetLine("", line));                  // nothing unread
+  EXPECT_FALSE(apps::parseWidgetLine("../x.epub\tBad\n", line));  // unsafe file name
+  EXPECT_FALSE(apps::parseWidgetLine("news-a2.epub\t\n", line));  // no title
 }

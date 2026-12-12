@@ -31,6 +31,8 @@ enum class HomeMenuItem {
   PIN_2,
   PIN_3,
   PIN_4,
+  WIDGET_1,  // Home widgets: one unread article of an app (apps/AppRegistry)
+  WIDGET_2,
 #if TTA_ENABLED
   TTA_APPS,  // Teeny Tiny Apps list (installed apps from the SD registry)
 #endif

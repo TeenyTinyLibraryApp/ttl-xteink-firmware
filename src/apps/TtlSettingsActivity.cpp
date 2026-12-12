@@ -1,0 +1,107 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Teeny Tiny Library contributors
+
+#include "apps/TtlSettingsActivity.h"
+
+#include <Logging.h>
+#include <Memory.h>
+
+#include <algorithm>
+
+#include "activities/ActivityManager.h"
+#include "components/UITheme.h"
+#include "tta/TtaAppsSettingsActivity.h"
+
+namespace fui = freeink::ui;
+
+namespace {
+constexpr const char* kRootLabels[] = {"One Sync", "Apps Settings", "Home screen", "Account & updates"};
+}
+
+int TtlSettingsActivity::listCount() const { return widgets_ ? static_cast<int>(apps_.size()) : kRows; }
+
+const char* TtlSettingsActivity::headerTitle() const { return widgets_ ? "Home screen widgets" : "Teeny Tiny Library"; }
+
+void TtlSettingsActivity::buildScreen(UiScreen& screen) {
+  const auto& metrics = UITheme::getInstance().getMetrics();
+  screen.setContentMarginFromScreen(fui::Insets{static_cast<int16_t>(metrics.topPadding + metrics.headerHeight), 0,
+                                                static_cast<int16_t>(metrics.buttonHintsHeight), 0});
+  screen.spacer(static_cast<int16_t>(metrics.verticalSpacing));
+  rows_.assign(static_cast<size_t>(listCount()), fui::ListItem{});
+  for (int i = 0; i < listCount(); ++i) {
+    fui::ListItem& row = rows_[static_cast<size_t>(i)];
+    row.actionValue = static_cast<int16_t>(i);
+    if (!widgets_) {
+      row.label = kRootLabels[i];
+      continue;
+    }
+    const apps::AppPref* pref = apps::findPref(prefs_, apps_[static_cast<size_t>(i)].id);
+    row.label = apps_[static_cast<size_t>(i)].name;
+    row.toggle = true;
+    row.toggleChecked = !pref || pref->widget;
+  }
+  fui::ListProps props;
+  props.items = rows_.data();
+  props.count = static_cast<uint16_t>(listCount());
+  props.action = ACTION_ROW;
+  props.inputMask = fui::InputTouch;
+  syncListViewport(screen, props);
+  screen.list(props);
+}
+
+void TtlSettingsActivity::openWidgets() {
+  apps_ = tta::scanApps();
+  apps_.erase(std::remove_if(apps_.begin(), apps_.end(), [](const tta::AppEntry& entry) { return !entry.canFetch; }),
+              apps_.end());
+  prefs_ = apps::loadPrefs();
+  widgets_ = true;
+  moveSelectionTo(0);
+  requestUpdate();
+}
+
+void TtlSettingsActivity::onBackButton() {
+  if (!widgets_) {
+    finish();
+    return;
+  }
+  widgets_ = false;
+  std::vector<tta::AppEntry>().swap(apps_);
+  apps::AppPrefs().swap(prefs_);
+  moveSelectionTo(kHome);
+  requestUpdate();
+}
+
+void TtlSettingsActivity::activateIndex(const int index) {
+  if (index < 0 || index >= listCount()) return;
+  app.clearTapFlash();
+  if (widgets_) {
+    if (apps::AppPref* pref = apps::prefOf(prefs_, apps_[static_cast<size_t>(index)].id)) {
+      pref->widget = !pref->widget;
+      apps::savePrefs(prefs_);
+    }
+    requestUpdate();
+    return;
+  }
+  switch (static_cast<Row>(index)) {
+    case kOneSync:
+      activityManager.goToTtlSync(1);
+      return;
+    case kApps: {
+      auto settings = makeUniqueNoThrow<TtaAppsSettingsActivity>(renderer, mappedInput);
+      if (!settings) {
+        LOG_ERR("TTL", "OOM: apps settings");
+        return;
+      }
+      startActivityForResult(std::move(settings), [this](const ActivityResult&) { requestUpdate(); });
+      return;
+    }
+    case kHome:
+      openWidgets();
+      return;
+    case kAccount:
+      activityManager.goToTtlSync();
+      return;
+    case kRows:
+      return;
+  }
+}

@@ -25,6 +25,7 @@
 #include "MappedInputManager.h"
 #include "RecentBooksStore.h"
 #include "apps/AppRegistry.h"
+#include "apps/HomeDock.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
 #include "util/BookProgress.h"
@@ -33,6 +34,8 @@
 HomeActivity::~HomeActivity() = default;
 
 int HomeActivity::appRowCount() const { return appRows_ ? appRows_->count : 0; }
+
+int HomeActivity::dockHeight() const { return appRows_ && !coverGridUi ? apps::dockHeight(renderer, *appRows_) : 0; }
 
 int HomeActivity::menuItemToIndex(const HomeMenuItem item, const HomeMenuItem slot) const {
   int i = 0;
@@ -46,10 +49,15 @@ int HomeActivity::menuItemToIndex(const HomeMenuItem item, const HomeMenuItem sl
   // File Transfer also opens the OPDS browser, so it returns there without its slot.
   if (item == HomeMenuItem::FILE_TRANSFER || item == HomeMenuItem::OPDS_BROWSER) return i;
   ++i;
-  for (int row = 0; row < appRowCount(); ++row, ++i) {
+  const int menuRows = appRows_ ? appRows_->menuRows : 0;
+  for (int row = 0; row < menuRows; ++row, ++i) {
     if (item == appRows_->rows[row].item) return i;
   }
   if (item == HomeMenuItem::SETTINGS_MENU) return i;
+  ++i;
+  for (int row = menuRows; row < appRowCount(); ++row, ++i) {  // bottom band: widgets, then the dock
+    if (item == appRows_->rows[row].item) return i;
+  }
   return 0;
 }
 
@@ -59,9 +67,11 @@ HomeMenuItem HomeActivity::indexToMenuItem(const int idx, const HomeMenuItem slo
   if (idx == i++) return HomeMenuItem::LIBRARY;
   if (slot != HomeMenuItem::NONE && idx == i++) return slot;
   if (idx == i++) return HomeMenuItem::FILE_TRANSFER;
-  if (idx >= i && idx < i + appRowCount()) return appRows_->rows[idx - i].item;
-  i += appRowCount();
-  if (idx == i) return HomeMenuItem::SETTINGS_MENU;
+  const int menuRows = appRows_ ? appRows_->menuRows : 0;
+  if (idx >= i && idx < i + menuRows) return appRows_->rows[idx - i].item;
+  i += menuRows;
+  if (idx == i++) return HomeMenuItem::SETTINGS_MENU;
+  if (idx >= i && idx < i + appRowCount() - menuRows) return appRows_->rows[menuRows + idx - i].item;
   return HomeMenuItem::NONE;
 }
 
@@ -545,14 +555,14 @@ Rect HomeActivity::menuRect() const {
   return Rect{content.x, metrics.homeTopPadding + metrics.homeCoverTileHeight + metrics.homeMenuTopOffset,
               content.width,
               renderer.getScreenHeight() - (metrics.headerHeight + metrics.homeTopPadding + metrics.verticalSpacing +
-                                            metrics.homeMenuTopOffset + metrics.buttonHintsHeight)};
+                                            metrics.homeMenuTopOffset + metrics.buttonHintsHeight + dockHeight())};
 }
 
 HomeActivity::MenuWindow HomeActivity::menuWindow(const int rowCount, const int renderedSelected) const {
   // Ask the theme where each row lands, so any theme's row height and spacing are honoured.
   constexpr int kMinWindow = 3;  // a theme that fits fewer rows than this keeps drawing every row
   const Rect rect = menuRect();
-  const int limit = renderer.getScreenHeight() - UITheme::getInstance().getMetrics().buttonHintsHeight;
+  const int limit = renderer.getScreenHeight() - UITheme::getInstance().getMetrics().buttonHintsHeight - dockHeight();
   int visible = 0;
   while (visible < rowCount) {
     const Rect row = GUI.buttonMenuRowRect(renderer, rect, visible, 0, rowCount);
@@ -654,20 +664,24 @@ void HomeActivity::render(RenderLock&&) {
     addRow(hasPlugins ? tr(STR_PLUGINS) : tr(STR_OPDS_BROWSER), hasPlugins ? Plugins : Book);
   }
   addRow(tr(STR_FILE_TRANSFER), Transfer);
-  for (int row = 0; row < appRowCount(); ++row) addRow(appRows_->rows[row].label, appRows_->rows[row].icon);
+  for (int row = 0; row < (appRows_ ? appRows_->menuRows : 0); ++row) addRow(appRows_->rows[row].label, Blocks);
   addRow(tr(STR_SETTINGS_TITLE), Settings);
 
   const Rect menuArea = menuRect();
   const int renderedSelected =
       metrics.homeContinueReadingInMenu ? selectorIndex : selectorIndex - static_cast<int>(recentBooks.size());
-  const MenuWindow window = menuWindow(static_cast<int>(rowCount), renderedSelected);
-  const int windowSelected = renderedSelected - window.first;
-  {
-    const apps::IconSlots icons(appRows_ ? appRows_->slots : nullptr, appRows_ ? std::size(appRows_->slots) : 0);
-    GUI.drawButtonMenu(
-        renderer, menuArea, window.visible, windowSelected,
-        [&menuItems, &window](int index) { return std::string(menuItems[window.first + index]); },
-        [&menuIcons, &window](int index) { return menuIcons[window.first + index]; });
+  // Past the menu rows: the focus is in the bottom band (widgets, dock); the menu shows its last window.
+  const int bandFocus = renderedSelected - static_cast<int>(rowCount);
+  const MenuWindow window =
+      menuWindow(static_cast<int>(rowCount), std::min(renderedSelected, static_cast<int>(rowCount) - 1));
+  const int windowSelected = bandFocus >= 0 ? -1 : renderedSelected - window.first;
+  GUI.drawButtonMenu(
+      renderer, menuArea, window.visible, windowSelected,
+      [&menuItems, &window](int index) { return std::string(menuItems[window.first + index]); },
+      [&menuIcons, &window](int index) { return menuIcons[window.first + index]; });
+  if (appRows_) {
+    apps::drawDock(renderer, Rect{content.x, 0, content.width, renderer.getScreenHeight() - metrics.buttonHintsHeight},
+                   *appRows_, bandFocus);
   }
 
   const auto labels = mappedInput.mapLabels(recentBooks.empty() ? "" : tr(STR_RESUME), tr(STR_SELECT), tr(STR_DIR_UP),

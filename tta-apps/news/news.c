@@ -1,4 +1,4 @@
-// News 2.1.0 (Newspapers home with unread counts, Newspapers / Page buttons; home rows in sdk/feedhome.h).
+// News 2.2.0 (reading only: Newspapers home with unread counts, shared buttons and Home widget in sdk/feedhome.h).
 // News 2.0.0: Teeny Tiny Apps news reader (host API v4). Everything News-specific lives here: the
 // portal's news list (feed.tsv), the fair cap of 60 articles, which files to fetch (articles and
 // source logos, by version code), the newspaper headline (one 3-4 letter word big, picked by an FNV
@@ -304,7 +304,7 @@ TTL_EXPORT(tta_on_fetch) int32_t tta_on_fetch(int32_t stage, int32_t status) {
   }
   if (stage == 2 && status != TTL_FETCH_FAILED) {
     writeIndex(status == TTL_FETCH_COMPLETE);
-    fhScanIndex();  // the tile badge counts the new posts without opening the app
+    fhScanIndex(1);  // the tile badge and widget count the new posts without opening the app
   }
   return 0;
 }
@@ -333,36 +333,10 @@ TTL_EXPORT(tta_init) void tta_init(void) {
   }
 }
 
-TTL_EXPORT(tta_on_exit) void tta_on_exit(void) { fhScanIndex(); }  // tile badge = unread left
+TTL_EXPORT(tta_on_exit) void tta_on_exit(void) { fhScanIndex(1); }  // tile badge and widget = unread left
 
 TTL_EXPORT(tta_on_button) void tta_on_button(int32_t id, int32_t kind) {
-  const int32_t isLong = kind == TTL_LONG;
-  if (fhMode == FH_HOME) {
-    if (id == TTL_BTN_CONFIRM) fhHomeConfirm(isLong);  // the firmware moves the focus
-    return;
-  }
-  switch (id) {
-    case TTL_BTN_CONFIRM:  // long press: Deliver Now
-      if (isLong) {
-        ttl_view_refresh();
-      } else {
-        ttl_view_doc();
-      }
-      return;
-    case TTL_BTN_LEFT:
-      fhShowHome(TTL_STR("No news yet."));
-      return;
-    case TTL_BTN_RIGHT:
-      ttl_view_nav(TTL_VIEW_LONG_STEP, isLong ? -1 : 1);
-      break;
-    case TTL_BTN_UP:
-    case TTL_BTN_DOWN:
-      ttl_view_nav(isLong ? TTL_VIEW_SECTION_HOP : TTL_VIEW_STEP, id == TTL_BTN_UP ? -1 : 1);
-      break;
-    default:
-      return;
-  }
-  fhSaveCursor();
+  fhButton(id, kind == TTL_LONG, TTL_STR("No news yet."));
 }
 
 TTL_EXPORT(tta_on_draw) void tta_on_draw(void) {
@@ -381,10 +355,9 @@ TTL_EXPORT(tta_on_draw) void tta_on_draw(void) {
   if (fhMode == FH_POSTS) {
     ttl_ui_header(TTL_STR("Newspaper"));
     ttl_view_show();
-    ttl_ui_hints(TTL_STR("Back\nOpen\nNewspapers\nPage"));
   } else {
     ttl_ui_header(TTL_STR("Newspapers"));
     ttl_rows_show();
-    ttl_ui_hints(TTL_STR("Back\nOpen\nUp\nDown"));
   }
+  fhHints();
 }

@@ -61,6 +61,7 @@ AppPrefs parsePrefs(std::string_view text) {
     pref.badge = static_cast<uint8_t>(fieldNumber(line, 99));
     pref.badgeDay = static_cast<uint16_t>(fieldNumber(line, UINT16_MAX));
     pref.removed = nextField(line) == "1";
+    pref.widget = nextField(line) != "0";
     if (pref.removed) pref.pin = 0;
     // A second app on the same pin slot loses it.
     if (pref.pin != 0 &&
@@ -71,13 +72,24 @@ AppPrefs parsePrefs(std::string_view text) {
   return prefs;
 }
 
+bool parseWidgetLine(std::string_view text, WidgetLine& out) {
+  text = text.substr(0, text.find('\n'));
+  if (!text.empty() && text.back() == '\r') text.remove_suffix(1);
+  out.doc = nextField(text);
+  out.title = nextField(text);
+  return !out.title.empty() && tta::isSafeFileName(out.doc);
+}
+
 std::string formatPrefs(const AppPrefs& prefs) {
   std::string text(kHeader);
   text += '\n';
   for (const AppPref& pref : prefs) {
     text.append(pref.id).append("\t").append(std::to_string(pref.pin));
     text.append(pref.sync ? "\t1\t" : "\t0\t").append(std::to_string(pref.badge));
-    text.append("\t").append(std::to_string(pref.badgeDay)).append(pref.removed ? "\t1\n" : "\t0\n");
+    text.append("\t")
+        .append(std::to_string(pref.badgeDay))
+        .append(pref.removed ? "\t1" : "\t0")
+        .append(pref.widget ? "\t1\n" : "\t0\n");
   }
   return text;
 }

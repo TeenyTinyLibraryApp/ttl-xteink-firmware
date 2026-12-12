@@ -17,6 +17,8 @@ inline constexpr size_t kIconSlots = 18;  // 16 apps + TTL + spare
 
 // The flash-resident Teeny Tiny Library tile icon (book + Wi-Fi arcs), drawIcon layout.
 extern const uint8_t kTtlIcon[128];
+// Generic app icon (2x2 tiles) for an app package without System/icon.bin.
+extern const uint8_t kAppIcon[128];
 
 // Theme hook: the lent bitmap for an AppIcon value, else nullptr.
 const uint8_t* slotIcon(UIIcon icon);

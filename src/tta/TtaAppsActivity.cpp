@@ -17,12 +17,12 @@
 #include "components/UITheme.h"
 #include "fontIds.h"
 #include "tta/TtaAppActivity.h"
+#include "tta/TtaAppsSettingsActivity.h"
 #include "tta/engine/Engine.h"
 #include "ttl/TtlSystemFiles.h"
 
 namespace {
 
-constexpr unsigned long kLongPressMs = 500;  // same hold as the built-in lists
 constexpr char kPinMark[] = " \xE2\x80\xA2";
 
 }  // namespace
@@ -49,15 +49,12 @@ void TtaAppsActivity::rescan() {
   requestUpdate();
 }
 
-int TtaAppsActivity::rowCount() const { return 1 + static_cast<int>(apps_.size()) + (inbox_ > 0 ? 1 : 0); }
+int TtaAppsActivity::rowCount() const { return static_cast<int>(apps_.size()) + (inbox_ > 0 ? 1 : 0); }
 
-int TtaAppsActivity::appAt(const int row) const {
-  return row >= 1 && row <= static_cast<int>(apps_.size()) ? row - 1 : -1;
-}
+int TtaAppsActivity::appAt(const int row) const { return row >= 0 && row < static_cast<int>(apps_.size()) ? row : -1; }
 
 std::string TtaAppsActivity::rowLabel(const int row) const {
   const int index = appAt(row);
-  if (row == 0) return "One Sync";
   if (index < 0) return "Install " + std::to_string(inbox_) + " waiting";
   const tta::AppEntry& app = apps_[static_cast<size_t>(index)];
   const apps::AppPref* pref = apps::findPref(prefs_, app.id);
@@ -108,16 +105,14 @@ void TtaAppsActivity::launch() {
   startActivityForResult(std::move(activity), [this](const ActivityResult&) { rescan(); });
 }
 
-void TtaAppsActivity::togglePin() {
-  const tta::AppEntry& app = apps_[static_cast<size_t>(appAt(selected_))];
-  const apps::AppPref* pref = apps::findPref(prefs_, app.id);
-  const bool pin = !(pref && pref->pin);
-  if (!apps::setPinned(prefs_, app.id, pin)) {
-    status_ = "Home has 4 pins. Unpin one first.";
-  } else {
-    status_ = apps::savePrefs(prefs_) ? (pin ? "Pinned to Home" : "Unpinned") : "Could not save";
+void TtaAppsActivity::openSettings() {
+  auto settings = makeUniqueNoThrow<TtaAppsSettingsActivity>(
+      renderer, mappedInput, std::string(apps_[static_cast<size_t>(appAt(selected_))].id));
+  if (!settings) {
+    LOG_ERR("TTA", "OOM: app settings");
+    return;
   }
-  requestUpdate();
+  startActivityForResult(std::move(settings), [this](const ActivityResult&) { rescan(); });
 }
 
 void TtaAppsActivity::installInbox() {
@@ -138,33 +133,28 @@ void TtaAppsActivity::loop() {
     onGoHome();
     return;
   }
-  const int index = appAt(selected_);
-  const bool split = index >= 0 && apps_[static_cast<size_t>(index)].canFetch;
+  if (rowCount() == 0) return;
+  const bool app = appAt(selected_) >= 0;
   if (mappedInput.wasReleased(MappedInputManager::Button::Confirm)) {
-    const bool longPress = mappedInput.getHeldTime() >= kLongPressMs;
-    if (selected_ == 0) {
-      activityManager.goToTtlSync(1);
-    } else if (index < 0) {
+    if (!app) {
       installInbox();
-    } else if (longPress) {
-      togglePin();
-    } else if (split && syncHalf_) {
-      activityManager.goToAppFetch(apps_[static_cast<size_t>(index)].id);
+    } else if (gear_) {
+      openSettings();
     } else {
       open();
     }
     return;
   }
-  if (split && (mappedInput.wasReleased(MappedInputManager::Button::Left) ||
-                mappedInput.wasReleased(MappedInputManager::Button::Right))) {
-    syncHalf_ = mappedInput.wasReleased(MappedInputManager::Button::Right);
+  if (app && (mappedInput.wasReleased(MappedInputManager::Button::Left) ||
+              mappedInput.wasReleased(MappedInputManager::Button::Right))) {
+    gear_ = mappedInput.wasReleased(MappedInputManager::Button::Right);
     requestUpdate();
     return;
   }
   const int count = rowCount();
   const auto step = [this, count](const int direction) {
     selected_ = (selected_ + direction + count) % count;
-    syncHalf_ = false;
+    gear_ = false;
     status_.clear();
     requestUpdate();
   };
@@ -186,7 +176,6 @@ void TtaAppsActivity::render(RenderLock&&) {
   const int first = std::clamp(selected_ - visible + 1, 0, count - visible);
   const auto iconOf = [this](const int row) {
     const int index = appAt(row);
-    if (row == 0) return Wifi;
     if (index < 0) return Folder;
     return iconSlots_[static_cast<size_t>(index)] ? apps::iconSlot(static_cast<size_t>(index), Blocks)
                                                   : apps::builtinIcon(apps_[static_cast<size_t>(index)].icon);
@@ -197,11 +186,10 @@ void TtaAppsActivity::render(RenderLock&&) {
         renderer, area, visible, selected_ - first, [this, first](const int i) { return rowLabel(first + i); },
         [&iconOf, first](const int i) { return iconOf(first + i); });
     for (int i = 0; i < visible; ++i) {
-      const int index = appAt(first + i);
-      if (index < 0 || !apps_[static_cast<size_t>(index)].canFetch) continue;
+      if (appAt(first + i) < 0) continue;
       const std::string label = rowLabel(first + i);
-      GUI.drawSplitMenuRow(renderer, area, i, selected_ - first, visible, label.c_str(), "Sync",
-                           !(syncHalf_ && first + i == selected_), iconOf(first + i), Wifi);
+      GUI.drawSplitMenuRow(renderer, area, i, selected_ - first, visible, label.c_str(), "",
+                           !(gear_ && first + i == selected_), iconOf(first + i), Settings);
     }
   }
   if (!status_.empty()) {
@@ -210,13 +198,12 @@ void TtaAppsActivity::render(RenderLock&&) {
         SMALL_FONT_ID, metrics.contentSidePadding, statusY,
         renderer.truncatedText(SMALL_FONT_ID, status_.c_str(), width - 2 * metrics.contentSidePadding).c_str());
   }
-  const int index = appAt(selected_);
-  const bool split = index >= 0 && apps_[static_cast<size_t>(index)].canFetch;
+  const bool app = appAt(selected_) >= 0;
   const auto labels = mappedInput.mapLabels(tr(STR_BACK),
-                                            selected_ == 0 ? "Sync"
-                                            : index < 0    ? "Install"
-                                                           : "Open",
-                                            split ? "App" : "", split ? "Sync" : "");
+                                            !app    ? "Install"
+                                            : gear_ ? "Settings"
+                                                    : "Open",
+                                            app ? "App" : "", app ? "Settings" : "");
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
   renderer.displayBuffer(HalDisplay::FAST_REFRESH);
 }

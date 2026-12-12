@@ -1,5 +1,5 @@
 // Blogs 1.0.0 (host API v4) run on the real wasm with in-memory In/ and Out/ folders: the fetch
-// queue and retention, the list view's index, the Home unread counts and the Keep / Delete menu.
+// queue and retention, the list view's index, the Home unread counts, the shared buttons and the Home widget.
 #include <gtest/gtest.h>
 
 #include <cstring>
@@ -21,7 +21,7 @@ std::map<std::string, std::string> gIn, gOut;
 std::map<std::string, int32_t> gStore;
 std::vector<std::string> gLog, gRows;
 std::vector<int32_t> gRowCounts;
-int32_t gFocus = -1, gSource = 0, gRow = 0, gOpenSource = -1, gRefresh = 0, gBadge = -1;
+int32_t gFocus = -1, gSource = 0, gRow = 0, gOpenSource = -1, gRefresh = 0, gBadge = -1, gExit = 0;
 
 std::string nameOf(tta::HostCall& c, const int32_t* a) {
   const char* s = c.span(a[0], a[1]);
@@ -91,6 +91,12 @@ const tta::HostImport kImports[] = {
     {"view_nav", "i(ii)", 2, none, 0},
     {"view_doc", "i()", 0, none, 0},
     {"view_show", "i()", 0, none, 0},
+    {"exit", "i()", 0,
+     [](tta::HostCall&, const int32_t*) {
+       ++gExit;
+       return 0;
+     },
+     0},
     {"ui_clear", "i()", 0, none, 0},
     {"ui_header", "i(ii)", 2, none, 0},
     {"ui_hints", "i(ii)", 2, none, 0},
@@ -161,7 +167,7 @@ void reset() {
   gRows.clear();
   gRowCounts.clear();
   gFocus = -1;
-  gSource = gRow = gRefresh = 0;
+  gSource = gRow = gRefresh = gExit = 0;
   gOpenSource = gBadge = -1;
 }
 
@@ -281,48 +287,42 @@ TEST(TtaBlogsApp, IndexPutsAuthorAndCategoriesAfterTheTitle) {
   EXPECT_EQ(gStore["ixf"], static_cast<int32_t>(list().size()));
 }
 
-TEST(TtaBlogsApp, HomeShowsUnreadCountsAndAPostMenuKeepsAndDeletes) {
+TEST(TtaBlogsApp, HomeShowsUnreadCountsReadingOnlyAndWritesTheWidget) {
   reset();
   cardWithPosts();
   gIn[post('d')] = "x";
   BlogsApp app;
-  app.call("tta_init");  // builds the missing index, then Home
-  ASSERT_EQ(gRows.size(), 3u);
+  app.call("tta_init");         // builds the missing index, then Home
+  ASSERT_EQ(gRows.size(), 2u);  // no "Fetch new posts"
   EXPECT_EQ(gRows[0], "Simon");
   EXPECT_EQ(gRowCounts[0], 1);  // b unread, a read
   EXPECT_EQ(gRows[1], kRa);
   EXPECT_EQ(gRowCounts[1], 1);
-  EXPECT_EQ(gRows[2], "Fetch new posts");
   EXPECT_EQ(gBadge, 2);
   gBadge = -1;
-  app.call("tta_on_exit");  // leaving the app refreshes the tile badge
+  app.call("tta_on_exit");  // leaving the app refreshes the tile badge and the widget
   EXPECT_EQ(gBadge, 2);
+  const std::string widget = gOut["_widget.txt"];
+  EXPECT_TRUE(widget.rfind(post('b') + "\tNew post", 0) == 0 || widget.rfind(post('d') + "\tTamil", 0) == 0)
+      << widget;  // one of the two unread posts, with its index title
+  EXPECT_EQ(widget.back(), '\n');
 
-  gFocus = 2;
-  app.button(1);
-  EXPECT_EQ(gRefresh, 1);
   gFocus = 0;
-  app.button(1);  // open Simon
+  app.button(1, 1);  // long Confirm on home opens Simon (no fetch)
+  EXPECT_EQ(gRefresh, 0);
   EXPECT_EQ(gOpenSource, 0);
   EXPECT_EQ(gStore["m"], 1);
 
-  gRow = 1;  // the list focus: Simon's second post (b)
-  app.button(1, 1);
-  ASSERT_EQ(gRows.size(), 4u);
-  EXPECT_EQ(gRows[0], "# New post \xC2\xB7 Jane");
-  EXPECT_EQ(gRows[1], "Keep in Library");
-  gFocus = 1;
-  app.button(1);
-  EXPECT_EQ(gOut["keep.tsv"], id('b') + "\n");
-  app.button(1, 1);  // the menu again: already kept
-  EXPECT_EQ(gRows[1], "# Kept. In Library after TTL Sync.");
-  gFocus = 2;
-  app.button(1);  // Delete
-  EXPECT_EQ(gOut["_gone.tsv"], id('e') + "\n" + id('z') + "\n" + id('b') + "\n");
-  EXPECT_EQ(gOut["_index.tsv"].find(post('b')), std::string::npos);
-  EXPECT_EQ(gOpenSource, 0);
+  gRow = 1;
+  app.button(1, 1);  // long Confirm on a post: no menu
+  EXPECT_EQ(gStore["m"], 1);
+  EXPECT_EQ(gOut.count("keep.tsv"), 0u);
 
-  app.button(2);  // Left: back to Home
+  app.button(2);  // Left: a page back, still in Simon
+  EXPECT_EQ(gStore["m"], 1);
+  app.button(6);  // Back: up to Home
   EXPECT_EQ(gStore["m"], 0);
-  EXPECT_EQ(gRowCounts[0], 0);
+  EXPECT_EQ(gExit, 0);
+  app.button(6);  // Back on Home: leave
+  EXPECT_EQ(gExit, 1);
 }

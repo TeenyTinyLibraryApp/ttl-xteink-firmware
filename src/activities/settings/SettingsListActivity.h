@@ -12,12 +12,17 @@ class SettingsListActivity final : public UiListActivity {
   // Network after the Wi-Fi rows' silent restart.
   SettingsSection pendingSection;
 
-  std::array<freeink::ui::ListItem, SETTINGS_SECTION_COUNT> rowItems_{};
+#if TTA_ENABLED
+  static constexpr int kTtlRows = 1;  // TTL hook: "Teeny Tiny Library" first (apps/TtlSettingsActivity)
+#else
+  static constexpr int kTtlRows = 0;
+#endif
+  std::array<freeink::ui::ListItem, SETTINGS_SECTION_COUNT + kTtlRows> rowItems_{};
 
   void rebuildRows();
   void openSection(SettingsSection section);
 
-  int listCount() const override { return static_cast<int>(SETTINGS_SECTION_COUNT); }
+  int listCount() const override { return static_cast<int>(SETTINGS_SECTION_COUNT) + kTtlRows; }
   void buildScreen(UiScreen& screen) override;
   void activateIndex(int index) override;
   void onBackButton() override;

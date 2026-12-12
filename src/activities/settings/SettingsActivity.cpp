@@ -28,9 +28,6 @@
 #include "MappedInputManager.h"
 #include "OpdsServerListActivity.h"
 #include "SdCardFontSystem.h"
-#if TTA_ENABLED
-#include "tta/TtaAppsSettingsActivity.h"
-#endif
 #ifndef TTL_DISABLE_FIRMWARE_OTA
 #include "OtaUpdateActivity.h"
 #include "SdFirmwareUpdateActivity.h"
@@ -202,13 +199,6 @@ void SettingsActivity::rebuildSettings() {
   addAction(SettingsSection::Network, StrId::STR_OPDS_SERVERS, SettingAction::OPDSBrowser);
   addAction(SettingsSection::Network, StrId::STR_PLUGINS, SettingAction::Plugins);
 
-#if TTA_ENABLED
-  if (section == SettingsSection::General) {
-    SettingInfo apps = SettingInfo::Action(StrId::STR_NONE_OPT, SettingAction::AppsSettings);
-    apps.nameText = "Apps Settings";
-    settings.push_back(std::move(apps));
-  }
-#endif
   // TTL 0.1.0 is a recovery baseline: firmware update checks and SD flashing
   // stay out of the menu. USB flashing of this build is the fallback.
 #ifndef TTL_DISABLE_FIRMWARE_OTA
@@ -400,15 +390,6 @@ void SettingsActivity::toggleSelectedSetting() {
         startActivityForResult(std::move(activity), [this](const ActivityResult&) { requestUpdate(); });
         return;
       }
-#if TTA_ENABLED
-      case SettingAction::AppsSettings:
-        if (auto activity = makeUniqueNoThrow<TtaAppsSettingsActivity>(renderer, mappedInput)) {
-          startActivityForResult(std::move(activity), resultHandler);
-        } else {
-          LOG_ERR("SET", "OOM: Apps Settings");
-        }
-        return;
-#endif
       case SettingAction::HomeButton: {
         // Activities must outlive this call and are owned by the activity stack.
         auto activity = makeUniqueNoThrow<HomeButtonSettingsActivity>(renderer, mappedInput);

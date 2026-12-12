@@ -155,12 +155,12 @@ TEST(TtaView, NewsViewAppDrivesTheFirmwareList) {
   EXPECT_EQ(state.list[1].op, tta::DrawOp::View);
   EXPECT_EQ(state.list[2].op, tta::DrawOp::Hints);
 
-  ASSERT_TRUE(vm.call(tta::Export::Button, 3, 0));  // Right: Page (next page/source)
-  ASSERT_TRUE(vm.call(tta::Export::Button, 3, 1));  // long Right: previous page/source
-  ASSERT_TRUE(vm.call(tta::Export::Button, 5, 1));  // long Down: next section
+  ASSERT_TRUE(vm.call(tta::Export::Button, 3, 0));  // Right: next page
+  ASSERT_TRUE(vm.call(tta::Export::Button, 2, 0));  // Left: previous page (News 2.2.0)
+  ASSERT_TRUE(vm.call(tta::Export::Button, 5, 1));  // long Down: a page
   ASSERT_TRUE(vm.call(tta::Export::Button, 4, 0));  // Up: previous article
   const std::vector<std::pair<int, int>> expected = {
-      {tta::kViewLongStep, 1}, {tta::kViewLongStep, -1}, {tta::kViewSectionHop, 1}, {tta::kViewStep, -1}};
+      {tta::kViewLongStep, 1}, {tta::kViewLongStep, -1}, {tta::kViewLongStep, 1}, {tta::kViewStep, -1}};
   EXPECT_EQ(view.navs, expected);
   EXPECT_EQ(gStore["row"], view.row);  // the cursor ints are saved after each move
   EXPECT_EQ(gStore["src"], view.source);
@@ -168,9 +168,9 @@ TEST(TtaView, NewsViewAppDrivesTheFirmwareList) {
   ASSERT_TRUE(vm.call(tta::Export::Button, 1, 0));  // Confirm
   EXPECT_EQ(view.docs, 1);
   EXPECT_EQ(view.refreshes, 0);
-  ASSERT_TRUE(vm.call(tta::Export::Button, 1, 1));  // long Confirm: Deliver Now
-  EXPECT_EQ(view.refreshes, 1);
-  EXPECT_EQ(view.docs, 1);
+  ASSERT_TRUE(vm.call(tta::Export::Button, 1, 1));  // long Confirm: no fetch in the app (News 2.2.0)
+  EXPECT_EQ(view.refreshes, 0);
+  EXPECT_EQ(view.docs, 2);
 }
 
 TEST(TtaView, NewsMovesOnOnlyAfterAnArticleWasFinished) {
@@ -226,8 +226,8 @@ TEST(TtaView, NewsExplainsAnEmptyList) {
   ASSERT_EQ(state.list.size(), 2u);  // News 2.1.0: Newspapers home (rows view), header and hints
   EXPECT_EQ(state.list[0].op, tta::DrawOp::Header);
   EXPECT_EQ(state.list[1].op, tta::DrawOp::Hints);
-  ASSERT_TRUE(vm.call(tta::Export::Button, 1, 0));  // Confirm with no newspapers: Deliver Now
-  EXPECT_EQ(view.refreshes, 1);
+  ASSERT_TRUE(vm.call(tta::Export::Button, 1, 0));  // Confirm with no newspapers: nothing (fetch is One Sync's)
+  EXPECT_EQ(view.refreshes, 0);
   EXPECT_EQ(view.docs, 0);
 }
 

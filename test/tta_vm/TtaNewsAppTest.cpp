@@ -24,7 +24,7 @@ std::string gViewIndex, gHeader, gHints;
 std::vector<std::string> gRows;
 std::vector<int32_t> gRowCounts;
 std::vector<std::pair<int32_t, int32_t>> gNavs;
-int32_t gFocus = -1, gSource = 0, gRow = 0, gRefresh = 0, gBadge = -1, gDocs = 0;
+int32_t gFocus = -1, gSource = 0, gRow = 0, gRefresh = 0, gBadge = -1, gDocs = 0, gExit = 0;
 
 std::string nameOf(tta::HostCall& c, const int32_t* a) {
   const char* s = c.span(a[0], a[1]);
@@ -107,6 +107,12 @@ const tta::HostImport kImports[] = {
      },
      0},
     {"view_show", "i()", 0, [](tta::HostCall&, const int32_t*) { return 0; }, 0},
+    {"exit", "i()", 0,
+     [](tta::HostCall&, const int32_t*) {
+       ++gExit;
+       return 0;
+     },
+     0},
     {"ui_clear", "i()", 0, [](tta::HostCall&, const int32_t*) { return 0; }, 0},
     {"ui_header", "i(ii)", 2,
      [](tta::HostCall& c, const int32_t* a) {
@@ -191,7 +197,7 @@ void reset() {
   gRowCounts.clear();
   gNavs.clear();
   gFocus = -1;
-  gSource = gRow = gRefresh = gDocs = 0;
+  gSource = gRow = gRefresh = gDocs = gExit = 0;
   gBadge = -1;
 }
 
@@ -481,7 +487,7 @@ TEST(TtaFetchPlan, PrunesOnlyPrefixedFilesTheQueueDidNotName) {
   EXPECT_FALSE(tta::isLocalOutName("read.txt"));
 }
 
-// News 2.1.0: Newspapers home (one row per newspaper with its unread count) and Newspapers / Page.
+// News 2.2.0: Newspapers home (one row per newspaper with its unread count), reading only, shared buttons.
 TEST(TtaNewsApp, NewspapersHomeShowsUnreadCountsAndOpensOneNewspaper) {
   reset();
   NewsApp app;
@@ -494,53 +500,62 @@ TEST(TtaNewsApp, NewspapersHomeShowsUnreadCountsAndOpensOneNewspaper) {
   gStore["ixf"] = -1;
   app.init();  // no stored mode: Newspapers home
   app.call("tta_on_draw");
-  ASSERT_EQ(gRows.size(), 3u);
+  ASSERT_EQ(gRows.size(), 2u);  // no "Fetch new posts": fetching is One Sync's
   EXPECT_EQ(gRows[0], "BBC News");
   EXPECT_EQ(gRowCounts[0], 1);  // a2 unread
   EXPECT_EQ(gRows[1], "BBC Tamil");
   EXPECT_EQ(gRowCounts[1], 0);
-  EXPECT_EQ(gRows[2], "Fetch new posts");
   EXPECT_EQ(gBadge, 1);
   EXPECT_EQ(gHeader, "Newspapers");
   EXPECT_EQ(gHints, "Back\nOpen\nUp\nDown");
   EXPECT_EQ(gStore["m"], 0);
+  EXPECT_EQ(gOut.count("_widget.txt"), 0u);  // only exit and fetch write the widget
 
   gFocus = 1;
-  app.button(1);  // open BBC Tamil
+  app.button(1, 1);  // long Confirm on home: no fetch, just open
   EXPECT_EQ(gStore["m"], 1);
   EXPECT_EQ(gHeader, "Newspaper");
-  EXPECT_EQ(gHints, "Back\nOpen\nNewspapers\nPage");
+  EXPECT_EQ(gHints, "Back\nOpen\nPrev\nNext");
 
   gNavs.clear();
-  app.button(3);  // Right: Page
-  ASSERT_EQ(gNavs.size(), 1u);
-  EXPECT_EQ(gNavs[0].second, 1);
-  app.button(1);  // Confirm: open the article
+  app.button(3);     // Right: next page
+  app.button(2);     // Left: previous page
+  app.button(5, 1);  // long Down: a page
+  ASSERT_EQ(gNavs.size(), 3u);
+  EXPECT_EQ(gNavs[0], std::make_pair(1, 1));
+  EXPECT_EQ(gNavs[1], std::make_pair(1, -1));
+  EXPECT_EQ(gNavs[2], std::make_pair(1, 1));
+  EXPECT_EQ(gStore["m"], 1);  // Left stays in the newspaper
+  app.button(1);              // Confirm: open the article
   EXPECT_EQ(gDocs, 1);
-  app.button(1, 1);  // long Confirm: Deliver Now
-  EXPECT_EQ(gRefresh, 1);
+  app.button(1, 1);  // long Confirm: no Deliver Now in the app
+  EXPECT_EQ(gRefresh, 0);
 
-  app.button(2);  // Left: back to Newspapers
+  app.button(6);  // Back: up to Newspapers
   EXPECT_EQ(gStore["m"], 0);
   EXPECT_EQ(gHeader, "Newspapers");
+  EXPECT_EQ(gExit, 0);
+  app.button(6);  // Back on home: leave the app
+  EXPECT_EQ(gExit, 1);
 
-  gFocus = 2;
-  app.button(1);  // Fetch new posts
-  EXPECT_EQ(gRefresh, 2);
-  EXPECT_EQ(gStore["m"], 0);
+  app.call("tta_on_exit");  // the Home widget: the one unread article
+  EXPECT_EQ(gOut["_widget.txt"], "news-a2.epub\tTwo\n");
+  gOut["read.txt"] += "news-a2.epub\n";
+  app.call("tta_on_exit");
+  EXPECT_EQ(gOut["_widget.txt"], "");  // nothing unread: no widget
 }
 
-TEST(TtaNewsApp, NewspapersHomeWithoutNewsOffersTheFetch) {
+TEST(TtaNewsApp, NewspapersHomeWithoutNews) {
   reset();
   NewsApp app;
   app.init();
   app.call("tta_on_draw");
-  ASSERT_EQ(gRows.size(), 2u);
+  ASSERT_EQ(gRows.size(), 1u);
   EXPECT_EQ(gRows[0], "# No news yet.");
-  EXPECT_EQ(gRows[1], "Fetch new posts");
   gFocus = 0;
   app.button(1);
-  EXPECT_EQ(gRefresh, 1);
+  EXPECT_EQ(gRefresh, 0);
+  EXPECT_EQ(gStore["m"], 0);
 }
 
 // News 2.1.0 (fix B): articles and logos already on the card skip with their on-card size and no card.

@@ -37,7 +37,9 @@ class TtlSyncActivity final : public UiListActivity {
   void buildScreen(UiScreen& screen) override;
   void activateIndex(int index) override;
   bool handleCustomInput() override;
-  const char* headerTitle() const override { return screen_ == Screen::Items ? itemsHeading_.c_str() : "TTL Sync"; }
+  const char* headerTitle() const override {
+    return screen_ == Screen::Items ? itemsHeading_.c_str() : "Teeny Tiny Library";
+  }
 
   Row rowAt(int index) const;
   static const char* rowLabel(Row row);

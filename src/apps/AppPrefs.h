@@ -8,11 +8,12 @@
 #include <string_view>
 #include <vector>
 
-// Per-app device preferences in /TTL/System/Engine/apps.tsv: Home pin, One Sync, badge, and the
+// Per-app device preferences in /TTL/System/Engine/apps.tsv: Home pin, One Sync, badge, Home widget and the
 // "removed on this device" mark (fix A). Parse/format and the rules are pure (host-tested); load/save
 // are in AppPrefsFile.cpp. A missing or bad file means defaults (no pins, sync on, no badge).
 //   #ttl-apps-v1
-//   <id>\t<pin 0|1..4>\t<sync 0|1>\t<badge 0..99>\t<badgeDay 0|day>\t<removed 0|1>
+//   <id>\t<pin 0|1..4>\t<sync 0|1>\t<badge 0..99>\t<badgeDay 0|day>\t<removed 0|1>[\t<widget 0|1>]
+// (0.14.0 wrote six fields: a missing widget field reads as on.)
 namespace apps {
 
 inline constexpr uint8_t kMaxPins = 4;
@@ -23,6 +24,7 @@ struct AppPref {
   uint8_t pin = 0;        // 0 = not on Home, 1..kMaxPins = Home order
   bool sync = true;       // In One Sync (net.fetch apps)
   bool removed = false;   // removed on the device; reported to the portal, never reinstalled by sync
+  bool widget = true;     // Home widget (Settings > Teeny Tiny Library > Home screen)
   uint8_t badge = 0;      // unread count on the app's tiles
   uint16_t badgeDay = 0;  // 0 = shown until changed ("badge": "count"), else only on that local day
 };
@@ -44,6 +46,15 @@ bool setPinned(AppPrefs& prefs, std::string_view id, bool pinned);
 std::vector<std::string> pinnedIds(const AppPrefs& prefs);
 // Drops the app's row (uninstall) or turns it into a removed mark (device Remove).
 void forgetApp(AppPrefs& prefs, std::string_view id, bool markRemoved);
+
+// An app's Home widget file Out/_widget.txt (core 8): "<In/ file name>\t<title>\n", or empty when
+// there is nothing unread. The app writes it at fetch and exit, like its badge; Home only reads it.
+inline constexpr const char* kWidgetFile = "_widget.txt";
+struct WidgetLine {
+  std::string_view doc;
+  std::string_view title;
+};
+bool parseWidgetLine(std::string_view text, WidgetLine& out);
 
 // Device side (AppPrefsFile.cpp). Main loop only; the file is tiny and read whole.
 AppPrefs loadPrefs();

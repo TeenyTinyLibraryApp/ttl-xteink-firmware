@@ -7,8 +7,10 @@
 #include <Logging.h>
 #include <Memory.h>
 
+#include <algorithm>
 #include <string>
 
+#include "activities/ActivityManager.h"
 #include "activities/util/ConfirmationActivity.h"
 #include "components/UITheme.h"
 
@@ -17,6 +19,10 @@ namespace fui = freeink::ui;
 void TtaAppsSettingsActivity::onEnter() {
   reload();
   UiListActivity::onEnter();
+  if (onlyApp_.empty()) return;
+  const auto it =
+      std::find_if(apps_.begin(), apps_.end(), [this](const tta::AppEntry& entry) { return onlyApp_ == entry.id; });
+  if (it != apps_.end()) openApp(static_cast<int>(it - apps_.begin()));
 }
 
 void TtaAppsSettingsActivity::reload() {
@@ -27,7 +33,7 @@ void TtaAppsSettingsActivity::reload() {
 
 int TtaAppsSettingsActivity::listCount() const {
   if (app_ < 0) return static_cast<int>(apps_.size());
-  return apps_[static_cast<size_t>(app_)].canFetch ? 3 : 2;
+  return apps_[static_cast<size_t>(app_)].canFetch ? 4 : 2;
 }
 
 const char* TtaAppsSettingsActivity::headerTitle() const {
@@ -35,8 +41,9 @@ const char* TtaAppsSettingsActivity::headerTitle() const {
 }
 
 TtaAppsSettingsActivity::Row TtaAppsSettingsActivity::appRow(const int index) const {
-  if (index == 0) return kPin;
-  return index == 1 && apps_[static_cast<size_t>(app_)].canFetch ? kSync : kRemove;
+  static constexpr Row kFetchRows[] = {kPin, kSync, kSyncNow, kRemove};
+  if (apps_[static_cast<size_t>(app_)].canFetch) return kFetchRows[index];
+  return index == 0 ? kPin : kRemove;
 }
 
 void TtaAppsSettingsActivity::buildScreen(UiScreen& screen) {
@@ -66,6 +73,9 @@ void TtaAppsSettingsActivity::buildScreen(UiScreen& screen) {
         row.toggle = true;
         row.toggleChecked = !pref || pref->sync;
         break;
+      case kSyncNow:
+        row.label = "Sync this app now";
+        break;
       case kRemove:
         row.label = "Remove app";
         break;
@@ -88,7 +98,7 @@ void TtaAppsSettingsActivity::openApp(const int index) {
 }
 
 void TtaAppsSettingsActivity::onBackButton() {
-  if (app_ < 0) {
+  if (app_ < 0 || !onlyApp_.empty()) {
     finish();
     return;
   }
@@ -110,6 +120,9 @@ void TtaAppsSettingsActivity::activateIndex(const int index) {
     case kSync:
       if (apps::AppPref* row = apps::prefOf(prefs_, id)) row->sync = !row->sync;
       break;
+    case kSyncNow:
+      activityManager.goToAppFetch(id);  // the fetch run; the device restarts into the app after it
+      return;
     case kRemove:
       return confirmRemove();
   }
@@ -133,6 +146,7 @@ void TtaAppsSettingsActivity::confirmRemove() {
       apps::forgetApp(prefs, id, /*markRemoved=*/true);  // the next sync reports it; the portal stops sending it
       apps::savePrefs(prefs);
       app_ = -1;
+      if (!onlyApp_.empty()) return finish();  // the gear's app is gone: back to the Apps page
     }
     reload();
     moveSelectionTo(0);

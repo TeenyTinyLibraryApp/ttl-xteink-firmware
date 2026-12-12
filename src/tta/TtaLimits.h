@@ -44,8 +44,8 @@ inline constexpr uint32_t kMaxInFileBytes = kMaxOutFileBytes;
 inline constexpr uint8_t kMaxInFiles = kMaxOutFiles;
 // Manifest minCore is compared with this (4 = v2 + view_refresh + next-unread, 5 = host API v3: engine
 // counters, clock, rows view, badge, generic In/Out sync, 6 = net.fetch, 7 = icon.bin, "badge": "count",
-// per-app badges and Home pins).
-inline constexpr uint16_t kCoreBuild = 7;
+// per-app badges and Home pins, 8 = "back": "app" (TTL_BTN_BACK) and the Home widget file Out/_widget.txt).
+inline constexpr uint16_t kCoreBuild = 8;
 inline constexpr uint32_t kIconBytes = 128;  // System/icon.bin: 32x32, 1 bit, MSB first, 0 = ink
 inline constexpr uint8_t kAbi = 4;           // host API version; manifest abi must be <= this
 inline constexpr const char* kAppsRoot = "/TTL/System/Apps/";
