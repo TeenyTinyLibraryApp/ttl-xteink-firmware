@@ -36,7 +36,7 @@ void copyText(char* out, const size_t capacity, const std::string_view text) {
 
 #if TTA_ENABLED
 // A widget file is one short line; a longer one (Tamil titles are 3 bytes a letter) is read up to here.
-constexpr uint32_t kWidgetFileMax = 512;  // source + a 3-line Tamil title
+constexpr uint32_t kWidgetFileMax = 512;  // source + a long Tamil title
 
 // The dock's apps: indexes into `apps`, in dock order.
 std::vector<size_t> dockApps(const AppPrefs& prefs, const std::vector<tta::AppEntry>& apps) {

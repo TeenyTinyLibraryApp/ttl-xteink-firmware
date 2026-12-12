@@ -10,8 +10,8 @@ class GfxRenderer;
 
 // Home's widget boxes (TTL layer), between the current-book area and the menu: one box per app with the
 // widget on and an unread item (Settings > Teeny Tiny Library > Home screen). Each box: the feed's source
-// (news source or blog name) at the top left in the tiny font, then the item's title wrapped to 3 lines,
-// "..." on line 3. Thin rounded border, the focused box filled light gray. No widgets = no space taken.
+// (news source or blog name) at the top left in the tiny font, then the item's title wrapped to 2 lines,
+// "..." on line 2. Thin rounded border, the focused box filled light gray. No widgets = no space taken.
 namespace apps {
 
 // Height of the widget band including the gaps around it (0 without widgets).

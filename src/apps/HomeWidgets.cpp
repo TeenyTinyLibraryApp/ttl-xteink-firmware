@@ -13,7 +13,7 @@
 namespace apps {
 namespace {
 
-constexpr int kLines = 3;
+constexpr int kLines = 2;  // Raja 12 Dec: 2 title lines per box so more menu rows fit
 constexpr int kPadX = 12;
 constexpr int kPadY = 6;
 constexpr int kGap = 8;  // between the boxes, and below the band
