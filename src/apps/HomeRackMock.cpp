@@ -68,6 +68,7 @@ constexpr int kRadius = 6;
 
 Scene gScene = Scene::None;
 bool gB = false;
+bool gC = false;
 int gSel = 0;
 
 int perPage() { return gB ? 24 : 9; }
@@ -243,6 +244,175 @@ void drawB(const GfxRenderer& r, int total) {
   if (total) caption(r, top + kRows * rowH + 10, gSel);
 }
 
+// ---- Option C: mixed bookshelf (spines, one face-out cover per shelf, flat stacks, a plant in leftover space).
+enum class Slot : uint8_t { Spine, Face, Stack };
+
+struct CSlot {
+  uint8_t book;
+  Slot kind;
+};
+
+struct CShelf {
+  CSlot slots[10];
+  uint8_t count;
+};
+
+// Mock layout of Raja's 28 books over 2 pages x 3 shelves, in visual left-to-right order.
+constexpr CShelf kCShelves[6] = {
+    {{{0, Slot::Spine}, {1, Slot::Spine}, {2, Slot::Spine}, {3, Slot::Spine}, {6, Slot::Face}, {4, Slot::Spine},
+      {5, Slot::Spine}, {7, Slot::Spine}},
+     8},
+    {{{8, Slot::Spine}, {10, Slot::Spine}, {11, Slot::Spine}, {12, Slot::Spine}, {14, Slot::Face}, {9, Slot::Stack},
+      {13, Slot::Stack}, {15, Slot::Stack}},
+     8},
+    {{{16, Slot::Spine}, {18, Slot::Spine}, {17, Slot::Stack}, {21, Slot::Stack}, {22, Slot::Stack}, {19, Slot::Spine},
+      {20, Slot::Face}, {23, Slot::Spine}},
+     8},
+    {{{24, Slot::Spine}, {25, Slot::Face}, {26, Slot::Stack}, {27, Slot::Stack}}, 4},
+    {{{0, Slot::Spine}}, 0},
+    {{{0, Slot::Spine}}, 0},
+};
+
+constexpr int kCSpineW = 40;
+constexpr int kCSpineH = 160;
+constexpr int kCFaceW = 100;
+constexpr int kCFaceH = 150;
+constexpr int kCStackW = 160;
+constexpr int kCStackH = 30;
+constexpr int kCGap = 6;
+constexpr int kCPlantW = 40;
+
+int cSlotWidth(const Slot kind) {
+  return kind == Slot::Spine ? kCSpineW : (kind == Slot::Face ? kCFaceW : kCStackW);
+}
+
+// A small line-art plant: pot, stem and four leaves.
+void drawPlant(const GfxRenderer& r, int cx, int shelfY) {
+  const int potTop = shelfY - 18;
+  r.drawRect(cx - 12, potTop, 24, 18, 1, true);
+  r.drawLine(cx - 14, potTop, cx + 13, potTop, true);
+  r.drawLine(cx - 13, potTop + 1, cx + 12, potTop + 1, true);
+  const int stemTop = potTop - 40;
+  r.drawLine(cx, potTop, cx, stemTop + 6, true);
+  // Leaves: pointed ovals drawn as two arcs each.
+  const auto leaf = [&](int tipX, int tipY, int baseX, int baseY) {
+    const int mx = (tipX + baseX) / 2;
+    const int my = (tipY + baseY) / 2;
+    r.drawLine(tipX, tipY, mx - 4, my - 3, true);
+    r.drawLine(mx - 4, my - 3, baseX, baseY, true);
+    r.drawLine(tipX, tipY, mx + 4, my + 3, true);
+    r.drawLine(mx + 4, my + 3, baseX, baseY, true);
+  };
+  leaf(cx, stemTop, cx, stemTop + 20);          // top leaf
+  leaf(cx - 17, stemTop + 8, cx, stemTop + 24);  // left leaf
+  leaf(cx + 17, stemTop + 8, cx, stemTop + 24);  // right leaf
+}
+
+void drawCSpine(const GfxRenderer& r, int book, int x, int shelfY) {
+  const Book& b = kBooks[book];
+  const int sh = kCSpineH - (book * 7) % 3 * 8;
+  const int sy = shelfY - sh;
+  if (book == gSel) selection(r, x - 3, sy - 7, kCSpineW + 6, sh + 7);
+  r.fillRect(x, sy, kCSpineW, sh, false);
+  r.drawRect(x, sy, kCSpineW, sh, 1, true);
+  r.drawLine(x + 3, sy + 8, x + kCSpineW - 4, sy + 8, true);
+  r.drawLine(x + 3, sy + sh - 9, x + kCSpineW - 4, sy + sh - 9, true);
+  const std::string t = r.truncatedText(SMALL_FONT_ID, b.title, sh - 30);
+  const int tw = r.getTextWidth(SMALL_FONT_ID, t.c_str());
+  const int th = r.getLineHeight(SMALL_FONT_ID);
+  r.drawTextRotated90CW(SMALL_FONT_ID, x + (kCSpineW - th) / 2, sy + 16 + tw, t.c_str(), true);
+  if (b.progress >= 100) {
+    readMark(r, x, sy, kCSpineW);
+  } else {
+    progressUnder(r, x + 1, shelfY, kCSpineW - 2, b.progress);
+  }
+}
+
+// Face-out cover standing on a small stand: a ledge line with two short feet.
+void drawCFace(const GfxRenderer& r, int book, int x, int shelfY) {
+  constexpr int kStand = 10;
+  const int cy = shelfY - kStand - kCFaceH;
+  if (book == gSel) selection(r, x - 7, cy - 7, kCFaceW + 14, kCFaceH + kStand + 7);
+  if (!drawCover(r, book, x, cy, kCFaceW, kCFaceH, "a")) textCover(r, book, x, cy, kCFaceW, kCFaceH);
+  r.drawRect(x, cy, kCFaceW, kCFaceH, 1, true);
+  if (kBooks[book].progress >= 100) readMark(r, x, cy, kCFaceW);
+  const int ledge = cy + kCFaceH;
+  r.fillRect(x - 8, ledge, kCFaceW + 16, 3, true);  // stand ledge
+  r.drawLine(x - 8, ledge + 3, x + 2, shelfY - 1, true);  // slanted feet
+  r.drawLine(x + kCFaceW + 7, ledge + 3, x + kCFaceW - 3, shelfY - 1, true);
+  progressUnder(r, x, shelfY, kCFaceW, kBooks[book].progress);
+}
+
+// One book lying flat in a stack; the title reads normally.
+void drawCFlat(const GfxRenderer& r, int book, int x, int y) {
+  const Book& b = kBooks[book];
+  if (book == gSel) selection(r, x - 6, y - 5, kCStackW + 12, kCStackH + 10);
+  // Stacked books touch, so the selected one shows the dotted background inside its frame.
+  if (book == gSel) {
+    r.fillRect(x, y, kCStackW, kCStackH, false);
+    selection(r, x + 1, y + 1, kCStackW - 2, kCStackH - 2);
+  } else {
+    r.fillRect(x, y, kCStackW, kCStackH, false);
+  }
+  r.drawRect(x, y, kCStackW, kCStackH, 1, true);
+  r.drawLine(x + 5, y + 1, x + 5, y + kCStackH - 2, true);  // spine edge of the lying book
+  const int textX = x + 12;
+  const std::string t = r.truncatedText(SMALL_FONT_ID, b.title, x + kCStackW - 8 - textX);
+  r.drawText(SMALL_FONT_ID, textX, y + (kCStackH - r.getLineHeight(SMALL_FONT_ID)) / 2, t.c_str(), true);
+  if (b.progress >= 100) {
+    readMark(r, x, y, kCStackW);
+  } else if (b.progress > 0) {
+    r.fillRect(x + 1, y + kCStackH - 4, (kCStackW - 2) * b.progress / 100, 3, true);
+  }
+}
+
+void drawC(const GfxRenderer& r) {
+  constexpr int kRows = 3;
+  // Page of the selected book.
+  int selShelf = 0;
+  for (int s = 0; s < 6; ++s)
+    for (int k = 0; k < kCShelves[s].count; ++k)
+      if (kCShelves[s].slots[k].book == gSel) selShelf = s;
+  const int page = selShelf / kRows;
+  int pages = 1;
+  for (int s = 0; s < 6; ++s)
+    if (kCShelves[s].count > 0) pages = s / kRows + 1;
+  header(r, page, pages, kCount);
+  const int top = kTop + 38;
+  const int rowH = 190;
+  for (int row = 0; row < kRows; ++row) {
+    const CShelf& shelf = kCShelves[page * kRows + row];
+    const int shelfY = top + row * rowH + kCSpineH + 6;
+    shelfLine(r, shelfY);
+    int x = kLeft + 4;
+    for (int k = 0; k < shelf.count;) {
+      const CSlot& slot = shelf.slots[k];
+      if (slot.kind == Slot::Stack) {
+        int n = 0;
+        while (k + n < shelf.count && shelf.slots[k + n].kind == Slot::Stack) ++n;
+        for (int j = 0; j < n; ++j) {
+          drawCFlat(r, shelf.slots[k + j].book, x, shelfY - (n - j) * kCStackH);
+        }
+        x += kCStackW + kCGap;
+        k += n;
+        continue;
+      }
+      if (slot.kind == Slot::Face) {
+        drawCFace(r, slot.book, x, shelfY);
+      } else {
+        drawCSpine(r, slot.book, x, shelfY);
+      }
+      x += cSlotWidth(slot.kind) + kCGap;
+      ++k;
+    }
+    // Plant only in space too small for another book.
+    const int left = kLeft + kWidth - 4 - x;
+    if (shelf.count > 0 && left >= kCPlantW && left < kCStackW) drawPlant(r, x + left / 2, shelfY);
+    if (shelf.count > 0 && left >= kCStackW) drawPlant(r, x + left / 2, shelfY);  // mock: no more books left
+  }
+  caption(r, top + kRows * rowH + 10, gSel);
+}
+
 void drawEmpty(const GfxRenderer& r) {
   header(r, 0, 1, 0);
   const int top = kTop + 38;
@@ -268,8 +438,11 @@ void begin(GfxRenderer& renderer) {
   const int n = file.read(buf, sizeof(buf) - 1);
   if (n <= 0) return;
   gB = buf[0] == 'B';
+  gC = buf[0] == 'C';
   gScene = std::strstr(buf, "empty") ? Scene::Empty : (std::strstr(buf, "page2") ? Scene::Page2 : Scene::Select);
-  if (gScene == Scene::Page2) {
+  if (gC) {
+    gSel = std::strstr(buf, "stack") ? 21 : (gScene == Scene::Page2 ? 25 : 6);
+  } else if (gScene == Scene::Page2) {
     gSel = gB ? 25 : 13;
   } else {
     gSel = gB ? 6 : 6;  // Dune, 62% read
@@ -286,6 +459,8 @@ void draw(const GfxRenderer& renderer) {
   const int total = books();
   if (total == 0) {
     drawEmpty(renderer);
+  } else if (gC) {
+    drawC(renderer);
   } else if (gB) {
     drawB(renderer, total);
   } else {
