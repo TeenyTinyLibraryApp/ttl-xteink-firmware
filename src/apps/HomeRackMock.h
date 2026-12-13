@@ -12,6 +12,7 @@ namespace apps::rackmock {
 enum class Scene : unsigned char { None, Select, Page2, Empty };
 
 Scene scene();          // None when the mock file is missing
+bool optionD();
 bool optionB();
 void begin(GfxRenderer& renderer);
 void draw(const GfxRenderer& renderer);

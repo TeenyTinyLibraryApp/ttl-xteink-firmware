@@ -9,6 +9,7 @@
 #include <GfxRenderer.h>
 #include <HalStorage.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -69,6 +70,7 @@ constexpr int kRadius = 6;
 Scene gScene = Scene::None;
 bool gB = false;
 bool gC = false;
+bool gD = false;
 int gSel = 0;
 
 int perPage() { return gB ? 24 : 9; }
@@ -126,7 +128,7 @@ void textCover(const GfxRenderer& r, int index, int x, int y, int w, int h) {
   r.drawRect(x, y, w, h, 1, true);
   // Mock: a single long word is split by hand ("Franken-" / "stein").
   std::string title = kBooks[index].title;
-  if (index == 7) title = "Franken- stein";
+  if (index == 7) title = "Franken-\nstein";
   auto lines = r.wrappedText(SMALL_FONT_ID, title.c_str(), w - 12, 5);
   const int lh = r.getLineHeight(SMALL_FONT_ID);
   int ty = y + (h - lh * static_cast<int>(lines.size())) / 2;
@@ -413,6 +415,195 @@ void drawC(const GfxRenderer& r) {
   caption(r, top + kRows * rowH + 10, gSel);
 }
 
+// ---- Option D: illustrated bookshelf with 3D shelf bars, shelf group labels and solid-black selection.
+struct DShelf {
+  CSlot slots[10];
+  uint8_t count;
+  const char* label;
+};
+
+// Mock groups by portal folder: "All books" (no folder, 19), "English" (3), "Tamil" (6).
+constexpr DShelf kDShelves[6] = {
+    {{{0, Slot::Spine}, {1, Slot::Spine}, {3, Slot::Spine}, {6, Slot::Face}, {4, Slot::Spine}, {8, Slot::Spine},
+      {10, Slot::Spine}},
+     7,
+     "All books"},
+    {{{11, Slot::Spine}, {12, Slot::Spine}, {14, Slot::Face}, {9, Slot::Stack}, {15, Slot::Stack}, {17, Slot::Stack}},
+     6,
+     "All books"},
+    {{{16, Slot::Spine}, {18, Slot::Spine}, {21, Slot::Stack}, {22, Slot::Stack}, {19, Slot::Spine}, {20, Slot::Face}},
+     6,
+     "All books"},
+    {{{2, Slot::Spine}, {7, Slot::Face}, {13, Slot::Spine}}, 3, "English"},
+    {{{23, Slot::Spine}, {5, Slot::Spine}, {24, Slot::Spine}, {25, Slot::Face}, {26, Slot::Stack}, {27, Slot::Stack}},
+     6,
+     "Tamil"},
+    {{{0, Slot::Spine}}, 0, ""},
+};
+
+constexpr int kDSpineW = 42;
+constexpr int kDSpineH = 150;
+constexpr int kDFaceW = 100;
+constexpr int kDFaceH = 150;
+constexpr int kDStackW = 160;
+constexpr int kDStackH = 30;
+constexpr int kDGap = 6;
+constexpr int kDBarTop = 4;    // light top face
+constexpr int kDBarFront = 18; // dark front edge with the label
+
+// Header: open-book icon + bold "Books", page "1 / 2" under the battery at the right.
+void drawDHeader(const GfxRenderer& r, int page, int pages) {
+  const int x = kLeft;
+  const int y = kTop + 8;
+  const int w = 13;
+  const int h = 17;
+  r.drawLine(x + w, y + 3, x + w, y + h, true);
+  r.drawLine(x + w, y + 3, x + 2, y, true);
+  r.drawLine(x + 2, y, x + 2, y + h - 3, true);
+  r.drawLine(x + 2, y + h - 3, x + w, y + h, true);
+  r.drawLine(x + w, y + 3, x + 2 * w - 2, y, true);
+  r.drawLine(x + 2 * w - 2, y, x + 2 * w - 2, y + h - 3, true);
+  r.drawLine(x + 2 * w - 2, y + h - 3, x + w, y + h, true);
+  r.drawText(NOTOSANS_18_FONT_ID, x + 2 * w + 8, y - 6, "Books", true, EpdFontFamily::BOLD);
+  char right[16];
+  std::snprintf(right, sizeof(right), "%d / %d", page + 1, pages);
+  r.drawText(SMALL_FONT_ID, kLeft + kWidth - r.getTextWidth(SMALL_FONT_ID, right), y + 24, right, true);
+}
+
+// Wooden shelf bar: light-grey top face, dark front edge with the group label, soft shadow below.
+void drawDShelf(const GfxRenderer& r, int y, const char* label) {
+  r.fillRectDither(kLeft, y, kWidth, kDBarTop, Color::LightGray);
+  r.drawLine(kLeft, y, kLeft + kWidth - 1, y, true);
+  const int front = y + kDBarTop;
+  r.fillRect(kLeft, front, kWidth, kDBarFront, true);
+  r.fillRectDither(kLeft, front + kDBarFront + 1, kWidth, 3, Color::LightGray);
+  if (label && label[0]) {
+    const int tw = r.getTextWidth(SMALL_FONT_ID, label);
+    const int th = r.getLineHeight(SMALL_FONT_ID);
+    r.drawText(SMALL_FONT_ID, kLeft + (kWidth - tw) / 2, front + (kDBarFront - th) / 2, label, false);
+  }
+}
+
+// Short horizontal lines near the bottom of a spine.
+void spineLines(const GfxRenderer& r, int x, int bottom, int w, bool white) {
+  r.drawLine(x + 8, bottom - 14, x + w - 9, bottom - 14, !white);
+  r.drawLine(x + 8, bottom - 9, x + w - 9, bottom - 9, !white);
+}
+
+void drawDSpine(const GfxRenderer& r, int book, int x, int shelfY) {
+  const Book& b = kBooks[book];
+  const int sh = kDSpineH - (book * 7) % 3 * 8;
+  const int sy = shelfY - sh;
+  const bool sel = book == gSel;
+  r.fillRoundedRect(x, sy, kDSpineW, sh, 5, true, true, false, false, sel ? Color::Black : Color::White);
+  r.drawRoundedRect(x, sy, kDSpineW, sh, 1, 5, true, true, false, false, true);
+  if (!sel) r.fillRectDither(x + kDSpineW - 4, sy + 5, 3, sh - 6, Color::LightGray);  // depth edge
+  const std::string t = r.truncatedText(UI_10_FONT_ID, b.title, sh - 40, EpdFontFamily::BOLD);
+  const int tw = r.getTextWidth(UI_10_FONT_ID, t.c_str(), EpdFontFamily::BOLD);
+  const int th = r.getLineHeight(UI_10_FONT_ID);
+  r.drawTextRotated90CW(UI_10_FONT_ID, x + (kDSpineW - 3 - th) / 2, sy + 12 + tw, t.c_str(), !sel,
+                        EpdFontFamily::BOLD);
+  spineLines(r, x, sy + sh, kDSpineW, sel);
+  if (b.progress >= 100) {
+    readMark(r, x, sy, kDSpineW);
+  } else if (b.progress > 0 && !sel) {
+    r.fillRect(x + 1, shelfY - 3, (kDSpineW - 2) * b.progress / 100, 3, true);
+  }
+}
+
+void drawDFace(const GfxRenderer& r, int book, int x, int shelfY) {
+  const int cy = shelfY - kDFaceH;
+  if (!drawCover(r, book, x, cy, kDFaceW, kDFaceH, "a")) textCover(r, book, x, cy, kDFaceW, kDFaceH);
+  r.drawRect(x, cy, kDFaceW, kDFaceH, 1, true);
+  if (book == gSel) {  // thick black frame outside the cover
+    r.drawRect(x - 5, cy - 5, kDFaceW + 10, kDFaceH + 5, true);
+    r.fillRect(x - 5, cy - 5, kDFaceW + 10, 5, true);
+    r.fillRect(x - 5, cy - 5, 5, kDFaceH + 5, true);
+    r.fillRect(x + kDFaceW, cy - 5, 5, kDFaceH + 5, true);
+  }
+  if (kBooks[book].progress >= 100) readMark(r, x, cy, kDFaceW);
+}
+
+void drawDFlat(const GfxRenderer& r, int book, int x, int y) {
+  const Book& b = kBooks[book];
+  const bool sel = book == gSel;
+  r.fillRoundedRect(x, y, kDStackW, kDStackH, 5, sel ? Color::Black : Color::White);
+  r.drawRoundedRect(x, y, kDStackW, kDStackH, 1, 5, true);
+  r.drawLine(x + 7, y + 2, x + 7, y + kDStackH - 3, !sel);
+  const int textX = x + 14;
+  const std::string t = r.truncatedText(UI_10_FONT_ID, b.title, x + kDStackW - 8 - textX, EpdFontFamily::BOLD);
+  r.drawText(UI_10_FONT_ID, textX, y + (kDStackH - r.getLineHeight(UI_10_FONT_ID)) / 2, t.c_str(), !sel,
+             EpdFontFamily::BOLD);
+  if (b.progress >= 100) readMark(r, x, y, kDStackW);
+}
+
+// Bottom block: big bold title, author, % with a small rounded progress bar.
+void drawDCaption(const GfxRenderer& r, int y, int book) {
+  const Book& b = kBooks[book];
+  // Big titles in Noto Sans 18; Tamil titles use the UI font, which falls back to the Tamil SD font.
+  const bool tamil = ttl::ttlNeedsTamilFont("", b.title);
+  const int tf = tamil ? UI_12_FONT_ID : NOTOSANS_18_FONT_ID;
+  const int ty = tamil ? y + 4 : y;
+  const std::string title = r.truncatedText(tf, b.title, kWidth - 80, EpdFontFamily::BOLD);
+  r.drawText(tf, kLeft, ty, title.c_str(), true, EpdFontFamily::BOLD);
+  if (b.author[0]) {
+    const std::string author = r.truncatedText(UI_10_FONT_ID, b.author, kWidth - 80);
+    r.drawText(UI_10_FONT_ID, kLeft, y + r.getLineHeight(NOTOSANS_18_FONT_ID) + 2, author.c_str(), true);
+  }
+  char pct[8];
+  std::snprintf(pct, sizeof(pct), "%u%%", b.progress);
+  const int px = kLeft + kWidth - 60;
+  r.drawText(UI_12_FONT_ID, kLeft + kWidth - r.getTextWidth(UI_12_FONT_ID, pct, EpdFontFamily::BOLD), y + 2, pct, true,
+             EpdFontFamily::BOLD);
+  const int by = y + 8 + r.getLineHeight(UI_12_FONT_ID);
+  r.drawRoundedRect(px, by, 60, 8, 1, 4, true);
+  if (b.progress > 0) r.fillRoundedRect(px + 1, by + 1, std::max(6, 58 * b.progress / 100), 6, 3, Color::Black);
+}
+
+void drawD(const GfxRenderer& r) {
+  constexpr int kRows = 3;
+  int selShelf = 0;
+  for (int s = 0; s < 6; ++s)
+    for (int k = 0; k < kDShelves[s].count; ++k)
+      if (kDShelves[s].slots[k].book == gSel) selShelf = s;
+  const int page = selShelf / kRows;
+  int pages = 1;
+  for (int s = 0; s < 6; ++s)
+    if (kDShelves[s].count > 0) pages = s / kRows + 1;
+  drawDHeader(r, page, pages);
+  const int top = kTop + 52;
+  const int rowH = 186;
+  for (int row = 0; row < kRows; ++row) {
+    const DShelf& shelf = kDShelves[page * kRows + row];
+    const int shelfY = top + row * rowH + kDSpineH + 4;
+    if (shelf.count > 0 || row == 0) drawDShelf(r, shelfY, shelf.label);
+    int x = kLeft + 8;
+    for (int k = 0; k < shelf.count;) {
+      const CSlot& slot = shelf.slots[k];
+      if (slot.kind == Slot::Stack) {
+        int n = 0;
+        while (k + n < shelf.count && shelf.slots[k + n].kind == Slot::Stack) ++n;
+        for (int j = 0; j < n; ++j) drawDFlat(r, shelf.slots[k + j].book, x, shelfY - (n - j) * kDStackH);
+        x += kDStackW + kDGap;
+        k += n;
+        continue;
+      }
+      if (slot.kind == Slot::Face) {
+        drawDFace(r, slot.book, x, shelfY);
+        x += kDFaceW + kDGap + 4;
+      } else {
+        drawDSpine(r, slot.book, x, shelfY);
+        x += kDSpineW + kDGap;
+      }
+      ++k;
+    }
+    if (shelf.count > 0) {
+      // progress on face-out covers: thin line on the shelf's top face
+    }
+  }
+  drawDCaption(r, top + kRows * rowH + 8, gSel);
+}
+
 void drawEmpty(const GfxRenderer& r) {
   header(r, 0, 1, 0);
   const int top = kTop + 38;
@@ -429,6 +620,7 @@ void drawEmpty(const GfxRenderer& r) {
 
 Scene scene() { return gScene; }
 bool optionB() { return gB; }
+bool optionD() { return gD; }
 int books() { return gScene == Scene::Empty ? 0 : kCount; }
 
 void begin(GfxRenderer& renderer) {
@@ -439,8 +631,11 @@ void begin(GfxRenderer& renderer) {
   if (n <= 0) return;
   gB = buf[0] == 'B';
   gC = buf[0] == 'C';
+  gD = buf[0] == 'D';
   gScene = std::strstr(buf, "empty") ? Scene::Empty : (std::strstr(buf, "page2") ? Scene::Page2 : Scene::Select);
-  if (gC) {
+  if (gD) {
+    gSel = std::strstr(buf, "stack") ? 21 : (gScene == Scene::Page2 ? 25 : 6);
+  } else if (gC) {
     gSel = std::strstr(buf, "stack") ? 21 : (gScene == Scene::Page2 ? 25 : 6);
   } else if (gScene == Scene::Page2) {
     gSel = gB ? 25 : 13;
@@ -459,6 +654,8 @@ void draw(const GfxRenderer& renderer) {
   const int total = books();
   if (total == 0) {
     drawEmpty(renderer);
+  } else if (gD) {
+    drawD(renderer);
   } else if (gC) {
     drawC(renderer);
   } else if (gB) {
