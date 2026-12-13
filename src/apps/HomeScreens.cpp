@@ -20,14 +20,11 @@ namespace apps {
 namespace {
 
 constexpr int kSection = 12;  // between the book card, the boxes and the numbers
-constexpr int kTileGap = 8;   // between tiles
 constexpr int kRadius = 8;
 constexpr int kDot = 8;
 constexpr int kDotGap = 10;
 constexpr int kDotsZone = 28;  // above the button hints
 constexpr int kBigFont = NOTOSANS_18_FONT_ID;
-constexpr int kTileScale = 2;                          // the 32 px icon drawn at 64 px
-constexpr int kTileBox = kIconSize * kTileScale + 20;  // same square box on every tile
 
 int hintsTop(const GfxRenderer& renderer) {
   return renderer.getScreenHeight() - UITheme::getInstance().getMetrics().buttonHintsHeight;
@@ -78,23 +75,21 @@ void drawStats(const GfxRenderer& renderer, const Rect& box, const HomeStats& st
            "articles, 7 days");
 }
 
-void drawTile(const GfxRenderer& renderer, const Rect& rect, const char* label, const uint8_t* icon, const bool dot,
-              const bool focused) {
-  if (focused) renderer.fillRoundedRect(rect.x, rect.y, rect.width, rect.height, kRadius, Color::LightGray);
-  renderer.drawRoundedRect(rect.x, rect.y, rect.width, rect.height, 1, kRadius, true);
-  const int labelH = renderer.getLineHeight(UI_10_FONT_ID);
-  constexpr int kGapIconLabel = 16;
-  const int groupH = kTileBox + kGapIconLabel + labelH;
-  const int top = rect.y + (rect.height - groupH) / 2;
-  const int iconX = rect.x + (rect.width - kTileBox) / 2;
-  renderer.drawRoundedRect(iconX, top, kTileBox, kTileBox, 3, 12, true);
-  if (icon)
-    drawIconBits(renderer, iconX + (kTileBox - kIconSize * kTileScale) / 2,
-                 top + (kTileBox - kIconSize * kTileScale) / 2, icon, kTileScale);
-  if (dot) renderer.fillRect(iconX + kTileBox - 6, top - 2, 10, 10, true);
-  const std::string text = renderer.truncatedText(UI_10_FONT_ID, label, rect.width - 16);
-  renderer.drawText(UI_10_FONT_ID, rect.x + (rect.width - renderer.getTextWidth(UI_10_FONT_ID, text.c_str())) / 2,
-                    top + kTileBox + kGapIconLabel, text.c_str(), true);
+// Home 2: one menu row, icon then label, both centred on the row's middle line.
+void drawRow(const GfxRenderer& renderer, const Rect& rect, const char* label, const uint8_t* icon, const bool dot,
+             const bool focused) {
+  constexpr int kPadX = 16;
+  constexpr int kIconGap = 14;
+  constexpr int kRadiusRow = 6;
+  if (focused) renderer.fillRoundedRect(rect.x, rect.y, rect.width, rect.height, kRadiusRow, Color::LightGray);
+  const int iconX = rect.x + kPadX;
+  const int iconY = rect.y + (rect.height - kIconSize) / 2;
+  if (icon) drawIconBits(renderer, iconX, iconY, icon);
+  if (dot) renderer.fillRect(iconX + kIconSize - 4, iconY - 4, 8, 8, true);
+  const int textX = iconX + kIconSize + kIconGap;
+  const std::string text = renderer.truncatedText(UI_12_FONT_ID, label, rect.x + rect.width - kPadX - textX);
+  renderer.drawText(UI_12_FONT_ID, textX, rect.y + (rect.height - renderer.getLineHeight(UI_12_FONT_ID)) / 2,
+                    text.c_str(), true);
 }
 
 }  // namespace
@@ -110,8 +105,10 @@ int stepFocus(const int focus, const int count, const int dir) {
   return (focus + count + dir) % count;
 }
 
-void HomeScreens::begin(const bool hasBook, const HomeRows* rows, const bool plugins, const HomeMenuItem initial) {
+void HomeScreens::begin(const bool hasBook, const bool randomBook, const HomeRows* rows, const bool plugins,
+                        const HomeMenuItem initial) {
   hasBook_ = hasBook;
+  randomBook_ = !hasBook && randomBook;
   rows_ = rows;
   tileCount_ = 0;
   const auto add = [this](const HomeMenuItem item, const char* label, const uint8_t* icon) {
@@ -218,14 +215,15 @@ void HomeScreens::draw(const GfxRenderer& renderer, const Rect& content) const {
     }
     drawStats(renderer, Rect{x, y, width, limit - y}, stats_);
   } else {
-    const int rowsN = (tileCount_ + 1) / 2;
-    const int tileW = (width - kTileGap) / 2;
-    const int tileH = (limit - y - (rowsN - 1) * kTileGap) / rowsN;
-    for (int i = 0; i < tileCount_; ++i) {
+    // Rows of icon + text under a modest top margin; the same row height and gap for every row.
+    constexpr int kTopMargin = 40;
+    constexpr int kRowH = 88;
+    constexpr int kRowGap = 12;
+    y += kTopMargin;
+    for (int i = 0; i < tileCount_; ++i, y += kRowH + kRowGap) {
       const Tile& tile = tiles_[i];
       const bool dot = (tile.item == HomeMenuItem::TTL && ttlDot_) || (tile.item == HomeMenuItem::APP_1 && appsDot_);
-      drawTile(renderer, Rect{x + (i % 2) * (tileW + kTileGap), y + (i / 2) * (tileH + kTileGap), tileW, tileH},
-               tile.label, tile.icon, dot, i == focus_);
+      drawRow(renderer, Rect{x, y, width, kRowH}, tile.label, tile.icon, dot, i == focus_);
     }
   }
   drawDots(renderer, page_);

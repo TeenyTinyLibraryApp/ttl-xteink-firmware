@@ -86,6 +86,19 @@ int HomeActivity::getMenuItemCount() const {
   return count;
 }
 
+namespace {
+// MOCK for the random-book card: the first .epub in the root folder, as a recent book without progress.
+bool mockRandomBookInto(std::vector<RecentBook>& books) {
+  if (!Storage.exists("/river.epub")) return false;
+  RecentBook book;
+  book.path = "/river.epub";
+  book.title = "The River and the Road";
+  book.author = "A. Writer";
+  books.push_back(book);
+  return true;
+}
+}  // namespace
+
 void HomeActivity::openItem(const HomeMenuItem item) {
   switch (item) {
     case HomeMenuItem::FILE_BROWSER:
@@ -153,6 +166,20 @@ void HomeActivity::renderTtl(const Rect& content) {
                             Rect{content.x, metrics.homeTopPadding, content.width, metrics.homeCoverTileHeight},
                             recentBooks, screens_->bookFocused() ? 0 : -1, coverRendered, coverBufferStored,
                             bufferRestored, std::bind(&HomeActivity::storeCoverBuffer, this), continueReadingProgress);
+  }
+  if (cardShown && screens_->randomTag()) {
+    // "Random" tag, top right of the card, in the tiny font like the boxes' source line.
+    constexpr int kTagPadX = 6;
+    constexpr int kTagPadY = 2;
+    const char* tag = "Random";
+    const int tagW = renderer.getTextWidth(SMALL_FONT_ID, tag) + 2 * kTagPadX;
+    const int tagH = renderer.getLineHeight(SMALL_FONT_ID) + 2 * kTagPadY;
+    const int tagX =
+        content.x + metrics.contentSidePadding + (content.width - 2 * metrics.contentSidePadding) - tagW - 10;
+    const int tagY = metrics.homeTopPadding + 10;
+    renderer.fillRoundedRect(tagX, tagY, tagW, tagH, 4, Color::White);
+    renderer.drawRoundedRect(tagX, tagY, tagW, tagH, 1, 4, true);
+    renderer.drawText(SMALL_FONT_ID, tagX + kTagPadX, tagY + kTagPadY, tag, true);
   }
   screens_->draw(renderer, content);
   const bool reading = cardShown;  // screen 1 steps up/down, screen 2 (the tile grid) left/right
@@ -412,7 +439,8 @@ void HomeActivity::onEnter() {
   }
   if (!coverGridUi) {
     screens_ = makeUniqueNoThrow<apps::HomeScreens>();
-    if (screens_) screens_->begin(hasContinueReading, appRows_.get(), hasPlugins, initialMenuItem);
+    const bool randomBook = !hasContinueReading && mockRandomBookInto(recentBooks);
+    if (screens_) screens_->begin(hasContinueReading, randomBook, appRows_.get(), hasPlugins, initialMenuItem);
   }
   const auto base = static_cast<int>(recentBooks.size());
   selectorIndex = initialMenuItem == HomeMenuItem::NONE ? 0 : base + menuItemToIndex(initialMenuItem, slotItem());

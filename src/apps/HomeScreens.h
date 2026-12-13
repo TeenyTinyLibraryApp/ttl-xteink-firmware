@@ -42,13 +42,15 @@ inline constexpr unsigned long kSwitchHoldMs = 700;
 class HomeScreens {
  public:
   // `initial`: the item Home was left from (its screen and tile), NONE for the first open.
-  void begin(bool hasBook, const HomeRows* rows, bool plugins, HomeMenuItem initial);
+  // randomBook: no book was opened, so the card shows a random library book with a Random tag.
+  void begin(bool hasBook, bool randomBook, const HomeRows* rows, bool plugins, HomeMenuItem initial);
   HomeAction handle(MappedInputManager& input);
   // Everything below the theme's header; the current-book card is the theme's (drawn when bookCardShown()).
   void draw(const GfxRenderer& renderer, const Rect& content) const;
   HomePage page() const { return page_; }
   bool bookCardShown() const { return page_ == HomePage::Reading; }
-  bool bookFocused() const { return page_ == HomePage::Reading && hasBook_ && focus_ == 0; }
+  bool bookFocused() const { return page_ == HomePage::Reading && cardIsItem() && focus_ == 0; }
+  bool randomTag() const { return randomBook_; }
 
  private:
   struct Tile {
@@ -57,7 +59,8 @@ class HomeScreens {
     const uint8_t* icon;
   };
   int count() const;
-  int widgetBase() const { return hasBook_ ? 1 : 0; }
+  bool cardIsItem() const { return hasBook_ || randomBook_; }
+  int widgetBase() const { return cardIsItem() ? 1 : 0; }
   void switchTo(HomePage page);
   HomeMenuItem itemAt(int focus) const;
 
@@ -67,6 +70,7 @@ class HomeScreens {
   HomePage page_ = HomePage::Reading;
   uint8_t focus_ = 0;
   bool hasBook_ = false;
+  bool randomBook_ = false;
   bool ttlDot_ = false;
   bool appsDot_ = false;
   HomeStats stats_;
