@@ -91,11 +91,6 @@ void TtaAppsSettingsActivity::buildScreen(UiScreen& screen) {
     const tta::AppEntry& entry = apps_[static_cast<size_t>(app_)];
     const apps::AppPref* pref = apps::findPref(prefs_, entry.id);
     switch (actions_[static_cast<size_t>(i)]) {
-      case kPin:
-        row.label = "Keep on Home";
-        row.toggle = true;
-        row.toggleChecked = pref && pref->pin;
-        break;
       case kSync:
         row.label = "In One Sync";
         row.toggle = true;
@@ -126,7 +121,7 @@ void TtaAppsSettingsActivity::buildScreen(UiScreen& screen) {
 
 void TtaAppsSettingsActivity::openApp(const int index) {
   const tta::AppEntry& entry = apps_[static_cast<size_t>(index)];
-  actions_ = {kPin};
+  actions_.clear();
   if (entry.canFetch) actions_.insert(actions_.end(), {kSync, kSyncNow});
   if (updateOf(entry.id)) actions_.push_back(kUpdate);
   actions_.push_back(kRemove);
@@ -162,11 +157,7 @@ void TtaAppsSettingsActivity::activateIndex(const int index) {
   app.clearTapFlash();
   if (app_ < 0) return index < static_cast<int>(apps_.size()) ? openApp(index) : installInbox();
   const char* id = apps_[static_cast<size_t>(app_)].id;
-  const apps::AppPref* pref = apps::findPref(prefs_, id);
   switch (actions_[static_cast<size_t>(index)]) {
-    case kPin:
-      if (!apps::setPinned(prefs_, id, !(pref && pref->pin))) return;  // kMaxPins kept: the toggle stays off
-      break;
     case kSync:
       if (apps::AppPref* row = apps::prefOf(prefs_, id)) row->sync = !row->sync;
       break;

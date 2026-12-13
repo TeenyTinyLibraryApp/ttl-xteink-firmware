@@ -1,4 +1,4 @@
-// News 2.2.0 (reading only: Newspapers home with unread counts, shared buttons and Home widget in sdk/feedhome.h).
+// News 2.3.0 (reading only: Newspapers home with unread counts, shared buttons and Home widget in sdk/feedhome.h).
 // News 2.0.0: Teeny Tiny Apps news reader (host API v4). Everything News-specific lives here: the
 // portal's news list (feed.tsv), the fair cap of 60 articles, which files to fetch (articles and
 // source logos, by version code), the newspaper headline (one 3-4 letter word big, picked by an FNV

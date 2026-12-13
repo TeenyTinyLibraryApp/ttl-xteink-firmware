@@ -3,20 +3,21 @@
 
 #include <gtest/gtest.h>
 
+#include <vector>
+
 #include "apps/AppIconBits.h"
 #include "apps/AppPrefs.h"
 #include "tta/TtaManifest.h"
+#include "tta/engine/EngineCore.h"
 
 TEST(AppPrefs, RoundTripsAndDefaults) {
   apps::AppPrefs prefs;
   ASSERT_NE(apps::prefOf(prefs, "news"), nullptr);
   EXPECT_TRUE(prefs[0].sync);
-  EXPECT_EQ(prefs[0].pin, 0);
-  ASSERT_TRUE(apps::setPinned(prefs, "news", true));
   ASSERT_TRUE(apps::setBadge(prefs, "news", 12, /*persistent=*/true, 900));
   apps::forgetApp(prefs, "lab", /*markRemoved=*/true);
   const std::string text = apps::formatPrefs(prefs);
-  EXPECT_EQ(text, "#ttl-apps-v1\nnews\t1\t1\t12\t0\t0\t1\nlab\t0\t1\t0\t0\t1\t1\n");
+  EXPECT_EQ(text, "#ttl-apps-v1\nnews\t0\t1\t12\t0\t0\t1\nlab\t0\t1\t0\t0\t1\t1\n");
   const apps::AppPrefs back = apps::parsePrefs(text);
   ASSERT_EQ(back.size(), 2u);
   EXPECT_EQ(apps::formatPrefs(back), text);
@@ -29,29 +30,17 @@ TEST(AppPrefs, BadFilesMeanDefaults) {
   const apps::AppPrefs prefs =
       apps::parsePrefs("#ttl-apps-v1\r\nBad Id\t1\nnews\t9\tx\t500\t-1\na\t2\nb\t2\nnews\t1\nshort\n");
   ASSERT_EQ(prefs.size(), 4u);  // bad id and the duplicate dropped
-  EXPECT_EQ(prefs[0].pin, 0);   // out of range
   EXPECT_TRUE(prefs[0].sync);
   EXPECT_EQ(prefs[0].badge, 0);
-  EXPECT_EQ(prefs[1].pin, 2);
-  EXPECT_EQ(prefs[2].pin, 0);  // the slot was taken
-  EXPECT_EQ(prefs[3].pin, 0);
 }
 
-TEST(AppPrefs, PinsAreCappedOrderedAndCloseGaps) {
-  apps::AppPrefs prefs;
-  for (const char* id : {"a", "b", "c", "d"}) ASSERT_TRUE(apps::setPinned(prefs, id, true));
-  EXPECT_FALSE(apps::setPinned(prefs, "e", true));  // Home has kMaxPins
-  EXPECT_EQ(apps::pinnedIds(prefs), (std::vector<std::string>{"a", "b", "c", "d"}));
-  ASSERT_TRUE(apps::setPinned(prefs, "b", false));
-  EXPECT_EQ(apps::pinnedIds(prefs), (std::vector<std::string>{"a", "c", "d"}));
-  ASSERT_TRUE(apps::setPinned(prefs, "e", true));
-  EXPECT_EQ(apps::pinnedIds(prefs), (std::vector<std::string>{"a", "c", "d", "e"}));
-  apps::forgetApp(prefs, "c", /*markRemoved=*/false);  // uninstalled by sync: row and pin go
-  EXPECT_EQ(apps::findPref(prefs, "c"), nullptr);
-  EXPECT_EQ(apps::pinnedIds(prefs), (std::vector<std::string>{"a", "d", "e"}));
-  apps::forgetApp(prefs, "a", /*markRemoved=*/true);
-  EXPECT_TRUE(apps::findPref(prefs, "a")->removed);
-  EXPECT_EQ(apps::pinnedIds(prefs), (std::vector<std::string>{"d", "e"}));
+TEST(AppPrefs, RetiredPinColumnIsReadAndWrittenAsZero) {
+  apps::AppPrefs prefs = apps::parsePrefs("#ttl-apps-v1\nnews\t1\t1\t0\t0\t0\t1\nblogs\t2\t0\t0\t0\t0\t1\n");
+  ASSERT_EQ(prefs.size(), 2u);  // 0.17.1 files with pins still load
+  EXPECT_FALSE(prefs[1].sync);
+  EXPECT_EQ(apps::formatPrefs(prefs), "#ttl-apps-v1\nnews\t0\t1\t0\t0\t0\t1\nblogs\t0\t0\t0\t0\t0\t1\n");
+  apps::forgetApp(prefs, "news", /*markRemoved=*/false);  // uninstalled by sync: the row goes
+  EXPECT_EQ(apps::findPref(prefs, "news"), nullptr);
 }
 
 TEST(AppPrefs, BadgesAreDayScopedUnlessACount) {
@@ -81,7 +70,7 @@ TEST(AppPrefs, WidgetToggleDefaultsOnAndReadsOldFiles) {
   ASSERT_EQ(prefs.size(), 2u);
   EXPECT_TRUE(prefs[0].widget);  // 0.14.0 line: six fields
   EXPECT_FALSE(prefs[1].widget);
-  EXPECT_EQ(apps::formatPrefs(prefs), "#ttl-apps-v1\nnews\t1\t1\t0\t0\t0\t1\nblogs\t0\t1\t0\t0\t0\t0\n");
+  EXPECT_EQ(apps::formatPrefs(prefs), "#ttl-apps-v1\nnews\t0\t1\t0\t0\t0\t1\nblogs\t0\t1\t0\t0\t0\t0\n");
 }
 
 TEST(AppPrefs, WidgetLine) {
@@ -92,17 +81,6 @@ TEST(AppPrefs, WidgetLine) {
   EXPECT_FALSE(apps::parseWidgetLine("", line));                  // nothing unread
   EXPECT_FALSE(apps::parseWidgetLine("../x.epub\tBad\n", line));  // unsafe file name
   EXPECT_FALSE(apps::parseWidgetLine("news-a2.epub\t\n", line));  // no title
-}
-
-TEST(AppPrefs, DockPutsKeptAppsFirstThenTheRestAndCaps) {
-  apps::AppPrefs prefs;
-  ASSERT_TRUE(apps::setPinned(prefs, "news", true));
-  ASSERT_TRUE(apps::setPinned(prefs, "gone", true));  // kept on Home but not installed: skipped
-  ASSERT_TRUE(apps::setPinned(prefs, "blogs", true));
-  const std::vector<std::string_view> installed = {"blogs", "lab", "news", "click"};
-  EXPECT_EQ(apps::dockOrder(prefs, installed, 6), (std::vector<size_t>{2, 0, 1, 3}));
-  EXPECT_EQ(apps::dockOrder(prefs, installed, 3), (std::vector<size_t>{2, 0, 1}));
-  EXPECT_TRUE(apps::dockOrder(prefs, {}, 6).empty());
 }
 
 TEST(AppPrefs, WidgetLineCutMidLetterDropsTheHalfLetter) {
@@ -142,4 +120,46 @@ TEST(AppPrefs, WidgetLineReadsTheSourceAndStillReadsTheOldFormat) {
   ASSERT_TRUE(apps::parseWidgetLine(old, line));
   EXPECT_EQ(line.source, "");
   EXPECT_EQ(line.title, "Two");
+}
+
+TEST(AppPrefs, WidgetLineReadsTheProgressOfAPartReadArticle) {
+  apps::WidgetLine line;
+  ASSERT_TRUE(apps::parseWidgetLine("b-1.epub\tSimon\tNew post\t42\n", line));  // News 2.3.0 / Blogs 1.3.0
+  EXPECT_EQ(line.source, "Simon");
+  EXPECT_EQ(line.title, "New post");
+  EXPECT_EQ(line.progress, 42);
+  ASSERT_TRUE(apps::parseWidgetLine("b-1.epub\tSimon\tNew post\n", line));  // a random pick: no progress
+  EXPECT_EQ(line.progress, 0);
+  ASSERT_TRUE(apps::parseWidgetLine("b-1.epub\tSimon\tNew post\t100\n", line));  // finished: not part-read
+  EXPECT_EQ(line.progress, 0);
+  ASSERT_TRUE(apps::parseWidgetLine("news-a2.epub\tTwo\n", line));  // the oldest format
+  EXPECT_EQ(line.progress, 0);
+}
+
+TEST(EngineHomeNumbers, MinutesStreakAndSevenDays) {
+  std::vector<tta::engine::DayRecord> ring(tta::engine::kDays);
+  const auto put = [&ring](uint16_t day, uint16_t pages, uint16_t articles, uint16_t minutes) {
+    tta::engine::DayRecord& r = ring[day % ring.size()];
+    r = tta::engine::DayRecord{};
+    r.day = day;
+    r.count[tta::engine::kPages] = pages;
+    r.count[tta::engine::kArticles] = articles;
+    r.count[tta::engine::kMinutes] = minutes;
+  };
+  EXPECT_EQ(tta::engine::homeNumbers(ring.data(), ring.size(), 0).streakDays, 0);  // clock unknown
+  put(100, 10, 1, 20);
+  put(99, 5, 0, 7);
+  put(98, 0, 2, 3);
+  put(96, 40, 0, 50);  // 97 missing: the streak stops there
+  put(90, 99, 9, 99);  // 10 days ago: outside the 7 days
+  tta::engine::HomeNumbers n = tta::engine::homeNumbers(ring.data(), ring.size(), 100);
+  EXPECT_EQ(n.minutesToday, 20);
+  EXPECT_EQ(n.streakDays, 3);
+  EXPECT_EQ(n.pagesWeek, 55u);
+  EXPECT_EQ(n.articlesWeek, 3u);
+  n = tta::engine::homeNumbers(ring.data(), ring.size(), 101);  // nothing read yet today: yesterday's streak holds
+  EXPECT_EQ(n.minutesToday, 0);
+  EXPECT_EQ(n.streakDays, 3);
+  ring[(100 + 64) % ring.size()].day = 36;  // a stale slot (another day) counts for nothing
+  EXPECT_EQ(tta::engine::homeNumbers(ring.data(), ring.size(), 164).streakDays, 0);
 }

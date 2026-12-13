@@ -2,6 +2,7 @@
 // generic fetch-queue rules (tta/TtaFetchPlan) the firmware runs it with.
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cstring>
 #include <map>
 #include <memory>
@@ -540,9 +541,14 @@ TEST(TtaNewsApp, NewspapersHomeShowsUnreadCountsAndOpensOneNewspaper) {
 
   app.call("tta_on_exit");                                          // the Home widget: the one unread article
   EXPECT_EQ(gOut["_widget.txt"], "news-a2.epub\tBBC News\tTwo\n");  // file, source, title
+  gOut["_open.txt"] = "news-a2.epub\t40\n";                         // the reader closed it part-read
+  app.call("tta_on_exit");
+  EXPECT_EQ(gOut["_widget.txt"], "news-a2.epub\tBBC News\tTwo\t40\n");  // continue, with its progress
   gOut["read.txt"] += "news-a2.epub\n";
   app.call("tta_on_exit");
-  EXPECT_EQ(gOut["_widget.txt"], "");  // nothing unread: no widget
+  const std::string widget = gOut["_widget.txt"];
+  EXPECT_EQ(widget.rfind("news-", 0), 0u) << widget;  // all read: a random article, no progress
+  EXPECT_EQ(std::count(widget.begin(), widget.end(), '\t'), 2) << widget;
 }
 
 TEST(TtaNewsApp, NewspapersHomeWithoutNews) {

@@ -1,4 +1,4 @@
-// Blogs 1.2.0: Teeny Tiny Apps blog reader (host API v4). The portal lists the posts of the blogs the
+// Blogs 1.3.0: Teeny Tiny Apps blog reader (host API v4). The portal lists the posts of the blogs the
 // user follows (blogs.tsv: id, blog, author, categories, size, title, lang, published YYYY-MM-DD).
 // Posts stay on the card until read; past 3 MB the oldest read posts go first. Home lists the blogs
 // with unread counts; a blog opens the firmware list view on its tab. Reading only (sdk/feedhome.h).

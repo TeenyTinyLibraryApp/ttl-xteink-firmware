@@ -24,7 +24,7 @@ struct ThemeMetrics;
 // Host API v2: also the app's list view (tta::ListView). The article list lives here, in a
 // DocListView, not in the app: open/doc requests are recorded during a wasm call and served
 // right after it returns, so SD reads and text wrap never count against the call budget.
-// Back (at the app's top) goes Home, onto the app's dock icon.
+// Back (at the app's top) goes Home, onto Home 2's Apps row.
 class TtaAppActivity final : public Activity, private tta::ListView {
  public:
   TtaAppActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, std::string appId)

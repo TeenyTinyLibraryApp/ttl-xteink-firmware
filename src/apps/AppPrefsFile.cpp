@@ -12,7 +12,6 @@ constexpr char kDir[] = "/TTL/System/Engine";
 constexpr char kPath[] = "/TTL/System/Engine/apps.tsv";
 constexpr char kTmpPath[] = "/TTL/System/Engine/apps.tsv.tmp";
 constexpr char kOldBadgePath[] = "/TTL/System/Engine/badge.bin";  // one global badge (core <= 6)
-constexpr char kNewsManifest[] = "/TTL/System/Apps/news/System/app.json";
 constexpr size_t kMaxBytes = 2048;
 
 }  // namespace
@@ -22,10 +21,7 @@ AppPrefs loadPrefs() {
   if (!Storage.exists(kPath) && Storage.exists(kTmpPath)) Storage.rename(kTmpPath, kPath);  // cut after remove
   if (!Storage.exists(kPath)) {
     if (Storage.exists(kOldBadgePath)) Storage.remove(kOldBadgePath);  // replaced by per-app badges, not migrated
-    // First run after core 6: News keeps its Home tile (it had a fixed Home row before).
-    AppPrefs prefs;
-    if (Storage.exists(kNewsManifest)) setPinned(prefs, "news", true);
-    return prefs;
+    return {};
   }
   if (!Storage.readFileToString("APP", kPath, kMaxBytes, text)) return {};
   return parsePrefs(text);

@@ -74,6 +74,29 @@ bool parseSession(const std::string_view line, Session& out) {
   return true;
 }
 
+HomeNumbers homeNumbers(const DayRecord* records, const size_t count, const uint16_t today) {
+  HomeNumbers out;
+  if (today == 0 || count == 0) return out;
+  const auto at = [records, count](const int32_t day) -> const DayRecord* {
+    if (day <= 0) return nullptr;
+    const DayRecord& record = records[static_cast<size_t>(day) % count];
+    return record.day == day ? &record : nullptr;
+  };
+  const auto readOn = [&at](const int32_t day) {
+    const DayRecord* record = at(day);
+    return record && (record->count[kMinutes] > 0 || record->count[kPages] > 0 || record->count[kArticles] > 0);
+  };
+  if (const DayRecord* record = at(today)) out.minutesToday = record->count[kMinutes];
+  for (int32_t back = 0; back < 7; ++back) {
+    if (const DayRecord* record = at(today - back)) {
+      out.pagesWeek += record->count[kPages];
+      out.articlesWeek += record->count[kArticles];
+    }
+  }
+  for (int32_t day = readOn(today) ? today : today - 1; out.streakDays < count && readOn(day); --day) ++out.streakDays;
+  return out;
+}
+
 std::string statsTsv(const DayRecord* records, const size_t count) {
   std::array<const DayRecord*, kDays> sorted{};
   size_t used = 0;

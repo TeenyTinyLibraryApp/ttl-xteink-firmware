@@ -978,7 +978,7 @@ TEST(TtlUpdates013, AlertsAreWiredWithoutAppSpecificCode) {
   const std::string sync = repoFile("src/ttl/TtlAppSync.cpp");
   EXPECT_NE(sync.find("tta::applyPins(wanted, offered, pins)"), std::string::npos);
   EXPECT_NE(sync.find("saveUpdates(offered, installed);"), std::string::npos);
-  const std::string home = repoFile("src/apps/AppRegistry.cpp");
+  const std::string home = repoFile("src/apps/HomeScreens.cpp");
   EXPECT_NE(home.find("ttl::ttlHasPendingUpdate('F')"), std::string::npos);
   EXPECT_NE(home.find("ttl::ttlHasPendingUpdate('A')"), std::string::npos);
   const std::string alert = repoFile("src/activities/ttl/UpdateAlertActivity.cpp");

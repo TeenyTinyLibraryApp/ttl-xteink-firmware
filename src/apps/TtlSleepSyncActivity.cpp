@@ -9,15 +9,16 @@
 #include <algorithm>
 
 #include "MappedInputManager.h"
+#include "apps/AppIcon.h"
 #include "apps/AppPrefs.h"
-#include "apps/AppRegistry.h"
 #include "apps/TtlSleepSync.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
 
 namespace {
-constexpr int kAppGap = 12;  // between the boxed app icons
-}
+constexpr int kAppGap = 12;      // between the boxed app icons
+constexpr size_t kMaxIcons = 6;  // one row of icons fits the screen
+}  // namespace
 
 void TtlSleepSyncActivity::onEnter() {
   Activity::onEnter();
@@ -30,7 +31,7 @@ void TtlSleepSyncActivity::onEnter() {
                                return !e.canFetch || (pref && !pref->sync);
                              }),
               apps_.end());
-  if (apps_.size() > apps::kDockApps) apps_.resize(apps::kDockApps);
+  if (apps_.size() > kMaxIcons) apps_.resize(kMaxIcons);
   icons_.load(apps_);
 #endif
   requestUpdate();
@@ -54,7 +55,7 @@ void TtlSleepSyncActivity::render(RenderLock&&) {
     renderer.drawCenteredText(UI_10_FONT_ID, centerY, line.c_str());
   }
 
-  // The apps in One Sync, in the same boxes as the Home dock.
+  // The apps in One Sync, in boxed icons.
   const int n = static_cast<int>(apps_.size());
   int y = centerY + lineHeight + metrics.verticalSpacing * 2;
   if (n > 0) {

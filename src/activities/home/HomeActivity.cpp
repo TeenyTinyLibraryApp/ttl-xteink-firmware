@@ -25,9 +25,7 @@
 #include "MappedInputManager.h"
 #include "RecentBooksStore.h"
 #include "apps/AppRegistry.h"
-#include "apps/HomeDock.h"
 #include "apps/HomeScreens.h"
-#include "apps/HomeWidgets.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
 #include "util/BookProgress.h"
@@ -35,15 +33,7 @@
 
 HomeActivity::~HomeActivity() = default;
 
-int HomeActivity::appRowCount() const { return appRows_ ? appRows_->count : 0; }
-
-int HomeActivity::dockHeight() const { return appRows_ && !coverGridUi ? apps::dockHeight(renderer, *appRows_) : 0; }
-
-int HomeActivity::widgetsHeight() const {
-  return appRows_ && !coverGridUi ? apps::widgetsHeight(renderer, *appRows_) : 0;
-}
-
-int HomeActivity::menuItemToIndex(const HomeMenuItem item, const HomeMenuItem slot) const {
+int HomeActivity::menuItemToIndex(const HomeMenuItem item, const HomeMenuItem slot) {
   int i = 0;
   if (item == HomeMenuItem::FILE_BROWSER) return i;
   ++i;
@@ -56,27 +46,22 @@ int HomeActivity::menuItemToIndex(const HomeMenuItem item, const HomeMenuItem sl
   if (item == HomeMenuItem::FILE_TRANSFER || item == HomeMenuItem::OPDS_BROWSER) return i;
   ++i;
   if (item == HomeMenuItem::SETTINGS_MENU) return i;
-  ++i;
-  for (int row = 0; row < appRowCount(); ++row, ++i) {  // bottom band: widgets, then the dock
-    if (item == appRows_->rows[row].item) return i;
-  }
   return 0;
 }
 
-HomeMenuItem HomeActivity::indexToMenuItem(const int idx, const HomeMenuItem slot) const {
+HomeMenuItem HomeActivity::indexToMenuItem(const int idx, const HomeMenuItem slot) {
   int i = 0;
   if (idx == i++) return HomeMenuItem::FILE_BROWSER;
   if (idx == i++) return HomeMenuItem::LIBRARY;
   if (slot != HomeMenuItem::NONE && idx == i++) return slot;
   if (idx == i++) return HomeMenuItem::FILE_TRANSFER;
-  if (idx == i++) return HomeMenuItem::SETTINGS_MENU;
-  if (idx >= i && idx < i + appRowCount()) return appRows_->rows[idx - i].item;
+  if (idx == i) return HomeMenuItem::SETTINGS_MENU;
   return HomeMenuItem::NONE;
 }
 
 int HomeActivity::getMenuItemCount() const {
-  // Browse, Library, File transfer, Settings, plus the app rows
-  int count = 4 + appRowCount();
+  // Browse, Library, File transfer, Settings
+  int count = 4;
   if (!recentBooks.empty()) {
     count += recentBooks.size();
   }
@@ -85,19 +70,6 @@ int HomeActivity::getMenuItemCount() const {
   }
   return count;
 }
-
-namespace {
-// MOCK for the random-book card: the first .epub in the root folder, as a recent book without progress.
-bool mockRandomBookInto(std::vector<RecentBook>& books) {
-  if (!Storage.exists("/river.epub")) return false;
-  RecentBook book;
-  book.path = "/river.epub";
-  book.title = "The River and the Road";
-  book.author = "A. Writer";
-  books.push_back(book);
-  return true;
-}
-}  // namespace
 
 void HomeActivity::openItem(const HomeMenuItem item) {
   switch (item) {
@@ -122,13 +94,11 @@ void HomeActivity::openItem(const HomeMenuItem item) {
     case HomeMenuItem::TTL:
       activityManager.goToTtlSync();
       break;
-    case HomeMenuItem::APP_1:  // the Apps tile
-      activityManager.goToInstalledApp({});
+    case HomeMenuItem::APPS:
+      activityManager.goToAppsLauncher();
       break;
     default:
-      if (const apps::HomeRow* row = appRows_ ? apps::findRow(*appRows_, item) : nullptr) {
-        apps::openRow(*row, activityManager);
-      }
+      if (screens_) screens_->openBox(item, activityManager);
       break;
   }
 }
@@ -167,25 +137,9 @@ void HomeActivity::renderTtl(const Rect& content) {
                             recentBooks, screens_->bookFocused() ? 0 : -1, coverRendered, coverBufferStored,
                             bufferRestored, std::bind(&HomeActivity::storeCoverBuffer, this), continueReadingProgress);
   }
-  if (cardShown && screens_->randomTag()) {
-    // "Random" tag, top right of the card, in the tiny font like the boxes' source line.
-    constexpr int kTagPadX = 6;
-    constexpr int kTagPadY = 2;
-    const char* tag = "Random";
-    const int tagW = renderer.getTextWidth(SMALL_FONT_ID, tag) + 2 * kTagPadX;
-    const int tagH = renderer.getLineHeight(SMALL_FONT_ID) + 2 * kTagPadY;
-    const int tagX =
-        content.x + metrics.contentSidePadding + (content.width - 2 * metrics.contentSidePadding) - tagW - 10;
-    const int tagY = metrics.homeTopPadding + 10;
-    renderer.fillRoundedRect(tagX, tagY, tagW, tagH, 4, Color::White);
-    renderer.drawRoundedRect(tagX, tagY, tagW, tagH, 1, 4, true);
-    renderer.drawText(SMALL_FONT_ID, tagX + kTagPadX, tagY + kTagPadY, tag, true);
-  }
   screens_->draw(renderer, content);
-  const bool reading = cardShown;  // screen 1 steps up/down, screen 2 (the tile grid) left/right
-  const auto labels = mappedInput.mapLabels(recentBooks.empty() ? "" : tr(STR_RESUME), tr(STR_SELECT),
-                                            reading ? tr(STR_DIR_UP) : tr(STR_DIR_LEFT),
-                                            reading ? tr(STR_DIR_DOWN) : tr(STR_DIR_RIGHT));
+  const auto labels =
+      mappedInput.mapLabels(hasContinueReading ? tr(STR_RESUME) : "", tr(STR_SELECT), tr(STR_DIR_UP), tr(STR_DIR_DOWN));
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
   renderer.displayBuffer(cleanInitialRefresh && !firstRenderDone ? HalDisplay::HALF_REFRESH : HalDisplay::FAST_REFRESH);
   firstRenderDone = true;
@@ -207,8 +161,8 @@ void HomeActivity::loadRecentBooks(int maxBooks) {
       break;
     }
 
-    // Skip if file no longer exists
-    if (RecentBooksStore::isMissing(book)) {
+    // Skip if file no longer exists; app articles are continued on their own Home boxes (TTL), not here
+    if (RecentBooksStore::isMissing(book) || apps::isAppDocument(book.path)) {
       continue;
     }
 
@@ -430,17 +384,8 @@ void HomeActivity::onEnter() {
     continueReadingProgress = loadBookProgress(recentBooks.front().path);
   }
 
-  appRows_ = makeUniqueNoThrow<apps::HomeRows>();
-  if (appRows_) {
-    apps::buildHomeRows(*appRows_);
-    apps::prepareHomeFonts(renderer, *appRows_);
-  } else {
-    LOG_ERR("HOME", "OOM: app rows");
-  }
-  if (!coverGridUi) {
-    screens_ = makeUniqueNoThrow<apps::HomeScreens>();
-    const bool randomBook = !hasContinueReading && mockRandomBookInto(recentBooks);
-    if (screens_) screens_->begin(hasContinueReading, randomBook, appRows_.get(), hasPlugins, initialMenuItem);
+  if (!coverGridUi && (screens_ = makeUniqueNoThrow<apps::HomeScreens>())) {
+    screens_->begin(renderer, recentBooks, hasPlugins, initialMenuItem);
   }
   const auto base = static_cast<int>(recentBooks.size());
   selectorIndex = initialMenuItem == HomeMenuItem::NONE ? 0 : base + menuItemToIndex(initialMenuItem, slotItem());
@@ -647,20 +592,17 @@ void HomeActivity::loop() {
 Rect HomeActivity::menuRect() const {
   const auto& metrics = UITheme::getInstance().getMetrics();
   const Rect content = UITheme::getInstance().getContentArea(renderer);
-  const int widgets = widgetsHeight();
-  return Rect{
-      content.x, metrics.homeTopPadding + metrics.homeCoverTileHeight + metrics.homeMenuTopOffset + widgets,
-      content.width,
-      renderer.getScreenHeight() - (metrics.headerHeight + metrics.homeTopPadding + metrics.verticalSpacing +
-                                    metrics.homeMenuTopOffset + metrics.buttonHintsHeight + dockHeight() + widgets)};
+  return Rect{content.x, metrics.homeTopPadding + metrics.homeCoverTileHeight + metrics.homeMenuTopOffset,
+              content.width,
+              renderer.getScreenHeight() - (metrics.headerHeight + metrics.homeTopPadding + metrics.verticalSpacing +
+                                            metrics.homeMenuTopOffset + metrics.buttonHintsHeight)};
 }
 
 HomeActivity::MenuWindow HomeActivity::menuWindow(const int rowCount, const int renderedSelected) const {
   // Ask the theme where each row lands, so any theme's row height and spacing are honoured.
-  constexpr int kMinWindow =
-      1;  // TTL 0.17.1: fewer rows than fit scroll instead of drawing over the dock (widget boxes)
+  constexpr int kMinWindow = 3;  // a theme that fits fewer rows than this keeps drawing every row
   const Rect rect = menuRect();
-  const int limit = renderer.getScreenHeight() - UITheme::getInstance().getMetrics().buttonHintsHeight - dockHeight();
+  const int limit = renderer.getScreenHeight() - UITheme::getInstance().getMetrics().buttonHintsHeight;
   int visible = 0;
   while (visible < rowCount) {
     const Rect row = GUI.buttonMenuRowRect(renderer, rect, visible, 0, rowCount);
@@ -771,24 +713,12 @@ void HomeActivity::render(RenderLock&&) {
   const Rect menuArea = menuRect();
   const int renderedSelected =
       metrics.homeContinueReadingInMenu ? selectorIndex : selectorIndex - static_cast<int>(recentBooks.size());
-  // Past the menu rows: the focus is in the bottom band (widgets, dock); the menu shows its last window.
-  const int bandFocus = renderedSelected - static_cast<int>(rowCount);
-  const MenuWindow window =
-      menuWindow(static_cast<int>(rowCount), std::min(renderedSelected, static_cast<int>(rowCount) - 1));
-  const int windowSelected = bandFocus >= 0 ? -1 : renderedSelected - window.first;
+  const MenuWindow window = menuWindow(static_cast<int>(rowCount), renderedSelected);
+  const int windowSelected = renderedSelected - window.first;
   GUI.drawButtonMenu(
       renderer, menuArea, window.visible, windowSelected,
       [&menuItems, &window](int index) { return std::string(menuItems[window.first + index]); },
       [&menuIcons, &window](int index) { return menuIcons[window.first + index]; });
-  if (appRows_) {
-    // Widget boxes right under the current-book area (they take no room when there are none).
-    apps::drawWidgets(renderer,
-                      Rect{content.x, metrics.homeTopPadding + metrics.homeCoverTileHeight + metrics.homeMenuTopOffset,
-                           content.width, 0},
-                      *appRows_, bandFocus);
-    apps::drawDock(renderer, Rect{content.x, 0, content.width, renderer.getScreenHeight() - metrics.buttonHintsHeight},
-                   *appRows_, bandFocus);
-  }
 
   const auto labels = mappedInput.mapLabels(recentBooks.empty() ? "" : tr(STR_RESUME), tr(STR_SELECT), tr(STR_DIR_UP),
                                             tr(STR_DIR_DOWN));

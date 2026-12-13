@@ -10,9 +10,6 @@
 #include "util/ButtonNavigator.h"
 
 struct Rect;
-namespace apps {
-struct HomeRows;
-}
 
 class HomeActivity final : public Activity {
   std::unique_ptr<CoverGridHomeUi> coverGridUi;
@@ -45,15 +42,12 @@ class HomeActivity final : public Activity {
   const HomeMenuItem initialMenuItem;
   const bool cleanInitialRefresh;
 
-  // Home rows: Browse, Library, [slot], File transfer, app rows (apps/AppRegistry: TTL, pins, Apps), Settings.
-  std::unique_ptr<apps::HomeRows> appRows_;     // built in onEnter; nullptr (no app rows) when the heap is short
   std::unique_ptr<apps::HomeScreens> screens_;  // TTL two-screen Home (apps/HomeScreens); nullptr = the list below
   void openItem(HomeMenuItem item);
   void loopTtl();
   void renderTtl(const Rect& content);
-  int appRowCount() const;
-  int menuItemToIndex(HomeMenuItem item, HomeMenuItem slot) const;
-  HomeMenuItem indexToMenuItem(int idx, HomeMenuItem slot) const;
+  static int menuItemToIndex(HomeMenuItem item, HomeMenuItem slot);
+  static HomeMenuItem indexToMenuItem(int idx, HomeMenuItem slot);
   void onRecentBookSelected(const std::string& path);
   void onFileBrowserOpen();
   void onLibraryOpen();
@@ -63,8 +57,6 @@ class HomeActivity final : public Activity {
     int first;
     int visible;
   };
-  int dockHeight() const;     // TTL bottom band (dock) under the menu; 0 on the cover grid
-  int widgetsHeight() const;  // TTL widget boxes between the current-book area and the menu; 0 on the cover grid
   Rect menuRect() const;
   MenuWindow menuWindow(int rowCount, int renderedSelected) const;
   void onFileTransferOpen();

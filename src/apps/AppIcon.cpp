@@ -78,15 +78,10 @@ const freeink::ui::BitmapRef& gearRef() {
   return gear;
 }
 
-void drawIconBits(const GfxRenderer& renderer, const int x, const int y, const uint8_t* bits, const int scale) {
+void drawIconBits(const GfxRenderer& renderer, const int x, const int y, const uint8_t* bits) {
   for (int row = 0; row < kIconSize; ++row) {
     for (int col = 0; col < kIconSize; ++col) {
-      if (((bits[row * 4 + col / 8] >> (7 - col % 8)) & 1) != 0) continue;
-      if (scale == 1) {
-        renderer.drawPixel(x + col, y + row, true);
-      } else {
-        renderer.fillRect(x + col * scale, y + row * scale, scale, scale, true);
-      }
+      if (((bits[row * 4 + col / 8] >> (7 - col % 8)) & 1) == 0) renderer.drawPixel(x + col, y + row, true);
     }
   }
 }

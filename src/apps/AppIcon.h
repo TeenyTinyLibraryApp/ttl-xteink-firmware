@@ -18,10 +18,10 @@ struct AppEntry;
 
 // App icons for every screen that shows an app (TTL layer). The art always comes from the app's package
 // (System/icon.bin, so third-party apps bring their own), else the built-in art its manifest "icon" names.
-// The firmware draws the frame: the same rounded box for every dock icon, and one "icon + name" line.
+// The firmware draws the frame: the same rounded box for every boxed icon, and one "icon + name" line.
 namespace apps {
 
-inline constexpr int kIconBox = 52;  // dock box: 3 px rounded border, the 32 px icon centred
+inline constexpr int kIconBox = 52;  // icon box: 3 px rounded border, the 32 px icon centred
 
 // Teeny Tiny Library (Teeny's face), flash-resident.
 extern const uint8_t kTtlIcon[kIconBytes];
@@ -35,9 +35,8 @@ freeink::ui::BitmapRef iconRef(const uint8_t* bits);
 // Small gear for "this row opens the app's settings" (value slot of a list row).
 const freeink::ui::BitmapRef& gearRef();
 
-// `scale` > 1 draws every icon pixel as a scale x scale block (the Home tiles).
-void drawIconBits(const GfxRenderer& renderer, int x, int y, const uint8_t* bits, int scale = 1);
-// The dock tile: kIconBox square at (x, y), filled light gray when focused.
+void drawIconBits(const GfxRenderer& renderer, int x, int y, const uint8_t* bits);
+// A boxed icon (One Sync screens): kIconBox square at (x, y), filled light gray when focused.
 void drawBoxedIcon(const GfxRenderer& renderer, int x, int y, const uint8_t* bits, bool focused);
 // One line: the 32 px icon, then the name (truncated to fit `width`); centred in `width` when `centred`.
 // Returns the line height.

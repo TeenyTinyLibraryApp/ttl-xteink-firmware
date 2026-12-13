@@ -59,6 +59,17 @@ constexpr bool finishedBook(const Session& s) { return s.to >= 10000 && s.from <
 // FNV-1a 32-bit (never 0); also the Out upload change hash.
 uint32_t fnv1a(const void* data, size_t size, uint32_t hash = 2166136261u);
 
+// Home's reading numbers from the day ring (records at day % count): today's minutes, the day streak (days in a
+// row with reading up to today, or up to yesterday while today has none yet), pages and articles over the last
+// 7 days (today included). All 0 when today is 0 (clock unknown).
+struct HomeNumbers {
+  uint16_t minutesToday = 0;
+  uint16_t streakDays = 0;
+  uint32_t pagesWeek = 0;
+  uint32_t articlesWeek = 0;
+};
+HomeNumbers homeNumbers(const DayRecord* records, size_t count, uint16_t today);
+
 // stats.tsv for the portal: "yyyy-mm-dd\tpages\tarticles\topened\tfinished\tminutes\tsyncs\n", oldest
 // first, days without any count left out. `records` may be in any order; day 0 is skipped.
 std::string statsTsv(const DayRecord* records, size_t count);

@@ -144,14 +144,20 @@ void tailSessions() {
   if (cursor.offset != before) writeAt(kCursorPath, 0, &cursor, sizeof(cursor));
 }
 
-void writeStats(const std::string& id) {
+// The whole day ring (896 B), with today's unsaved record on top.
+std::vector<DayRecord> loadRecords() {
   std::vector<DayRecord> records(kDays);
   HalFile file;
   if (Storage.openFileForRead("TTG", kDaysPath, file)) {
     file.read(reinterpret_cast<uint8_t*>(records.data()), records.size() * sizeof(DayRecord));
     file.close();
   }
-  records[current.day % kDays] = current;
+  if (current.day != 0) records[current.day % kDays] = current;
+  return records;
+}
+
+void writeStats(const std::string& id) {
+  const std::vector<DayRecord> records = loadRecords();
   const std::string text = statsTsv(records.data(), records.size());
   const std::string path = appPath(id, "Out", "stats.tsv");
   const bool exists = Storage.exists(path.c_str());
@@ -198,6 +204,15 @@ void onSync() {
     Manifest manifest;
     if (readManifest(app.id, manifest) && (manifest.permissions & kPermStats) != 0) writeStats(app.id);
   }
+}
+
+bool homeNumbers(HomeNumbers& out) {
+  settle();
+  const int32_t day = today();
+  if (day <= 0) return false;
+  const std::vector<DayRecord> records = loadRecords();
+  out = engine::homeNumbers(records.data(), records.size(), static_cast<uint16_t>(day));
+  return true;
 }
 
 int32_t stat(const int32_t kind, const int32_t dayOffset) {

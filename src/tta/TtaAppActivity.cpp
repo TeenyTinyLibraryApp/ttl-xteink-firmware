@@ -17,7 +17,6 @@
 #include <string_view>
 
 #include "activities/ActivityManager.h"
-#include "apps/AppRegistry.h"
 #include "components/BigText.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
@@ -222,8 +221,7 @@ void TtaAppActivity::loop() {
     if (!host_.exitRequested) return;
   }
   if (mappedInput.wasHomeGesture() || back || host_.exitRequested) {
-    HomeMenuItem homeItem;
-    onGoHome(apps::homeItemOfApp(appId_, homeItem) ? homeItem : HomeMenuItem::NONE);  // its dock icon
+    onGoHome(HomeMenuItem::APPS);  // Home 2's Apps row
     return;
   }
   if (vm_.loaded() && (permissions_ & tta::kPermInput) != 0) {

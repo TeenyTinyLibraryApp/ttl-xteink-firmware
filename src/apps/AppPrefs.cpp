@@ -70,17 +70,12 @@ AppPrefs parsePrefs(std::string_view text) {
     if (!tta::isSafeAppId(id) || id.size() >= sizeof(AppPref::id) || findPref(prefs, id)) continue;
     AppPref pref;
     std::memcpy(pref.id, id.data(), id.size());
-    pref.pin = static_cast<uint8_t>(fieldNumber(line, kMaxPins));
+    nextField(line);  // the retired Home pin column
     pref.sync = nextField(line) != "0";
     pref.badge = static_cast<uint8_t>(fieldNumber(line, 99));
     pref.badgeDay = static_cast<uint16_t>(fieldNumber(line, UINT16_MAX));
     pref.removed = nextField(line) == "1";
     pref.widget = nextField(line) != "0";
-    if (pref.removed) pref.pin = 0;
-    // A second app on the same pin slot loses it.
-    if (pref.pin != 0 &&
-        std::any_of(prefs.begin(), prefs.end(), [&pref](const AppPref& p) { return p.pin == pref.pin; }))
-      pref.pin = 0;
     prefs.push_back(pref);
   }
   return prefs;
@@ -95,6 +90,8 @@ bool parseWidgetLine(std::string_view text, WidgetLine& out) {
   const bool threeFields = !text.empty();
   out.source = threeFields ? second : std::string_view();
   out.title = dropCutLetter(threeFields ? nextField(text) : second);
+  const uint32_t progress = threeFields ? fieldNumber(text, 100) : 0;
+  out.progress = static_cast<uint8_t>(progress < 100 ? progress : 0);  // a finished article is no longer part-read
   return !out.title.empty() && tta::isSafeFileName(out.doc);
 }
 
@@ -102,7 +99,7 @@ std::string formatPrefs(const AppPrefs& prefs) {
   std::string text(kHeader);
   text += '\n';
   for (const AppPref& pref : prefs) {
-    text.append(pref.id).append("\t").append(std::to_string(pref.pin));
+    text.append(pref.id).append("\t0");  // the retired pin column
     text.append(pref.sync ? "\t1\t" : "\t0\t").append(std::to_string(pref.badge));
     text.append("\t")
         .append(std::to_string(pref.badgeDay))
@@ -144,50 +141,7 @@ bool setBadge(AppPrefs& prefs, const std::string_view id, const int32_t value, c
   return true;
 }
 
-bool setPinned(AppPrefs& prefs, const std::string_view id, const bool pinned) {
-  const AppPref* found = findPref(prefs, id);
-  const uint8_t old = found ? found->pin : 0;
-  if (pinned == (old != 0)) return true;
-  if (!pinned) {
-    for (AppPref& pref : prefs) {
-      if (pref.pin > old) --pref.pin;
-    }
-    findMutable(prefs, id)->pin = 0;
-    return true;
-  }
-  const auto pins = static_cast<uint8_t>(
-      std::count_if(prefs.begin(), prefs.end(), [](const AppPref& pref) { return pref.pin != 0; }));
-  AppPref* pref = pins < kMaxPins ? prefOf(prefs, id) : nullptr;
-  if (!pref) return false;
-  pref->pin = static_cast<uint8_t>(pins + 1);
-  pref->removed = false;
-  return true;
-}
-
-std::vector<std::string> pinnedIds(const AppPrefs& prefs) {
-  std::vector<std::string> ids;
-  for (uint8_t pin = 1; pin <= kMaxPins; ++pin) {
-    const auto it = std::find_if(prefs.begin(), prefs.end(), [pin](const AppPref& pref) { return pref.pin == pin; });
-    if (it != prefs.end()) ids.emplace_back(it->id);
-  }
-  return ids;
-}
-
-std::vector<size_t> dockOrder(const AppPrefs& prefs, const std::vector<std::string_view>& installed, const size_t max) {
-  std::vector<size_t> order;
-  const auto add = [&order, max](const size_t index) {
-    if (order.size() < max && std::find(order.begin(), order.end(), index) == order.end()) order.push_back(index);
-  };
-  for (const std::string& id : pinnedIds(prefs)) {
-    const auto it = std::find(installed.begin(), installed.end(), std::string_view(id));
-    if (it != installed.end()) add(static_cast<size_t>(it - installed.begin()));
-  }
-  for (size_t i = 0; i < installed.size(); ++i) add(i);
-  return order;
-}
-
 void forgetApp(AppPrefs& prefs, const std::string_view id, const bool markRemoved) {
-  setPinned(prefs, id, false);
   if (markRemoved) {
     if (AppPref* pref = prefOf(prefs, id)) {
       pref->removed = true;

@@ -134,6 +134,9 @@ void ReaderActivity::onExit() {
   // Flush BEFORE the ReaderExit event: the session's final progress must be
   // durable before a subscriber can act on the exit notification.
   flushReaderSession();
+#if TTA_ENABLED
+  tta::noteDocClosed(bookPath, getProgressPercent());  // Home continues a part-read article on its box
+#endif
 
   if (pluginevents::anySubscriber(pluginevents::Event::ReaderExit)) {
     const ScreenshotInfo info = getScreenshotInfo();

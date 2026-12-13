@@ -15,7 +15,7 @@
 
 // Settings > Teeny Tiny Library > Apps: every installed app (icon, name, a gear at the right edge), then
 // "Install N waiting" when .tta packages wait in the SD inbox. Confirm opens one app's settings, under a
-// header line with its icon and name: Keep on Home (dock order), In One Sync and Sync this app now
+// header line with its icon and name: In One Sync and Sync this app now
 // (net.fetch apps), Update (an offer waits), Remove app (last, confirmed). A device Remove is marked in
 // apps.tsv so the next sync tells the portal and does not install the app again. Apps themselves only read.
 class TtaAppsSettingsActivity final : public UiListActivity {
@@ -25,7 +25,7 @@ class TtaAppsSettingsActivity final : public UiListActivity {
   void onEnter() override;
 
  private:
-  enum Row : uint8_t { kPin, kSync, kSyncNow, kUpdate, kRemove };
+  enum Row : uint8_t { kSync, kSyncNow, kUpdate, kRemove };
 
   int listCount() const override;
   const char* headerTitle() const override { return "Apps"; }

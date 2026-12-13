@@ -26,13 +26,8 @@ enum class HomeMenuItem {
   PLUGINS,
   OPDS_BROWSER,
   FILE_TRANSFER,
-  TTL,    // Teeny Tiny Library tile (sync screen)
-  APP_1,  // Home dock apps (apps/AppRegistry), in dock order
-  APP_2,
-  APP_3,
-  APP_4,
-  APP_5,
-  APP_6,
+  TTL,       // Teeny Tiny Library tile (sync screen)
+  APPS,      // Home 2's Apps row (apps/AppsLauncherActivity)
   WIDGET_1,  // Home widgets: one unread article of an app (apps/AppRegistry)
   WIDGET_2,
   SETTINGS_MENU
@@ -111,7 +106,9 @@ class ActivityManager {
   void goToLibrary();
   void goToBrowser();
   void goToPlugins();
-  void goToTtlSync(uint8_t autoStart = 0);  // 1 = start a sync, 2 = check for a firmware update
+  void goToTtlSync(uint8_t autoStart = 0);
+  void goToAppsLauncher();  // Home 2 > Apps: the installed apps, read-only  // 1 = start a sync, 2 = check for a
+                            // firmware update
 #if TTA_ENABLED
   void goToTtaApp(std::string appId);  // back from a document the app opened, or News from Home
 #endif

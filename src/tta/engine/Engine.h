@@ -28,6 +28,9 @@ int32_t stat(int32_t kind, int32_t dayOffset);
 int32_t timeNow(int32_t which);
 int32_t utcOffsetMinutes();
 
+// Home's reading numbers (settles first); false when the clock is unknown.
+bool homeNumbers(HomeNumbers& out);
+
 // Local day number now (0 when the clock is unknown); badges and counters use it.
 int32_t today();
 // The app's tile badge (apps.tsv). persistent: manifest "badge": "count" (shown until changed), else

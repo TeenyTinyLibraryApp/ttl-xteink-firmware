@@ -5,16 +5,26 @@
 
 #include <GfxRenderer.h>
 #include <I18n.h>
+#include <LibraryBuilder.h>
+#include <LibraryIndexFile.h>
+#include <Logging.h>
+#include <Memory.h>
+#include <esp_random.h>
 
 #include <cstdio>
 #include <string>
 
+#include "CrossPointSettings.h"
 #include "MappedInputManager.h"
 #include "apps/AppIcon.h"
 #include "apps/HomeWidgets.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
 #include "ttl/TtlSystemFiles.h"
+
+#if TTA_ENABLED
+#include "tta/engine/Engine.h"
+#endif
 
 namespace apps {
 namespace {
@@ -25,9 +35,63 @@ constexpr int kDot = 8;
 constexpr int kDotGap = 10;
 constexpr int kDotsZone = 28;  // above the button hints
 constexpr int kBigFont = NOTOSANS_18_FONT_ID;
+constexpr const char* kDash = "\xE2\x80\x93";  // a number not known yet
 
 int hintsTop(const GfxRenderer& renderer) {
   return renderer.getScreenHeight() - UITheme::getInstance().getMetrics().buttonHintsHeight;
+}
+
+// The random book stays the same for the whole power-on session (picked once: one index read).
+bool pickRandomBook(const GfxRenderer& renderer, RecentBook& out) {
+  static RecentBook cached;
+  static bool picked = false;
+  if (picked) {
+    if (cached.path.empty() || RecentBooksStore::isMissing(cached)) return false;
+    out = cached;
+    return true;
+  }
+  picked = true;
+  struct LibraryReader {
+    library::LibraryIndexFile index;
+    library::ClixRecord record;
+  };
+  auto reader = makeUniqueNoThrow<LibraryReader>();
+  if (!reader) return false;
+  library::LibraryIndexFile& index = reader->index;
+  if (!index.open(library::libraryIndexPath())) {
+    index.close();
+    GUI.drawPopup(renderer, tr(STR_LIBRARY_REBUILDING));  // once per card, as the Library itself would
+    library::BuildStats stats;
+    if (!library::buildLibraryIndex("/", stats, SETTINGS.libraryUseMetadata != 0) ||
+        !index.open(library::libraryIndexPath())) {
+      return false;
+    }
+  }
+  const uint16_t books = index.bookCount();
+  for (int tries = 0; books > 0 && tries < 4; ++tries) {
+    RecentBook book;
+    const auto row = static_cast<uint16_t>(esp_random() % books);
+    if (!index.readRecord(index.ordinalForRow(library::SortOrder::RecentDesc, row), reader->record) ||
+        !index.readPath(reader->record, book.path) || isAppDocument(book.path) || RecentBooksStore::isMissing(book))
+      continue;
+    if (!index.readTitle(reader->record, book.title) && !index.readName(reader->record, book.title)) continue;
+    index.readAuthor(reader->record, book.author);
+    cached = std::move(book);
+    out = cached;
+    return true;
+  }
+  return false;
+}
+
+HomeStats loadStats() {
+  HomeStats stats;
+#if TTA_ENABLED
+  tta::engine::HomeNumbers numbers;
+  if (tta::engine::homeNumbers(numbers)) {
+    stats = HomeStats{true, numbers.minutesToday, numbers.streakDays, numbers.pagesWeek, numbers.articlesWeek};
+  }
+#endif
+  return stats;
 }
 
 void drawDots(const GfxRenderer& renderer, const HomePage page) {
@@ -43,19 +107,36 @@ void drawDots(const GfxRenderer& renderer, const HomePage page) {
   }
 }
 
+// "Random" tag, top right inside the book card, in the boxes' small font.
+void drawRandomTag(const GfxRenderer& renderer, const int cardRight, const int cardTop) {
+  constexpr int kPadX = 6;
+  constexpr int kPadY = 2;
+  constexpr int kInset = 10;
+  const char* tag = "Random";
+  const int w = renderer.getTextWidth(SMALL_FONT_ID, tag) + 2 * kPadX;
+  const int h = renderer.getLineHeight(SMALL_FONT_ID) + 2 * kPadY;
+  const int x = cardRight - w - kInset;
+  const int y = cardTop + kInset;
+  renderer.fillRoundedRect(x, y, w, h, 4, Color::White);
+  renderer.drawRoundedRect(x, y, w, h, 1, 4, true);
+  renderer.drawText(SMALL_FONT_ID, x + kPadX, y + kPadY, tag, true);
+}
+
 // Light dotted line (every other pixel), horizontal or vertical.
 void dottedLine(const GfxRenderer& renderer, const int x, const int y, const int length, const bool horizontal) {
   for (int i = 0; i < length; i += 2) renderer.drawPixel(x + (horizontal ? i : 0), y + (horizontal ? 0 : i), true);
 }
 
-void drawStat(const GfxRenderer& renderer, const Rect& cell, const unsigned value, const char* label) {
-  char text[8];
-  std::snprintf(text, sizeof(text), "%u", value);
+void drawStat(const GfxRenderer& renderer, const Rect& cell, const bool known, const uint32_t value,
+              const char* label) {
+  char text[12];
+  std::snprintf(text, sizeof(text), "%lu", static_cast<unsigned long>(value));
+  const char* number = known ? text : kDash;
   const int numberH = renderer.getLineHeight(kBigFont);
   const int labelH = renderer.getLineHeight(SMALL_FONT_ID);
   int y = cell.y + (cell.height - numberH - labelH) / 2;
-  renderer.drawText(kBigFont, cell.x + (cell.width - renderer.getTextWidth(kBigFont, text, EpdFontFamily::BOLD)) / 2, y,
-                    text, true, EpdFontFamily::BOLD);
+  renderer.drawText(kBigFont, cell.x + (cell.width - renderer.getTextWidth(kBigFont, number, EpdFontFamily::BOLD)) / 2,
+                    y, number, true, EpdFontFamily::BOLD);
   y += numberH;
   renderer.drawText(SMALL_FONT_ID, cell.x + (cell.width - renderer.getTextWidth(SMALL_FONT_ID, label)) / 2, y, label,
                     true);
@@ -68,10 +149,11 @@ void drawStats(const GfxRenderer& renderer, const Rect& box, const HomeStats& st
   const int halfH = box.height / 2;
   dottedLine(renderer, box.x + halfW, box.y + kRadius, box.height - 2 * kRadius, false);
   dottedLine(renderer, box.x + kRadius, box.y + halfH, box.width - 2 * kRadius, true);
-  drawStat(renderer, Rect{box.x, box.y, halfW, halfH}, stats.minutesToday, "min today");
-  drawStat(renderer, Rect{box.x + halfW, box.y, halfW, halfH}, stats.streakDays, "day streak");
-  drawStat(renderer, Rect{box.x, box.y + halfH, halfW, box.height - halfH}, stats.pagesWeek, "pages, 7 days");
-  drawStat(renderer, Rect{box.x + halfW, box.y + halfH, halfW, box.height - halfH}, stats.articlesWeek,
+  drawStat(renderer, Rect{box.x, box.y, halfW, halfH}, stats.known, stats.minutesToday, "min today");
+  drawStat(renderer, Rect{box.x + halfW, box.y, halfW, halfH}, stats.known, stats.streakDays, "day streak");
+  drawStat(renderer, Rect{box.x, box.y + halfH, halfW, box.height - halfH}, stats.known, stats.pagesWeek,
+           "pages, 7 days");
+  drawStat(renderer, Rect{box.x + halfW, box.y + halfH, halfW, box.height - halfH}, stats.known, stats.articlesWeek,
            "articles, 7 days");
 }
 
@@ -95,9 +177,8 @@ void drawRow(const GfxRenderer& renderer, const Rect& rect, const char* label, c
 }  // namespace
 
 HomePage pageAfterHold(const HomePage page, const bool right) {
-  if (right) return HomePage::Menu;
   (void)page;
-  return HomePage::Reading;
+  return right ? HomePage::Menu : HomePage::Reading;
 }
 
 int stepFocus(const int focus, const int count, const int dir) {
@@ -105,11 +186,15 @@ int stepFocus(const int focus, const int count, const int dir) {
   return (focus + count + dir) % count;
 }
 
-void HomeScreens::begin(const bool hasBook, const bool randomBook, const HomeRows* rows, const bool plugins,
+void HomeScreens::begin(GfxRenderer& renderer, std::vector<RecentBook>& books, const bool plugins,
                         const HomeMenuItem initial) {
-  hasBook_ = hasBook;
-  randomBook_ = !hasBook && randomBook;
-  rows_ = rows;
+  hasBook_ = !books.empty();
+  RecentBook random;
+  randomBook_ = !hasBook_ && pickRandomBook(renderer, random);
+  if (randomBook_) books.insert(books.begin(), std::move(random));
+  buildHomeRows(rows_);
+  prepareHomeFonts(renderer, rows_);
+  stats_ = loadStats();
   tileCount_ = 0;
   const auto add = [this](const HomeMenuItem item, const char* label, const uint8_t* icon) {
     tiles_[tileCount_++] = Tile{item, label, icon};
@@ -119,51 +204,50 @@ void HomeScreens::begin(const bool hasBook, const bool randomBook, const HomeRow
   if (plugins) add(HomeMenuItem::PLUGINS, tr(STR_PLUGINS), builtinIcon("Blocks"));
   add(HomeMenuItem::FILE_TRANSFER, tr(STR_FILE_TRANSFER), builtinIcon("Wifi"));
   add(HomeMenuItem::TTL, "Teeny Tiny Library", kTtlIcon);
-  add(HomeMenuItem::APP_1, "Apps", builtinIcon("Blocks"));  // APP_1 = the Apps tile (the dock items are retired)
+  add(HomeMenuItem::APPS, "Apps", builtinIcon("Blocks"));
   add(HomeMenuItem::SETTINGS_MENU, tr(STR_SETTINGS_TITLE), builtinIcon("Settings"));
   ttlDot_ = ttl::ttlHasPendingUpdate('F');
   appsDot_ = ttl::ttlHasPendingUpdate('A');
-  // MOCK numbers (clearly placeholders): the real ones come from the engine's day counters.
-  stats_ = HomeStats{42, 5, 318, 12};
+  land(initial);
+}
 
-  page_ = count() > 0 ? HomePage::Reading : HomePage::Menu;
+// Back on the screen and row Home was left from; the first open starts on screen 1.
+void HomeScreens::land(const HomeMenuItem initial) {
+  page_ = HomePage::Reading;
   focus_ = 0;
-  if (initial == HomeMenuItem::NONE) return;
   if (initial == HomeMenuItem::WIDGET_1 || initial == HomeMenuItem::WIDGET_2) {
-    page_ = HomePage::Reading;
     focus_ = static_cast<uint8_t>(widgetBase() + (initial == HomeMenuItem::WIDGET_2 ? 1 : 0));
     if (focus_ >= count()) focus_ = 0;
     return;
   }
-  // Any retired dock item (an app's icon) lands on the Apps tile.
-  const bool dockItem = static_cast<int>(initial) >= static_cast<int>(HomeMenuItem::APP_1) &&
-                        static_cast<int>(initial) <= static_cast<int>(HomeMenuItem::APP_6);
-  for (uint8_t i = 0; i < tileCount_; ++i) {
-    if (tiles_[i].item == (dockItem ? HomeMenuItem::APP_1 : initial)) {
+  // File transfer also opens the OPDS browser, so it comes back to that row.
+  const HomeMenuItem row = initial == HomeMenuItem::OPDS_BROWSER ? HomeMenuItem::FILE_TRANSFER : initial;
+  for (uint8_t i = 0; row != HomeMenuItem::NONE && i < tileCount_; ++i) {
+    if (tiles_[i].item == row) {
       page_ = HomePage::Menu;
       focus_ = i;
       return;
     }
   }
+  if (count() == 0) page_ = HomePage::Menu;  // nothing to select on screen 1
 }
 
-int HomeScreens::count() const {
-  if (page_ == HomePage::Menu) return tileCount_;
-  return widgetBase() + (rows_ ? rows_->widgets : 0);
-}
-
-void HomeScreens::switchTo(const HomePage page) {
-  page_ = page;
-  focus_ = 0;
-}
+int HomeScreens::count() const { return page_ == HomePage::Menu ? tileCount_ : widgetBase() + rows_.widgets; }
 
 HomeMenuItem HomeScreens::itemAt(const int focus) const {
   if (page_ == HomePage::Menu) return focus < tileCount_ ? tiles_[focus].item : HomeMenuItem::NONE;
   const int widget = focus - widgetBase();
-  return widget >= 0 && rows_ && widget < rows_->widgets ? rows_->rows[widget].item : HomeMenuItem::NONE;
+  return widget >= 0 && widget < rows_.widgets ? rows_.rows[widget].item : HomeMenuItem::NONE;
 }
 
-HomeAction HomeScreens::handle(MappedInputManager& input) {
+bool HomeScreens::openBox(const HomeMenuItem item, ActivityManager& manager) const {
+  const HomeRow* row = findRow(rows_, item);
+  if (!row) return false;
+  openRow(*row, manager);
+  return true;
+}
+
+HomeAction HomeScreens::handle(const MappedInputManager& input) {
   using Button = MappedInputManager::Button;
   HomeAction action;
   // A long press of the front Left/Right keys switches screens; the release after it is swallowed by the manager,
@@ -173,7 +257,8 @@ HomeAction HomeScreens::handle(MappedInputManager& input) {
   if (holdRight || holdLeft) {
     const HomePage target = pageAfterHold(page_, holdRight);
     if (target != page_) {
-      switchTo(target);
+      page_ = target;
+      focus_ = 0;
       action.redraw = true;
     }
     return action;
@@ -189,7 +274,7 @@ HomeAction HomeScreens::handle(MappedInputManager& input) {
     return action;
   }
   if (input.wasReleased(Button::Back) && hasBook_) {
-    action.openBook = true;  // Back resumes the book, as before
+    action.openBook = true;  // Back resumes the book, as before (never the random one)
   } else if (input.wasReleased(Button::Confirm) && count() > 0) {
     if (bookFocused()) {
       action.openBook = true;
@@ -207,11 +292,11 @@ void HomeScreens::draw(const GfxRenderer& renderer, const Rect& content) const {
   const int limit = hintsTop(renderer) - kDotsZone;
   int y = metrics.homeTopPadding;
   if (page_ == HomePage::Reading) {
+    if (randomBook_) drawRandomTag(renderer, x + width, y);
     y += metrics.homeCoverTileHeight + kSection;
-    if (rows_ && rows_->widgets > 0) {
-      const int firstWidget = widgetBase();
-      drawWidgets(renderer, Rect{x, y, width, 0}, *rows_, focus_ - firstWidget);
-      y += widgetsHeight(renderer, *rows_) + kSection;
+    if (rows_.widgets > 0) {
+      drawWidgets(renderer, Rect{x, y, width, 0}, rows_, focus_ - widgetBase());
+      y += widgetsHeight(renderer, rows_) + kSection;
     }
     drawStats(renderer, Rect{x, y, width, limit - y}, stats_);
   } else {
@@ -222,7 +307,7 @@ void HomeScreens::draw(const GfxRenderer& renderer, const Rect& content) const {
     y += kTopMargin;
     for (int i = 0; i < tileCount_; ++i, y += kRowH + kRowGap) {
       const Tile& tile = tiles_[i];
-      const bool dot = (tile.item == HomeMenuItem::TTL && ttlDot_) || (tile.item == HomeMenuItem::APP_1 && appsDot_);
+      const bool dot = (tile.item == HomeMenuItem::TTL && ttlDot_) || (tile.item == HomeMenuItem::APPS && appsDot_);
       drawRow(renderer, Rect{x, y, width, kRowH}, tile.label, tile.icon, dot, i == focus_);
     }
   }

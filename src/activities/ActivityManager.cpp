@@ -22,6 +22,9 @@
 #include "tta/TtaLimits.h"
 #endif
 #include "apps/AppRegistry.h"
+#if TTA_ENABLED
+#include "apps/AppsLauncherActivity.h"
+#endif
 #include "boot_sleep/BootActivity.h"
 #include "boot_sleep/SleepActivity.h"
 #include "browser/OpdsBookBrowserActivity.h"
@@ -369,6 +372,17 @@ void ActivityManager::goToTtaApp(std::string appId) {
   replaceActivity(std::move(activity));
 }
 #endif
+
+void ActivityManager::goToAppsLauncher() {
+#if TTA_ENABLED
+  auto activity = makeUniqueNoThrow<AppsLauncherActivity>(renderer, mappedInput);
+  if (!activity) {
+    LOG_ERR("ACT", "OOM: apps launcher");
+    return;
+  }
+  replaceActivity(std::move(activity));
+#endif
+}
 
 void ActivityManager::goToInstalledApp(const std::string& appId) {
 #if TTA_ENABLED

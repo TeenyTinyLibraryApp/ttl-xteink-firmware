@@ -4,7 +4,9 @@
 // its unread count. Confirm opens the focused source in the list view (mode POSTS).
 // Buttons (fhButton, same in every feed app; manifest "back": "app"): Back = up one level (POSTS -> Home,
 // Home -> exit), Confirm = open, Up/Down = one post (long = a page), Left/Right = page back/forward.
-// fhScanIndex(1) also writes the Home widget, Out/_widget.txt: one random unread post ("<file>\t<source>\t<title>").
+// fhScanIndex(1) also writes the Home widget, Out/_widget.txt, "<file>\t<source>\t<title>[\t<percent>]": the post
+// to continue (Out/_open.txt, written by the firmware when the reader closes a post part-read, while it is unread),
+// else a random unread post, else (all read) a random post; an empty file when there are no posts.
 // Include after feed.h. Header-only; unused parts are dropped by the linker (--gc-sections).
 #pragma once
 
@@ -15,7 +17,9 @@ static int32_t fhAt[FH_MAX_SOURCES], fhGroupUnread[FH_MAX_SOURCES];
 static uint32_t fhGroupHash[FH_MAX_SOURCES];
 static uint32_t fhRead[FH_MAX_READ];
 static int32_t fhReadCount;
-static uint32_t fhSeed;  // widget pick: a different unread post on each scan
+static uint32_t fhSeed;      // widget pick: a different unread post on each scan
+static char fhOpenName[64];  // Out/_open.txt: the post the reader closed part-read, and how far (1..99 %)
+static int32_t fhOpenLen, fhOpenPct;
 
 // Field k of the index line just read; its length (0 when missing).
 FEED_FN int32_t fhField(int32_t k, const char** s) {
@@ -44,8 +48,8 @@ FEED_FN int32_t fhIsRead(const char* name, int32_t n) {
   return 0;
 }
 
-// Out/_widget.txt from the index line at `at` (-1 = nothing unread: an empty file).
-FEED_FN void fhWriteWidget(int32_t at) {
+// Out/_widget.txt from the index line at `at` (-1 = no posts: an empty file); percent > 0 = part-read.
+FEED_FN void fhWriteWidget(int32_t at, int32_t percent) {
   outOpen(TTL_STR("_widget.txt"));
   if (at >= 0) {
     readOpen(TTL_STR("_index.tsv"), 1);
@@ -58,9 +62,29 @@ FEED_FN void fhWriteWidget(int32_t at) {
     put(source, sn);  // the news source or blog name: Home shows it on the widget box
     putRaw('\t');
     put(title, tn);
+    if (percent > 0) {
+      putRaw('\t');
+      putNum((uint32_t)percent);  // the progress line on the box's top border
+    }
     putRaw('\n');
   }
   outFlush();
+}
+
+// Out/_open.txt, "<file>\t<percent>": kept only while part-read (1..99 %).
+FEED_FN void fhReadOpen(void) {
+  fhOpenLen = fhOpenPct = 0;
+  readOpen(TTL_STR("_open.txt"), 1);
+  if (nextLine() <= 0) return;
+  const char *name, *pct;
+  const int32_t nn = fhField(0, &name), pn = fhField(1, &pct);
+  int32_t percent = 0;
+  for (int32_t i = 0; i < pn && pct[i] >= '0' && pct[i] <= '9' && percent < 100; ++i)
+    percent = percent * 10 + (pct[i] - '0');
+  if (nn <= 0 || nn > (int32_t)sizeof(fhOpenName) || percent <= 0 || percent >= 100) return;
+  for (int32_t i = 0; i < nn; ++i) fhOpenName[i] = name[i];
+  fhOpenLen = nn;
+  fhOpenPct = percent;
 }
 
 // Sources of Out/_index.tsv with their unread counts (read = file name listed in Out/read.txt);
@@ -73,7 +97,8 @@ FEED_FN void fhScanIndex(int32_t widget) {
     if (len > 0) fhRead[fhReadCount++] = fnv(line, len);
   fhGroups = fhUnread = 0;
   if (!fhSeed) fhSeed = (uint32_t)ttl_store_get(TTL_STR("ws"), 1) * 2654435761u + 1;
-  int32_t pick = -1;
+  if (widget) fhReadOpen();
+  int32_t pick = -1, any = -1, posts = 0, cont = -1;
   readOpen(TTL_STR("_index.tsv"), 1);
   for (;;) {
     const int32_t at = readPos;
@@ -91,15 +116,22 @@ FEED_FN void fhScanIndex(int32_t widget) {
       fhAt[fhGroups] = at;
       fhGroupUnread[fhGroups++] = 0;
     }
+    fhSeed = fhSeed * 1103515245u + 12345u;  // reservoir sampling: each post equally likely
+    if ((fhSeed >> 8) % (uint32_t)++posts == 0) any = at;
     if (fhIsRead(name, nn)) continue;
     ++fhGroupUnread[g];
-    fhSeed = fhSeed * 1103515245u + 12345u;  // reservoir sampling: each unread post equally likely
+    if (fhOpenLen && same(name, nn, fhOpenName, fhOpenLen)) cont = at;
+    fhSeed = fhSeed * 1103515245u + 12345u;  // each unread post equally likely
     if ((fhSeed >> 8) % (uint32_t)++fhUnread == 0) pick = at;
   }
   ttl_badge_set(fhUnread);
   if (!widget) return;
   ttl_store_set(TTL_STR("ws"), (int32_t)(fhSeed >> 1));
-  fhWriteWidget(pick);
+  if (cont >= 0) {
+    fhWriteWidget(cont, fhOpenPct);
+  } else {
+    fhWriteWidget(pick >= 0 ? pick : any, 0);
+  }
 }
 
 FEED_FN void fhShowHome(const char* empty, int32_t emptyLen) {

@@ -3,30 +3,21 @@
 #include <HalStorage.h>
 
 #include <algorithm>
-#include <cstdio>
 #include <cstring>
 #include <memory>
 #include <string_view>
-#include <vector>
 
-#include "apps/AppIcon.h"
+#include "RecentBooksStore.h"
 #include "ttl/TtlScriptFont.h"
-#include "ttl/TtlSystemFiles.h"
 
 #if TTA_ENABLED
+#include "tta/TtaDocs.h"
+#include "tta/TtaLimits.h"
 #include "tta/TtaRegistry.h"
-#include "tta/engine/Engine.h"
 #endif
 
 namespace apps {
 namespace {
-
-HomeRow& addRow(HomeRows& out, const RowKind kind, const HomeMenuItem item) {
-  HomeRow& row = out.rows[out.count++];
-  row.kind = kind;
-  row.item = item;
-  return row;
-}
 
 void copyText(char* out, const size_t capacity, const std::string_view text) {
   const size_t n = std::min(text.size(), capacity - 1);
@@ -38,35 +29,48 @@ void copyText(char* out, const size_t capacity, const std::string_view text) {
 // A widget file is one short line; a longer one (Tamil titles are 3 bytes a letter) is read up to here.
 constexpr uint32_t kWidgetFileMax = 512;  // source + a long Tamil title
 
-// The dock's apps: indexes into `apps`, in dock order.
-std::vector<size_t> dockApps(const AppPrefs& prefs, const std::vector<tta::AppEntry>& apps) {
-  std::vector<std::string_view> ids(apps.size());
-  std::transform(apps.begin(), apps.end(), ids.begin(),
-                 [](const tta::AppEntry& app) { return std::string_view(app.id); });
-  return dockOrder(prefs, ids, kDockApps);
+// The part-read article the reader closed after the app last wrote its widget (Home reached by a long Back from
+// the reader): its title and author come from the recent list. False when there is none.
+bool continueFromReader(const char* appId, const tta::OpenDoc& open, const WidgetLine& line, HomeRow& row) {
+  if (open.percent == 0 || open.file == line.doc) return false;
+  const std::string path = tta::appPath(appId, "In", open.file);
+  for (const RecentBook& book : RECENT_BOOKS.getBooks()) {
+    if (book.path != path) continue;
+    if (!Storage.exists(path.c_str())) return false;
+    copyText(row.doc, sizeof(row.doc), open.file);
+    copyText(row.source, sizeof(row.source), book.author);
+    copyText(row.title, sizeof(row.title), book.title);
+    row.progress = open.percent;
+    return true;
+  }
+  return false;
 }
 
-// One widget row per app with the widget on and an unread article in Out/_widget.txt.
+// One box per app with the widget on: the article to continue, else the app's pick in Out/_widget.txt.
 void addWidgets(HomeRows& out, const AppPrefs& prefs) {
   for (const AppPref& pref : prefs) {
     if (out.widgets == kMaxWidgets) return;
-    if (!pref.widget || pref.removed) continue;
+    if (!pref.widget || pref.removed || !Storage.exists(tta::appPath(pref.id, "System", "app.json").c_str())) continue;
     std::unique_ptr<uint8_t[]> data;
     uint32_t size = 0;
     WidgetLine line;
-    if (!tta::readFile(tta::appPath(pref.id, "Out", kWidgetFile), kWidgetFileMax, data, size, /*head=*/true) ||
-        !parseWidgetLine(std::string_view(reinterpret_cast<const char*>(data.get()), size), line)) {
-      continue;
+    const bool picked =
+        tta::readFile(tta::appPath(pref.id, "Out", kWidgetFile), kWidgetFileMax, data, size, /*head=*/true) &&
+        parseWidgetLine(std::string_view(reinterpret_cast<const char*>(data.get()), size), line);
+    tta::OpenDoc open;
+    const bool opened = tta::loadOpenDoc(pref.id, open);
+    HomeRow& row = out.rows[out.widgets];
+    row = HomeRow{};
+    if (!(opened && continueFromReader(pref.id, open, line, row))) {
+      if (!picked) continue;
+      copyText(row.doc, sizeof(row.doc), line.doc);
+      copyText(row.source, sizeof(row.source), line.source);
+      copyText(row.title, sizeof(row.title), line.title);
+      // The reader's latest word on this article beats the app's (written at its last exit).
+      row.progress = opened && open.file == line.doc ? open.percent : line.progress;
     }
-    tta::Manifest manifest;
-    if (!tta::readManifest(pref.id, manifest)) continue;
-    const auto item = static_cast<HomeMenuItem>(static_cast<int>(HomeMenuItem::WIDGET_1) + out.widgets);
-    HomeRow& row = addRow(out, RowKind::Widget, item);
+    row.item = static_cast<HomeMenuItem>(static_cast<int>(HomeMenuItem::WIDGET_1) + out.widgets);
     copyText(row.id, sizeof(row.id), pref.id);
-    copyText(row.doc, sizeof(row.doc), line.doc);
-    copyText(row.source, sizeof(row.source), line.source);
-    copyText(row.title, sizeof(row.title), line.title);
-    row.progress = out.widgets == 0 ? 62 : 0;  // MOCK: the real value comes from the article's saved progress
     ++out.widgets;
   }
 }
@@ -75,67 +79,52 @@ void addWidgets(HomeRows& out, const AppPrefs& prefs) {
 }  // namespace
 
 void buildHomeRows(HomeRows& out) {
-  out.count = out.widgets = 0;
+  out.widgets = 0;
 #if TTA_ENABLED
-  const AppPrefs prefs = loadPrefs();
-  addWidgets(out, prefs);
+  addWidgets(out, loadPrefs());
 #endif
 }
 
 const HomeRow* findRow(const HomeRows& rows, const HomeMenuItem item) {
-  for (uint8_t i = 0; i < rows.count; ++i) {
+  for (uint8_t i = 0; i < rows.widgets; ++i) {
     if (rows.rows[i].item == item) return &rows.rows[i];
   }
   return nullptr;
 }
 
 void openRow(const HomeRow& row, ActivityManager& manager) {
-  switch (row.kind) {
-    case RowKind::Ttl:
-      manager.goToTtlSync();
-      break;
 #if TTA_ENABLED
-    case RowKind::App:
-      manager.goToInstalledApp(row.id);
-      break;
-    case RowKind::Widget: {
-      // The article opens in the reader like one picked in the app: the end marks it read, Back goes to the app.
-      const std::string path = tta::appPath(row.id, "In", row.doc);
-      if (Storage.exists(path.c_str())) {
-        manager.goToReader(path);
-      } else {
-        manager.goToInstalledApp(row.id);
-      }
-      break;
-    }
+  const std::string path = tta::appPath(row.id, "In", row.doc);
+  if (Storage.exists(path.c_str())) {
+    manager.goToReader(path);  // the end marks it read, Back goes to the app
+  } else {
+    manager.goToInstalledApp(row.id);
+  }
 #else
-    default:
-      break;
+  (void)row;
+  (void)manager;
 #endif
-  }
-}
-
-bool homeItemOfApp(const std::string& appId, HomeMenuItem& item) {
-#if TTA_ENABLED
-  const std::vector<tta::AppEntry> apps = tta::scanApps();
-  const std::vector<size_t> order = dockApps(loadPrefs(), apps);
-  for (size_t i = 0; i < order.size(); ++i) {
-    if (appId != apps[order[i]].id) continue;
-    item = static_cast<HomeMenuItem>(static_cast<int>(HomeMenuItem::APP_1) + static_cast<int>(i));
-    return true;
-  }
-#endif
-  return false;
 }
 
 HomeMenuItem homeItemOfActivity(const std::string& activityName) {
-  return activityName == "TtlSync" ? HomeMenuItem::TTL : HomeMenuItem::NONE;
+  if (activityName == "TtlSync") return HomeMenuItem::TTL;
+  if (activityName == "AppsLauncher" || activityName == "TtaApp") return HomeMenuItem::APPS;
+  return HomeMenuItem::NONE;
+}
+
+bool isAppDocument(const std::string& path) {
+#if TTA_ENABLED
+  return !tta::docOfInPath(path).appId.empty();
+#else
+  (void)path;
+  return false;
+#endif
 }
 
 void prepareHomeFonts(GfxRenderer& renderer, const HomeRows& rows) {
 #if TTA_ENABLED
   // Tamil titles need a Tamil SD family registered as the UI fallback (as the app lists do), else they
-  // draw as boxes. Only when a widget shows Tamil; the reader restores the saved font for other books.
+  // draw as boxes. Only when a box shows Tamil; the reader restores the saved font for other books.
   for (uint8_t i = 0; i < rows.widgets; ++i) {
     if (!ttl::ttlNeedsTamilFont("", std::string(rows.rows[i].title) + rows.rows[i].source)) continue;
     ttl::ttlApplyScriptFont(renderer, "ta", "");
