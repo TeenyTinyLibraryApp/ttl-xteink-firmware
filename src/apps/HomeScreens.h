@@ -5,6 +5,8 @@
 
 #include <array>
 #include <cstdint>
+#include <memory>
+#include <string>
 #include <vector>
 
 #include "RecentBooksStore.h"
@@ -15,13 +17,13 @@
 class GfxRenderer;
 class MappedInputManager;
 
-// Home's two screens (TTL layer). Screen 1 "Reading": the current book (drawn by the theme), the News and Blog
-// boxes (HomeWidgets), then the reading numbers. Screen 2 "Menu": rows of icon + text. A long press of the front
-// Left/Right keys switches screens; two dots show which one is open. Selection runs top to bottom.
-// HomeActivity only calls begin / handle / draw / openBox.
+// Home's three screens (TTL layer). "Library" (left): the books on shelves (apps/LibraryShelf). "Reading" (the
+// default): the current book (drawn by the theme), the News and Blog boxes (HomeWidgets), then the reading numbers.
+// "Menu" (right): rows of icon + text. A long press of the front Left/Right keys moves one screen; three dots show
+// which one is open. Selection runs top to bottom. HomeActivity only calls begin / handle / draw / openBox.
 namespace apps {
 
-enum class HomePage : uint8_t { Reading, Menu };
+enum class HomePage : uint8_t { Library, Reading, Menu };  // left to right; the value is the dot
 
 // The four big numbers on screen 1, from the engine's day counters (days.bin); dashes while the clock is unknown.
 struct HomeStats {
@@ -36,14 +38,22 @@ struct HomeStats {
 struct HomeAction {
   bool redraw = false;
   bool openBook = false;                   // the book card (or Back with an open book)
+  bool openShelfBook = false;              // a Library book: shelfBookPath()
   HomeMenuItem open = HomeMenuItem::NONE;  // a box or row was activated
 };
 
 inline constexpr size_t kMaxTiles = 7;  // Browse, Library, [Plugins], File transfer, Teeny Tiny Library, Apps, Settings
 inline constexpr unsigned long kSwitchHoldMs = 700;
 
+class LibraryShelf;
+
 class HomeScreens {
  public:
+  HomeScreens();
+  ~HomeScreens();
+  HomeScreens(const HomeScreens&) = delete;
+  HomeScreens& operator=(const HomeScreens&) = delete;
+
   // books: Home's opened books (books only, newest first). With none, a random library book is added at the
   // front and the card shows a Random tag. initial: the item Home was left from (its screen and row).
   void begin(GfxRenderer& renderer, std::vector<RecentBook>& books, bool plugins, HomeMenuItem initial);
@@ -54,6 +64,7 @@ class HomeScreens {
   bool openBox(HomeMenuItem item, ActivityManager& manager) const;
   bool bookCardShown() const { return page_ == HomePage::Reading; }
   bool bookFocused() const { return page_ == HomePage::Reading && cardIsItem() && focus_ == 0; }
+  const std::string& shelfBookPath() const;
 
  private:
   struct Tile {
@@ -66,6 +77,7 @@ class HomeScreens {
   int widgetBase() const { return cardIsItem() ? 1 : 0; }
   HomeMenuItem itemAt(int focus) const;
   void land(HomeMenuItem initial);
+  void showPage(HomePage page);
 
   HomeRows rows_;
   std::array<Tile, kMaxTiles> tiles_{};
@@ -77,6 +89,8 @@ class HomeScreens {
   bool ttlDot_ = false;
   bool appsDot_ = false;
   HomeStats stats_;
+  GfxRenderer* renderer_ = nullptr;
+  std::unique_ptr<LibraryShelf> shelf_;  // only while the Library is open
 };
 
 // Screen choice and selection step: pure, host-tested.

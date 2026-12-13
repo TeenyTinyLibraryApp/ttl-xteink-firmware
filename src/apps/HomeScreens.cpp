@@ -3,9 +3,9 @@
 
 #include "apps/HomeScreens.h"
 
+#include <Arduino.h>
 #include <GfxRenderer.h>
 #include <I18n.h>
-#include <LibraryBuilder.h>
 #include <LibraryIndexFile.h>
 #include <Logging.h>
 #include <Memory.h>
@@ -18,6 +18,7 @@
 #include "MappedInputManager.h"
 #include "apps/AppIcon.h"
 #include "apps/HomeWidgets.h"
+#include "apps/LibraryShelf.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
 #include "ttl/TtlSystemFiles.h"
@@ -56,17 +57,8 @@ bool pickRandomBook(const GfxRenderer& renderer, RecentBook& out) {
     library::ClixRecord record;
   };
   auto reader = makeUniqueNoThrow<LibraryReader>();
-  if (!reader) return false;
+  if (!reader || !openLibraryIndex(renderer, reader->index)) return false;
   library::LibraryIndexFile& index = reader->index;
-  if (!index.open(library::libraryIndexPath())) {
-    index.close();
-    GUI.drawPopup(renderer, tr(STR_LIBRARY_REBUILDING));  // once per card, as the Library itself would
-    library::BuildStats stats;
-    if (!library::buildLibraryIndex("/", stats, SETTINGS.libraryUseMetadata != 0) ||
-        !index.open(library::libraryIndexPath())) {
-      return false;
-    }
-  }
   const uint16_t books = index.bookCount();
   for (int tries = 0; books > 0 && tries < 4; ++tries) {
     RecentBook book;
@@ -83,6 +75,14 @@ bool pickRandomBook(const GfxRenderer& renderer, RecentBook& out) {
   return false;
 }
 
+// The Library claims short Power presses for its double press only when no global double-press action is set
+// and a single press means Select or nothing; any other user setting keeps Power exactly as configured.
+bool libraryPowerTaps() {
+  return CrossPointSettings::hasPowerDoubleClick() && SETTINGS.doublePwrBtn == CrossPointSettings::IGNORE &&
+         (SETTINGS.shortPwrBtn == CrossPointSettings::PWR_CONFIRM ||
+          SETTINGS.shortPwrBtn == CrossPointSettings::IGNORE);
+}
+
 HomeStats loadStats() {
   HomeStats stats;
 #if TTA_ENABLED
@@ -95,10 +95,11 @@ HomeStats loadStats() {
 }
 
 void drawDots(const GfxRenderer& renderer, const HomePage page) {
-  const int total = 2 * kDot + kDotGap;
+  constexpr int kPages = 3;
+  const int total = kPages * kDot + (kPages - 1) * kDotGap;
   int x = (renderer.getScreenWidth() - total) / 2;
   const int y = hintsTop(renderer) - kDotsZone / 2 - kDot / 2;
-  for (int i = 0; i < 2; ++i, x += kDot + kDotGap) {
+  for (int i = 0; i < kPages; ++i, x += kDot + kDotGap) {
     if (i == static_cast<int>(page)) {
       renderer.fillRoundedRect(x, y, kDot, kDot, kDot / 2, Color::Black);
     } else {
@@ -177,8 +178,27 @@ void drawRow(const GfxRenderer& renderer, const Rect& rect, const char* label, c
 }  // namespace
 
 HomePage pageAfterHold(const HomePage page, const bool right) {
-  (void)page;
-  return right ? HomePage::Menu : HomePage::Reading;
+  if (right) return page == HomePage::Library ? HomePage::Reading : HomePage::Menu;
+  return page == HomePage::Menu ? HomePage::Reading : HomePage::Library;
+}
+
+HomeScreens::HomeScreens() = default;
+HomeScreens::~HomeScreens() = default;
+
+const std::string& HomeScreens::shelfBookPath() const {
+  static const std::string kNone;
+  return shelf_ ? shelf_->bookPath() : kNone;
+}
+
+// The Library is built when it opens and freed when it closes, so the other screens keep its RAM.
+void HomeScreens::showPage(const HomePage page) {
+  page_ = page;
+  focus_ = 0;
+  if (page != HomePage::Library) {
+    shelf_.reset();
+  } else if (!shelf_ && (shelf_ = makeUniqueNoThrow<LibraryShelf>())) {
+    shelf_->begin(*renderer_);
+  }
 }
 
 int stepFocus(const int focus, const int count, const int dir) {
@@ -188,6 +208,7 @@ int stepFocus(const int focus, const int count, const int dir) {
 
 void HomeScreens::begin(GfxRenderer& renderer, std::vector<RecentBook>& books, const bool plugins,
                         const HomeMenuItem initial) {
+  renderer_ = &renderer;
   hasBook_ = !books.empty();
   RecentBook random;
   randomBook_ = !hasBook_ && pickRandomBook(renderer, random);
@@ -209,6 +230,7 @@ void HomeScreens::begin(GfxRenderer& renderer, std::vector<RecentBook>& books, c
   ttlDot_ = ttl::ttlHasPendingUpdate('F');
   appsDot_ = ttl::ttlHasPendingUpdate('A');
   land(initial);
+  if (LibraryShelf::takeReturn()) showPage(HomePage::Library);  // back from a book opened on the shelves
 }
 
 // Back on the screen and row Home was left from; the first open starts on screen 1.
@@ -257,10 +279,27 @@ HomeAction HomeScreens::handle(const MappedInputManager& input) {
   if (holdRight || holdLeft) {
     const HomePage target = pageAfterHold(page_, holdRight);
     if (target != page_) {
-      page_ = target;
-      focus_ = 0;
+      showPage(target);
       action.redraw = true;
     }
+    return action;
+  }
+  if (page_ == HomePage::Library) {
+    if (!shelf_) return action;
+    const bool claim = libraryPowerTaps();
+    const bool powerTap = claim && input.wasShortPowerReleased();
+    const auto swipe = input.wasSwipe();
+    ShelfInput in;
+    in.dir = input.wasReleased(Button::NavNext) || swipe == MappedInputManager::SwipeDir::Up
+                 ? 1
+                 : (input.wasReleased(Button::NavPrevious) || swipe == MappedInputManager::SwipeDir::Down ? -1 : 0);
+    in.confirm = input.wasReleased(Button::Confirm) && !powerTap;
+    in.powerTap = powerTap;
+    in.powerSelects = claim && SETTINGS.shortPwrBtn == CrossPointSettings::PWR_CONFIRM;
+    const ShelfAction shelf = shelf_->handle(in, millis());
+    action.redraw = shelf.redraw;
+    action.openShelfBook = shelf.open;
+    if (!shelf.open && input.wasReleased(Button::Back) && hasBook_) action.openBook = true;
     return action;
   }
   const auto swipe = input.wasSwipe();
@@ -291,7 +330,9 @@ void HomeScreens::draw(const GfxRenderer& renderer, const Rect& content) const {
   const int width = content.width - 2 * metrics.contentSidePadding;
   const int limit = hintsTop(renderer) - kDotsZone;
   int y = metrics.homeTopPadding;
-  if (page_ == HomePage::Reading) {
+  if (page_ == HomePage::Library) {
+    if (shelf_) shelf_->draw(renderer, content);
+  } else if (page_ == HomePage::Reading) {
     if (randomBook_) drawRandomTag(renderer, x + width, y);
     y += metrics.homeCoverTileHeight + kSection;
     if (rows_.widgets > 0) {

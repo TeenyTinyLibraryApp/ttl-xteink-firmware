@@ -108,6 +108,8 @@ void HomeActivity::loopTtl() {
   const apps::HomeAction action = screens_->handle(mappedInput);
   if (action.openBook && !recentBooks.empty()) {
     onRecentBookSelected(recentBooks[0].path);
+  } else if (action.openShelfBook) {
+    onRecentBookSelected(screens_->shelfBookPath());
   } else if (action.open != HomeMenuItem::NONE) {
     openItem(action.open);
   } else if (action.redraw) {
