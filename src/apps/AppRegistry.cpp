@@ -46,24 +46,6 @@ std::vector<size_t> dockApps(const AppPrefs& prefs, const std::vector<tta::AppEn
   return dockOrder(prefs, ids, kDockApps);
 }
 
-void addApps(HomeRows& out, const AppPrefs& prefs, const int32_t today) {
-  const std::vector<tta::AppEntry> apps = tta::scanApps();
-  std::vector<ttl::TtlUpdate> updates;
-  if (ttl::ttlHasPendingUpdate('A')) updates = ttl::ttlPendingUpdates();
-  const std::vector<size_t> order = dockApps(prefs, apps);
-  for (size_t i = 0; i < order.size(); ++i) {
-    const tta::AppEntry& app = apps[order[i]];
-    const auto item = static_cast<HomeMenuItem>(static_cast<int>(HomeMenuItem::APP_1) + static_cast<int>(i));
-    HomeRow& row = addRow(out, RowKind::App, item);
-    row.icon = appIcon(app.id, app.icon, out.icons[i]);
-    const AppPref* pref = findPref(prefs, app.id);
-    row.badge = pref ? shownBadge(*pref, today) : 0;
-    row.dot = ttl::ttlFindUpdate(updates, 'A', app.id) != nullptr;
-    copyText(row.id, sizeof(row.id), app.id);
-    copyText(row.label, sizeof(row.label), app.name);
-  }
-}
-
 // One widget row per app with the widget on and an unread article in Out/_widget.txt.
 void addWidgets(HomeRows& out, const AppPrefs& prefs) {
   for (const AppPref& pref : prefs) {
@@ -84,6 +66,7 @@ void addWidgets(HomeRows& out, const AppPrefs& prefs) {
     copyText(row.doc, sizeof(row.doc), line.doc);
     copyText(row.source, sizeof(row.source), line.source);
     copyText(row.title, sizeof(row.title), line.title);
+    row.progress = out.widgets == 0 ? 62 : 0;  // MOCK: the real value comes from the article's saved progress
     ++out.widgets;
   }
 }
@@ -96,13 +79,6 @@ void buildHomeRows(HomeRows& out) {
 #if TTA_ENABLED
   const AppPrefs prefs = loadPrefs();
   addWidgets(out, prefs);
-#endif
-  HomeRow& ttl = addRow(out, RowKind::Ttl, HomeMenuItem::TTL);
-  ttl.icon = kTtlIcon;
-  ttl.dot = ttl::ttlHasPendingUpdate('F');
-  copyText(ttl.label, sizeof(ttl.label), "Teeny Tiny Library");
-#if TTA_ENABLED
-  addApps(out, prefs, tta::engine::today());
 #endif
 }
 

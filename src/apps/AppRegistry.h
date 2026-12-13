@@ -25,6 +25,7 @@ enum class RowKind : uint8_t { Ttl, App, Widget };
 struct HomeRow {
   RowKind kind = RowKind::Ttl;
   HomeMenuItem item = HomeMenuItem::NONE;
+  uint8_t progress = 0;           // widget: 1..99 = the article is part-read (shown top right), 0 = unread
   uint8_t badge = 0;              // unread count on the dock icon
   bool dot = false;               // an update waits (TTL: firmware, an app: that app)
   const uint8_t* icon = nullptr;  // dock icon (upright, apps/AppIconBits.h)

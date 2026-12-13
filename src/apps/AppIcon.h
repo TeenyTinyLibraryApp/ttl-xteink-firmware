@@ -35,7 +35,8 @@ freeink::ui::BitmapRef iconRef(const uint8_t* bits);
 // Small gear for "this row opens the app's settings" (value slot of a list row).
 const freeink::ui::BitmapRef& gearRef();
 
-void drawIconBits(const GfxRenderer& renderer, int x, int y, const uint8_t* bits);
+// `scale` > 1 draws every icon pixel as a scale x scale block (the Home tiles).
+void drawIconBits(const GfxRenderer& renderer, int x, int y, const uint8_t* bits, int scale = 1);
 // The dock tile: kIconBox square at (x, y), filled light gray when focused.
 void drawBoxedIcon(const GfxRenderer& renderer, int x, int y, const uint8_t* bits, bool focused);
 // One line: the 32 px icon, then the name (truncated to fit `width`); centred in `width` when `centred`.

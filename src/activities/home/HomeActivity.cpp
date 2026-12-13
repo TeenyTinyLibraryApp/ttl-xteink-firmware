@@ -26,6 +26,7 @@
 #include "RecentBooksStore.h"
 #include "apps/AppRegistry.h"
 #include "apps/HomeDock.h"
+#include "apps/HomeScreens.h"
 #include "apps/HomeWidgets.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
@@ -83,6 +84,89 @@ int HomeActivity::getMenuItemCount() const {
     count++;
   }
   return count;
+}
+
+void HomeActivity::openItem(const HomeMenuItem item) {
+  switch (item) {
+    case HomeMenuItem::FILE_BROWSER:
+      onFileBrowserOpen();
+      break;
+    case HomeMenuItem::LIBRARY:
+      onLibraryOpen();
+      break;
+    case HomeMenuItem::PLUGINS:
+      onPluginsOpen();
+      break;
+    case HomeMenuItem::OPDS_BROWSER:
+      onOpdsBrowserOpen();
+      break;
+    case HomeMenuItem::FILE_TRANSFER:
+      onFileTransferOpen();
+      break;
+    case HomeMenuItem::SETTINGS_MENU:
+      onSettingsOpen();
+      break;
+    case HomeMenuItem::TTL:
+      activityManager.goToTtlSync();
+      break;
+    case HomeMenuItem::APP_1:  // the Apps tile
+      activityManager.goToInstalledApp({});
+      break;
+    default:
+      if (const apps::HomeRow* row = appRows_ ? apps::findRow(*appRows_, item) : nullptr) {
+        apps::openRow(*row, activityManager);
+      }
+      break;
+  }
+}
+
+// TTL two-screen Home (apps/HomeScreens): keys, then the screen. The list Home below stays as the fallback.
+void HomeActivity::loopTtl() {
+  const apps::HomeAction action = screens_->handle(mappedInput);
+  if (action.openBook && !recentBooks.empty()) {
+    onRecentBookSelected(recentBooks[0].path);
+  } else if (action.open != HomeMenuItem::NONE) {
+    openItem(action.open);
+  } else if (action.redraw) {
+    requestUpdate();
+  }
+}
+
+void HomeActivity::renderTtl(const Rect& content) {
+  const auto& metrics = UITheme::getInstance().getMetrics();
+  const bool cardShown = screens_->bookCardShown();
+  renderer.clearScreen();
+  if (coverBufferStored && coverBufferInverted != display.isInverted()) {
+    freeCoverBuffer();
+    coverRendered = false;
+  }
+  bool bufferRestored = cardShown && coverRendered && coverBufferStored && restoreCoverBuffer();
+  GUI.drawHeader(renderer,
+                 Rect{0, metrics.topPadding, renderer.getScreenWidth(), metrics.homeTopPadding - metrics.topPadding},
+                 nullptr, nullptr, false);
+  if (cardShown) {
+    coverRectX = content.x;
+    coverRectY = metrics.homeTopPadding;
+    coverRectW = content.width;
+    coverRectH = metrics.homeCoverTileHeight;
+    GUI.drawRecentBookCover(renderer,
+                            Rect{content.x, metrics.homeTopPadding, content.width, metrics.homeCoverTileHeight},
+                            recentBooks, screens_->bookFocused() ? 0 : -1, coverRendered, coverBufferStored,
+                            bufferRestored, std::bind(&HomeActivity::storeCoverBuffer, this), continueReadingProgress);
+  }
+  screens_->draw(renderer, content);
+  const bool reading = cardShown;  // screen 1 steps up/down, screen 2 (the tile grid) left/right
+  const auto labels = mappedInput.mapLabels(recentBooks.empty() ? "" : tr(STR_RESUME), tr(STR_SELECT),
+                                            reading ? tr(STR_DIR_UP) : tr(STR_DIR_LEFT),
+                                            reading ? tr(STR_DIR_DOWN) : tr(STR_DIR_RIGHT));
+  GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
+  renderer.displayBuffer(cleanInitialRefresh && !firstRenderDone ? HalDisplay::HALF_REFRESH : HalDisplay::FAST_REFRESH);
+  firstRenderDone = true;
+  if (!recentsLoaded && !recentsLoading) {
+    recentsLoading = true;
+    const int themeThumbHeight = GUI.homeCoverThumbHeight(renderer);
+    loadRecentCovers(themeThumbHeight > 0 ? themeThumbHeight : metrics.homeCoverHeight);
+  }
 }
 
 void HomeActivity::loadRecentBooks(int maxBooks) {
@@ -326,6 +410,10 @@ void HomeActivity::onEnter() {
   } else {
     LOG_ERR("HOME", "OOM: app rows");
   }
+  if (!coverGridUi) {
+    screens_ = makeUniqueNoThrow<apps::HomeScreens>();
+    if (screens_) screens_->begin(hasContinueReading, appRows_.get(), hasPlugins, initialMenuItem);
+  }
   const auto base = static_cast<int>(recentBooks.size());
   selectorIndex = initialMenuItem == HomeMenuItem::NONE ? 0 : base + menuItemToIndex(initialMenuItem, slotItem());
 
@@ -380,6 +468,10 @@ void HomeActivity::freeCoverBuffer() {
 }
 
 void HomeActivity::loop() {
+  if (screens_) {
+    loopTtl();
+    return;
+  }
   const int menuCount = getMenuItemCount();
   const auto& metrics = UITheme::getInstance().getMetrics();
 
@@ -390,31 +482,7 @@ void HomeActivity::loop() {
     }
     const int menuIndex = selectorIndex - static_cast<int>(recentBooks.size());
     const HomeMenuItem item = indexToMenuItem(menuIndex, slotItem());
-    switch (item) {
-      case HomeMenuItem::FILE_BROWSER:
-        onFileBrowserOpen();
-        break;
-      case HomeMenuItem::LIBRARY:
-        onLibraryOpen();
-        break;
-      case HomeMenuItem::PLUGINS:
-        onPluginsOpen();
-        break;
-      case HomeMenuItem::OPDS_BROWSER:
-        onOpdsBrowserOpen();
-        break;
-      case HomeMenuItem::FILE_TRANSFER:
-        onFileTransferOpen();
-        break;
-      case HomeMenuItem::SETTINGS_MENU:
-        onSettingsOpen();
-        break;
-      default:
-        if (const apps::HomeRow* row = appRows_ ? apps::findRow(*appRows_, item) : nullptr) {
-          apps::openRow(*row, activityManager);
-        }
-        break;
-    }
+    openItem(item);
   };
 
   // Cover grid home splits navigation by button group (see below); the flat
@@ -582,6 +650,10 @@ void HomeActivity::render(RenderLock&&) {
   // self-insets in drawHeader, so only the cover/menu need it here.
   const Rect content = UITheme::getInstance().getContentArea(renderer);
 
+  if (screens_) {
+    renderTtl(content);
+    return;
+  }
   renderer.clearScreen();
   if (coverGridUi) {
     const auto drawGrid = [&] {
