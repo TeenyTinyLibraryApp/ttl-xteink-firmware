@@ -21,7 +21,7 @@ class MappedInputManager;
 // HomeActivity only calls begin / handle / draw / openBox.
 namespace apps {
 
-enum class HomePage : uint8_t { Reading, Menu };
+enum class HomePage : uint8_t { Reading, Menu, Rack };  // Rack: UI mock only
 
 // The four big numbers on screen 1, from the engine's day counters (days.bin); dashes while the clock is unknown.
 struct HomeStats {

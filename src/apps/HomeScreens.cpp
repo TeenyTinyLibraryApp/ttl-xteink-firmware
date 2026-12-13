@@ -3,6 +3,8 @@
 
 #include "apps/HomeScreens.h"
 
+#include "apps/HomeRackMock.h"
+
 #include <GfxRenderer.h>
 #include <I18n.h>
 #include <LibraryBuilder.h>
@@ -95,10 +97,11 @@ HomeStats loadStats() {
 }
 
 void drawDots(const GfxRenderer& renderer, const HomePage page) {
-  const int total = 2 * kDot + kDotGap;
+  const int screens = rackmock::scene() != rackmock::Scene::None ? 3 : 2;
+  const int total = screens * kDot + (screens - 1) * kDotGap;
   int x = (renderer.getScreenWidth() - total) / 2;
   const int y = hintsTop(renderer) - kDotsZone / 2 - kDot / 2;
-  for (int i = 0; i < 2; ++i, x += kDot + kDotGap) {
+  for (int i = 0; i < screens; ++i, x += kDot + kDotGap) {
     if (i == static_cast<int>(page)) {
       renderer.fillRoundedRect(x, y, kDot, kDot, kDot / 2, Color::Black);
     } else {
@@ -177,8 +180,10 @@ void drawRow(const GfxRenderer& renderer, const Rect& rect, const char* label, c
 }  // namespace
 
 HomePage pageAfterHold(const HomePage page, const bool right) {
-  (void)page;
-  return right ? HomePage::Menu : HomePage::Reading;
+  if (rackmock::scene() == rackmock::Scene::None) return right ? HomePage::Menu : HomePage::Reading;
+  // Mock: 1 -> 2 -> 3 with Right holds, back with Left holds.
+  if (right) return page == HomePage::Reading ? HomePage::Menu : HomePage::Rack;
+  return page == HomePage::Rack ? HomePage::Menu : HomePage::Reading;
 }
 
 int stepFocus(const int focus, const int count, const int dir) {
@@ -209,6 +214,7 @@ void HomeScreens::begin(GfxRenderer& renderer, std::vector<RecentBook>& books, c
   ttlDot_ = ttl::ttlHasPendingUpdate('F');
   appsDot_ = ttl::ttlHasPendingUpdate('A');
   land(initial);
+  rackmock::begin(renderer);
 }
 
 // Back on the screen and row Home was left from; the first open starts on screen 1.
@@ -232,7 +238,10 @@ void HomeScreens::land(const HomeMenuItem initial) {
   if (count() == 0) page_ = HomePage::Menu;  // nothing to select on screen 1
 }
 
-int HomeScreens::count() const { return page_ == HomePage::Menu ? tileCount_ : widgetBase() + rows_.widgets; }
+int HomeScreens::count() const {
+  if (page_ == HomePage::Rack) return rackmock::books();
+  return page_ == HomePage::Menu ? tileCount_ : widgetBase() + rows_.widgets;
+}
 
 HomeMenuItem HomeScreens::itemAt(const int focus) const {
   if (page_ == HomePage::Menu) return focus < tileCount_ ? tiles_[focus].item : HomeMenuItem::NONE;
@@ -268,6 +277,11 @@ HomeAction HomeScreens::handle(const MappedInputManager& input) {
       input.wasReleased(Button::NavNext) || swipe == MappedInputManager::SwipeDir::Up
           ? 1
           : (input.wasReleased(Button::NavPrevious) || swipe == MappedInputManager::SwipeDir::Down ? -1 : 0);
+  if (dir != 0 && page_ == HomePage::Rack) {
+    rackmock::move(dir);
+    action.redraw = true;
+    return action;
+  }
   if (dir != 0) {
     focus_ = static_cast<uint8_t>(stepFocus(focus_, count(), dir));
     action.redraw = true;
@@ -299,6 +313,8 @@ void HomeScreens::draw(const GfxRenderer& renderer, const Rect& content) const {
       y += widgetsHeight(renderer, rows_) + kSection;
     }
     drawStats(renderer, Rect{x, y, width, limit - y}, stats_);
+  } else if (page_ == HomePage::Rack) {
+    rackmock::draw(renderer);
   } else {
     // Rows of icon + text under a modest top margin; the same row height and gap for every row.
     constexpr int kTopMargin = 40;
