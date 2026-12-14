@@ -59,6 +59,7 @@ struct Shelf {
   uint8_t slotCount;
   uint16_t firstBook;  // into ShelfLayout::order
   uint16_t bookCount;
+  bool shared;     // holds several small groups (1-2 books each): labelled "Multiple ..."
 };
 
 struct ShelfLayout {

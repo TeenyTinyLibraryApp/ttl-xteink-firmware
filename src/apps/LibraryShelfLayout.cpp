@@ -86,7 +86,7 @@ void pickFace(const std::vector<ShelfBook>& books, std::vector<Draft>& drafts, c
 }
 
 void emit(const std::vector<Draft>& drafts, const uint16_t group, ShelfLayout& out) {
-  Shelf shelf{group, static_cast<uint16_t>(out.slots.size()), 0, static_cast<uint16_t>(out.order.size()), 0};
+  Shelf shelf{group, static_cast<uint16_t>(out.slots.size()), 0, static_cast<uint16_t>(out.order.size()), 0, false};
   for (const Draft& d : drafts) {
     out.slots.push_back(ShelfSlot{static_cast<uint16_t>(out.order.size()), d.count, d.kind, d.group});
     for (int k = 0; k < d.count; ++k) out.order.push_back(d.books[k]);
@@ -147,53 +147,58 @@ bool hasRecent(const std::vector<ShelfBook>& books, const std::vector<Draft>& dr
 
 }  // namespace
 
-// Groups are packed onto racks in order. A rack that holds one group gets its face-out cover; the tail of a group
-// stays open so the next group can share the rack (not when the rack holds the book being read: it keeps its cover).
+// Groups of 3 or more books keep their own racks (face-out cover, own label). Consecutive small groups (1-2 books)
+// share racks, labelled "Multiple ..."; a small group alone on its rack keeps its own name.
 void layoutShelves(const std::vector<ShelfBook>& books, const ShelfMetrics& m, ShelfLayout& out) {
   out.order.clear();
   out.slots.clear();
   out.shelves.clear();
   out.order.reserve(books.size());
-  std::vector<Draft> drafts;  // the open rack
+  std::vector<Draft> drafts;
+  std::vector<Draft> trial;
   int used = 0;
-  int runStart = 0;  // where the group now being filled begins on the open rack
-  const auto close = [&]() {
+  size_t smallGroups = 0;  // small groups on the open shared rack
+  const auto emitShared = [&]() {
     if (drafts.empty()) return;
-    if (groupsOn(drafts) == 1) pickFace(books, drafts, m, used);
     emit(drafts, drafts.front().group, out);
+    out.shelves.back().shared = smallGroups > 1;
     drafts.clear();
     used = 0;
+    smallGroups = 0;
   };
   size_t start = 0;
   while (start < books.size()) {
     size_t end = start;
     while (end < books.size() && books[end].group == books[start].group) ++end;
-    size_t next = start;
-    if (!drafts.empty() && (m.width - used < kMinShare || (groupsOn(drafts) == 1 && hasRecent(books, drafts)))) close();
-    while (next < end) {
-      if (!drafts.empty()) {  // share the open rack; the group before keeps room for its label
-        if (next == start) {
-          used = std::max(used, runStart + kMinRun);
-          runStart = used;
-        }
-        fill(books, m, end, next, drafts, used, m.width);
-        if (next < end) close();
-        continue;
-      }
-      // Room for the face-out cover is kept back while filling, then the slack it leaves is refilled.
-      runStart = 0;
-      fill(books, m, end, next, drafts, used, m.width - slotWidth(m, SlotKind::Face));
-      if (next < end) {
+    if (end - start > 2) {
+      emitShared();
+      size_t next = start;
+      while (next < end) {
+        drafts.clear();
+        used = 0;
+        fill(books, m, end, next, drafts, used, m.width - slotWidth(m, SlotKind::Face));
         pickFace(books, drafts, m, used);
         fill(books, m, end, next, drafts, used, m.width);
         emit(drafts, books[start].group, out);
         drafts.clear();
         used = 0;
       }
+    } else {
+      trial = drafts;
+      int trialUsed = used;
+      size_t next = start;
+      fill(books, m, end, next, trial, trialUsed, m.width);
+      if (next < end) {  // does not fit: close the shared rack and start a new one
+        emitShared();
+        next = start;
+      }
+      next = start;
+      fill(books, m, end, next, drafts, used, m.width);
+      ++smallGroups;
     }
     start = end;
   }
-  close();
+  emitShared();
 }
 
 int topAfterMove(const int top, const int rack, const int visible) {

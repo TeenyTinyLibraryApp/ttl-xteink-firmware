@@ -43,9 +43,9 @@ constexpr uint32_t kToastMs = 1500;
 
 // Geometry (portrait 480 x 800). Three shelves, then the continue-reading block above the page dots.
 constexpr int kHeaderH = 40;  // the Folder / Author / Genre tabs
-constexpr int kLabelH = 24;   // group label above a rack's books
-constexpr int kBookH = 138;
-constexpr int kRowH = kLabelH + kBookH + 12;  // label, books, shelf edge
+constexpr int kBookH = 146;
+constexpr int kTagH = 24;     // the label strip: the shelf board itself, under the books
+constexpr int kRowH = 8 + kBookH + kTagH + 14;  // top gap, books, label tag, shelf edge
 constexpr int kInset = 4;     // books start this far in from the shelf ends
 constexpr int kFlatH = 26;    // a book lying in a stack
 constexpr int kBarFace = 3;   // light top face of the shelf
@@ -68,7 +68,7 @@ Geometry geometry(const Rect& content) {
                   m.homeTopPadding + kHeaderH};
 }
 
-int shelfBase(const Geometry& g, const int row) { return g.top + row * kRowH + kLabelH + kBookH; }
+int shelfBase(const Geometry& g, const int row) { return g.top + row * kRowH + 8 + kBookH; }
 
 int slotWidth(const SlotKind kind) {
   return kind == SlotKind::Spine ? kMetrics.spine : (kind == SlotKind::Face ? kMetrics.face : kMetrics.stack);
@@ -126,22 +126,14 @@ void progressMark(const GfxRenderer& r, const int x, const int y, const int widt
 }
 
 // Wooden shelf: light top face, dark front edge, soft shadow; the group sticker sits on its left end.
+// Wooden shelf: light top face, dark front edge, soft shadow. The rack's label is a small tag on the board.
 void drawBar(const GfxRenderer& r, const Geometry& g, const int y, const std::string& label) {
-  r.fillRectDither(g.x, y, g.width, kBarFace, Color::LightGray);
   r.drawLine(g.x, y, g.x + g.width - 1, y, true);
-  r.fillRectDither(g.x, y + kBarFace, g.width, kBarFront, Color::DarkGray);
-  r.drawLine(g.x, y + kBarFace + kBarFront, g.x + g.width - 1, y + kBarFace + kBarFront, true);
-  r.fillRectDither(g.x + 3, y + kBarFace + kBarFront + 1, g.width - 6, 2, Color::LightGray);
+  r.drawRect(g.x, y, g.width, kTagH, 1, true);
+  r.fillRectDither(g.x + 3, y + kTagH + 1, g.width - 6, 2, Color::LightGray);
   if (label.empty()) return;
-  constexpr int kPadX = 5;
-  const std::string text = r.truncatedText(SMALL_FONT_ID, label.c_str(), g.width / 2);
-  const int w = r.getTextWidth(SMALL_FONT_ID, text.c_str()) + 2 * kPadX;
-  const int h = r.getLineHeight(SMALL_FONT_ID) + 2;
-  const int sx = g.x + 8;
-  const int sy = y + 2;  // hangs from the shelf top, clear of the books above
-  r.fillRoundedRect(sx, sy, w, h, kRadius, Color::White);
-  r.drawRoundedRect(sx, sy, w, h, 1, kRadius, true);
-  r.drawText(SMALL_FONT_ID, sx + kPadX, sy + 1, text.c_str(), true);
+  const std::string text = r.truncatedText(SMALL_FONT_ID, label.c_str(), g.width - 24);
+  r.drawText(SMALL_FONT_ID, g.x + 10, y + (kTagH - r.getLineHeight(SMALL_FONT_ID)) / 2, text.c_str(), true);
 }
 
 void drawSpine(const GfxRenderer& r, const int x, const int base, const uint16_t ordinal, const std::string& title,
@@ -243,19 +235,6 @@ void drawScrollBar(const GfxRenderer& r, const Geometry& g, const int racks, con
   const int thumb = std::max(24, h * visible / racks);
   const int at = y + (h - thumb) * top / (racks - visible);
   r.fillRoundedRect(x, at, kBarW, thumb, 2, Color::Black);
-}
-
-// Label over one group's books on a rack: its name, a dotted line under it, and a dotted divider before it when
-// another group sits to its left on the same rack.
-void drawGroupLabel(const GfxRenderer& r, const int x, const int base, const int width, const std::string& label,
-                    const bool divider) {
-  const int top = base - kBookH - kLabelH;
-  if (divider) {
-    for (int y = top + 2; y < base; y += 3) r.drawPixel(x - 3, y, true);
-  }
-  const std::string text = r.truncatedText(SMALL_FONT_ID, label.c_str(), width - 6);
-  r.drawText(SMALL_FONT_ID, x + 2, top + 1, text.c_str(), true);
-  dotted(r, x, top + kLabelH - 3, width - 2);
 }
 
 // Continue-reading block: the selected book's full title (2 lines), author, and % with a small bar.
@@ -583,18 +562,11 @@ void LibraryShelf::draw(const GfxRenderer& renderer, const Rect& content) const 
     }
     const shelf::Shelf& sh = layout_.shelves[s];
     int x = g.x + kInset;
-    int runX = x;
     uint16_t runGroup = 0;
     for (int k = 0; k < sh.slotCount; ++k) {
       const shelf::ShelfSlot& slot = layout_.slots[sh.firstSlot + k];
-      if (k == 0 || slot.group != runGroup) {
-        if (k > 0) {
-          x = std::max(x, runX + shelf::kMinRun);
-          drawGroupLabel(renderer, runX, base, x - runX - kMetrics.gap, labelOf(runGroup), runX > g.x + kInset);
-        }
-        runX = x;
-        runGroup = slot.group;
-      }
+      if (k > 0 && slot.group != runGroup) x += 8;  // a small gap between groups sharing a rack
+      runGroup = slot.group;
       for (int m = 0; m < slot.count; ++m) {
         const int pos = slot.first + m;
         const PageBook* book = pageBook(pos);
@@ -611,8 +583,16 @@ void LibraryShelf::draw(const GfxRenderer& renderer, const Rect& content) const 
       }
       x += slotWidth(slot.kind) + kMetrics.gap;
     }
-    if (sh.slotCount > 0) drawGroupLabel(renderer, runX, base, x - runX - kMetrics.gap, labelOf(runGroup), runX > g.x + kInset);
-    drawBar(renderer, g, base, std::string());
+    std::string label;
+    if (sh.slotCount > 0) {
+      if (sh.shared) {
+        label = by_ == GroupBy::Author ? "Multiple Authors" : (by_ == GroupBy::Genre ? "Multiple Genres" : "Multiple Folders");
+      } else {
+        label = labelOf(layout_.slots[sh.firstSlot].group);
+      }
+    }
+    drawBar(renderer, g, base, label);
+
   }
   drawScrollBar(renderer, g, racks, top_, kPerPage);
   const int captionY = shelfBase(g, kPerPage - 1) + 16;

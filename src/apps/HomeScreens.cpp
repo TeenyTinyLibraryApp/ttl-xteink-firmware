@@ -130,25 +130,34 @@ void dottedLine(const GfxRenderer& renderer, const int x, const int y, const int
   for (int i = 0; i < length; i += 2) renderer.drawPixel(x + (horizontal ? i : 0), y + (horizontal ? 0 : i), true);
 }
 
-// One quarter: an icon in the same square box for every stat, then the number and its label beside it.
+// A 32x32 icon drawn bigger (3/2) in a light grey dither, at the top-left corner of a stats quarter.
+void drawStatIcon(const GfxRenderer& renderer, const int x, const int y, const uint8_t* bits) {
+  constexpr int kBig = kIconSize * 3 / 2;
+  for (int row = 0; row < kBig; ++row) {
+    for (int col = 0; col < kBig; ++col) {
+      const int sr = row * 2 / 3;
+      const int sc = col * 2 / 3;
+      if (((bits[sr * 4 + sc / 8] >> (7 - sc % 8)) & 1) == 0) if (!((x + col) % 2 == 1 && (y + row) % 2 == 1)) renderer.drawPixel(x + col, y + row, true);
+    }
+  }
+}
+
+// One quarter: the icon in the top-left corner; the number and its label centred in the quarter, the same in all four.
 void drawStat(const GfxRenderer& renderer, const Rect& cell, const bool known, const uint32_t value,
               const char* label, const uint8_t* icon) {
-  constexpr int kBoxGap = 12;
+  constexpr int kInset = 10;
   char text[12];
   std::snprintf(text, sizeof(text), "%lu", static_cast<unsigned long>(value));
   const char* number = known ? text : kDash;
   const int numberH = renderer.getLineHeight(kBigFont);
   const int labelH = renderer.getLineHeight(SMALL_FONT_ID);
-  const int numberW = renderer.getTextWidth(kBigFont, number, EpdFontFamily::BOLD);
-  const int labelW = renderer.getTextWidth(SMALL_FONT_ID, label);
-  const int total = kIconBox + kBoxGap + std::max(numberW, labelW);
-  const int x = cell.x + (cell.width - total) / 2;
-  drawBoxedIcon(renderer, x, cell.y + (cell.height - kIconBox) / 2, icon, false);
-  const int tx = x + kIconBox + kBoxGap;
+  drawStatIcon(renderer, cell.x + kInset, cell.y + kInset, icon);
   int y = cell.y + (cell.height - numberH - labelH) / 2;
-  renderer.drawText(kBigFont, tx, y, number, true, EpdFontFamily::BOLD);
+  renderer.drawText(kBigFont, cell.x + (cell.width - renderer.getTextWidth(kBigFont, number, EpdFontFamily::BOLD)) / 2,
+                    y, number, true, EpdFontFamily::BOLD);
   y += numberH;
-  renderer.drawText(SMALL_FONT_ID, tx, y, label, true);
+  renderer.drawText(SMALL_FONT_ID, cell.x + (cell.width - renderer.getTextWidth(SMALL_FONT_ID, label)) / 2, y, label,
+                    true);
 }
 
 // A thin box split in four by light dotted lines; the numbers sit in the middle of each quarter.

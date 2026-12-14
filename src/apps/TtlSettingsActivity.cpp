@@ -18,8 +18,10 @@
 namespace fui = freeink::ui;
 
 namespace {
-constexpr const char* kRootLabels[] = {"Account",     "One Sync",       "Sync on sleep", "Apps",
-                                       "Home screen", "Check for update", "Upload system files", "Server"};
+constexpr const char* kRootLabels[] = {"One Sync", "Check for update", "Account",    "Server",
+                                       "Sync on sleep", "Apps",         "Home screen", "Upload system files"};
+// First row of each group after the first: a blank heading above it leaves a visible gap between groups.
+constexpr bool kGroupStart[] = {false, false, true, false, true, true, false, true};
 }
 
 void TtlSettingsActivity::onEnter() {
@@ -42,6 +44,7 @@ void TtlSettingsActivity::buildScreen(UiScreen& screen) {
     row.actionValue = static_cast<int16_t>(i);
     if (!widgets_) {
       row.label = kRootLabels[i];
+      if (kGroupStart[i]) row.sectionHeading = " ";
       if (i == kSleepSync) row.value = apps::sleepsync::summary(sleepPrefs_, sleepHint_, sizeof(sleepHint_));
       if (i == kAccount) row.value = TTL_STORE.hasToken() ? "Signed in" : "Pair with code";
       if (i == kUpdate) row.value = ttl::kVersionLabel;
@@ -58,6 +61,7 @@ void TtlSettingsActivity::buildScreen(UiScreen& screen) {
   props.items = rows_.data();
   props.count = static_cast<uint16_t>(listCount());
   props.action = ACTION_ROW;
+  if (!widgets_) props.headerUnderline = false;
   props.inputMask = fui::InputTouch;
   syncListViewport(screen, props);
   screen.list(props);
