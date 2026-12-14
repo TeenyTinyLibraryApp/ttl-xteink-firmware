@@ -17,8 +17,8 @@ namespace apps::shelf {
 
 enum class GroupBy : uint8_t { Folder, Author, Genre };
 
-// A group that shares a rack is given at least this much width so its label can be read.
-inline constexpr int kMinRun = 108;
+// Space between groups sharing a rack (counted in the rack width).
+inline constexpr int kGroupGap = 8;
 
 // Double press of Power cycles the arrangement. Genre joins once books carry a genre field.
 GroupBy nextGroupBy(GroupBy current, bool hasGenre);
@@ -59,7 +59,7 @@ struct Shelf {
   uint8_t slotCount;
   uint16_t firstBook;  // into ShelfLayout::order
   uint16_t bookCount;
-  bool shared;     // holds several small groups (1-2 books each): labelled "Multiple ..."
+  bool shared;  // holds several small groups (1-2 books each): labelled "Multiple ..."
 };
 
 struct ShelfLayout {
@@ -70,8 +70,8 @@ struct ShelfLayout {
 
 void layoutShelves(const std::vector<ShelfBook>& books, const ShelfMetrics& metrics, ShelfLayout& out);
 
-// A rack is shared by consecutive groups when a small group leaves room: the groups on one rack are told apart by
-// ShelfSlot::group, and the screen labels each run above its books.
+// Groups of 3+ books get their own racks; consecutive small groups (1-2 books) share a rack, told apart by
+// ShelfSlot::group and kGroupGap.
 // Scrolling: the window of racks shown starts at a top rack that follows the selection.
 int topAfterMove(int top, int rack, int visible);                // smallest scroll that shows the rack
 int rackJump(const ShelfLayout& layout, int position, int dir);  // same slot column on the rack above (-1) / below (1)

@@ -12,6 +12,7 @@
 
 #include "HalDisplay.h"
 #include "activities/ActivityManager.h"
+#include "activities/ttl/TtlSyncActivity.h"
 #include "apps/AppIcon.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
@@ -53,7 +54,7 @@ bool UpdateAlertActivity::snoozed(const ttl::TtlUpdate& update) {
 
 void UpdateAlertActivity::startAppUpdate(const ttl::TtlUpdate& update) {
   ttl::ttlPinApp(update.id, update.build);
-  activityManager.goToTtlSync(1);
+  activityManager.goToTtlSync(TtlSyncActivity::kJobSync);
 }
 
 void UpdateAlertActivity::onEnter() {

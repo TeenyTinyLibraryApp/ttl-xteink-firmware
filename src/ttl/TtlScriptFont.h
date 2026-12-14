@@ -17,6 +17,10 @@ namespace ttl {
 // Returns true when the Tamil family is active for this session (or is the saved family).
 bool ttlApplyScriptFont(GfxRenderer& renderer, const std::string& lang, const std::string& sample);
 
+// Home: makes Tamil text drawable in the UI fonts (as ttlApplyScriptFont "ta") and checks that a Tamil glyph now
+// resolves. retry also re-tries families an earlier low-memory load marked unavailable. Caller holds RenderLock.
+bool ttlRestoreTamilUiFont(GfxRenderer& renderer, bool retry = false);
+
 // The loaded reader font id when it is a Tamil family (for large Tamil text), else 0.
 int ttlTamilReaderFontId();
 

@@ -313,13 +313,22 @@ TtlSyncRunResult ttlRunAppFetch(const std::string& appId, const TtlSyncCallbacks
   if (run.token.empty()) return finish(false, false, 0, 0, 0, "Pair with code");
   notify(callbacks, TtlSyncPhase::Manifest, 0, 0, "");
   tta::FetchStatus status = runQueue(run, callbacks);
+  logLine("fetch " + appId + " stage 0 done " + heapHint());
   bool appFailed = false;
   bool deferred = false;
   for (int32_t stage = 1; stage < tta::kMaxFetchStages && !run.unpaired; ++stage) {
     int32_t next = 0;
     std::string error;
     const int32_t args[2] = {stage, status};
-    if (!tta::runAppHook(appId, "tta_on_fetch", args, 2, next, error)) {
+    logLine("fetch " + appId + " stage " + std::to_string(stage) + " " + heapHint());
+    bool hooked = tta::runAppHook(appId, "tta_on_fetch", args, 2, next, error);
+    if (!hooked && error == tta::kHookNoMemory && callbacks.releaseMemory != nullptr) {
+      callbacks.releaseMemory(callbacks.ctx);  // the cards' SD font caches; the app VM needs the room
+      logLine("fetch " + appId + " freed caches " + heapHint());
+      error.clear();
+      hooked = tta::runAppHook(appId, "tta_on_fetch", args, 2, next, error);
+    }
+    if (!hooked) {
       logLine("fetch " + appId + " app: " + error + (error == tta::kHookNoMemory ? " (deferred) " + heapHint() : ""));
       if (error == tta::kHookNoMemory) {
         deferred = true;  // the app finishes its list when it opens, on a fresh heap
@@ -332,6 +341,7 @@ TtlSyncRunResult ttlRunAppFetch(const std::string& appId, const TtlSyncCallbacks
     if (tta::fetchScript(next) != 0 && callbacks.applyScript)
       callbacks.applyScript(callbacks.ctx, tta::fetchScript(next));
     status = runQueue(run, callbacks);
+    logLine("fetch " + appId + " stage " + std::to_string(stage) + " done " + heapHint());
   }
   if (status == tta::kFetchLowMemory) {
     ttl::ttlRequestFetchRetry();

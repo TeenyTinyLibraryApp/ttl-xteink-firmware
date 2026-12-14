@@ -12,6 +12,7 @@
 
 #include "CrossPointSettings.h"
 #include "SdCardFontSystem.h"
+#include "fontIds.h"
 #include "ttl/TtlSyncCore.h"
 #include "ttl/TtlSystemFiles.h"
 
@@ -37,6 +38,13 @@ bool ttlApplyScriptFont(GfxRenderer& renderer, const std::string& lang, const st
     sdFontSystem.ensureLoaded(renderer, /*retryUnavailable=*/false);
   }
   return savedIsTamil || SETTINGS.sessionFontFamilyName[0] != '\0';
+}
+
+bool ttlRestoreTamilUiFont(GfxRenderer& renderer, const bool retry) {
+  if (retry) sdFontSystem.ensureLoaded(renderer, /*retryUnavailable=*/true);
+  if (!ttlApplyScriptFont(renderer, "ta", "")) return false;
+  // A UI font with no Tamil glyphs (no fallback loaded) measures Tamil text as nothing.
+  return renderer.getTextWidth(UI_10_FONT_ID, "\xE0\xAE\xA4\xE0\xAE\xAE") > 0;  // "தம"
 }
 
 int ttlTamilReaderFontId() {

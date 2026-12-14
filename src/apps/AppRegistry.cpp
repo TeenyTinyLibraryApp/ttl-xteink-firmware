@@ -1,5 +1,6 @@
 #include "apps/AppRegistry.h"
 
+#include <FontCacheManager.h>
 #include <HalStorage.h>
 
 #include <algorithm>
@@ -8,7 +9,10 @@
 #include <string_view>
 
 #include "RecentBooksStore.h"
+#include "activities/RenderLock.h"
 #include "ttl/TtlScriptFont.h"
+#include "ttl/TtlSyncLog.h"
+#include "ttl/TtlSyncNet.h"
 
 #if TTA_ENABLED
 #include "tta/TtaDocs.h"
@@ -107,7 +111,7 @@ void openRow(const HomeRow& row, ActivityManager& manager) {
 }
 
 HomeMenuItem homeItemOfActivity(const std::string& activityName) {
-  if (activityName == "TtlSync") return HomeMenuItem::TTL;
+  if (activityName == "TtlSync" || activityName == "TtlSettings") return HomeMenuItem::SETTINGS_MENU;
   if (activityName == "AppsLauncher" || activityName == "TtaApp") return HomeMenuItem::APPS;
   return HomeMenuItem::NONE;
 }
@@ -127,7 +131,12 @@ void prepareHomeFonts(GfxRenderer& renderer, const HomeRows& rows) {
   // draw as boxes. Only when a box shows Tamil; the reader restores the saved font for other books.
   for (uint8_t i = 0; i < rows.widgets; ++i) {
     if (!ttl::ttlNeedsTamilFont("", std::string(rows.rows[i].title) + rows.rows[i].source)) continue;
-    ttl::ttlApplyScriptFont(renderer, "ta", "");
+    RenderLock lock;  // the render task must not draw while the UI fallback fonts are swapped
+    if (ttl::ttlRestoreTamilUiFont(renderer)) return;
+    ttlAppendSyncLog("home font: Tamil missing, retrying " + ttlsync::heapHint());
+    if (auto* fcm = renderer.getFontCacheManager()) fcm->releaseSdFontCaches();
+    const bool ok = ttl::ttlRestoreTamilUiFont(renderer, /*retry=*/true);
+    ttlAppendSyncLog(std::string("home font: Tamil ") + (ok ? "restored " : "failed ") + ttlsync::heapHint());
     return;
   }
 #else

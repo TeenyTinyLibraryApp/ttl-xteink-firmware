@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <string>
 #include <vector>
 
 #include "activities/UiListActivity.h"
@@ -11,16 +12,17 @@
 #include "apps/TtlSleepSync.h"
 #include "tta/TtaRegistry.h"
 
-// Settings > Teeny Tiny Library (TTL layer; the Settings list adds this one row). Everything settings-like
-// for TTL and its apps lives here, never inside an app: One Sync, Apps, Home screen > Widgets
-// (per app, default on) and Account & updates (the Teeny Tiny Library page: pairing, server, firmware).
+// Settings > Teeny Tiny Library (TTL layer; the Settings list adds this one row). Everything settings-like for TTL
+// and its apps lives here, never inside an app. Groups, split by a gap: One Sync and Check for update; Apps and Home
+// screen (widgets per app, default on); Sync on sleep; Upload system files; Account (pair / sign out) and Server.
+// Network rows start their job on the full-page TTL Sync runner.
 class TtlSettingsActivity final : public UiListActivity {
  public:
   TtlSettingsActivity(GfxRenderer& renderer, MappedInputManager& input)
       : UiListActivity("TtlSettings", renderer, input) {}
 
  private:
-  enum Row : uint8_t { kOneSync, kUpdate, kAccount, kServer, kSleepSync, kApps, kHome, kUpload, kRows };
+  enum Row : uint8_t { kOneSync, kUpdate, kApps, kHome, kSleepSync, kUpload, kAccount, kServer, kRows };
 
   void onEnter() override;
   int listCount() const override;
@@ -30,6 +32,8 @@ class TtlSettingsActivity final : public UiListActivity {
   void onBackButton() override;
 
   void openWidgets();
+  void editServer();
+  void confirmSignOut();
 
   bool widgets_ = false;             // the Home screen > Widgets list
   std::vector<tta::AppEntry> apps_;  // apps that can show a widget (net.fetch feed apps)
@@ -38,4 +42,6 @@ class TtlSettingsActivity final : public UiListActivity {
   std::vector<freeink::ui::ListItem> rows_;
   apps::sleepsync::Prefs sleepPrefs_;  // loaded on the main loop, drawn by the render task
   char sleepHint_[16] = {};            // "Every 12 h"
+  std::string accountValue_;           // row values, kept alive for the render task
+  std::string serverValue_;
 };

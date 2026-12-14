@@ -22,8 +22,6 @@
 #include "MappedInputManager.h"
 #include "SilentRestart.h"
 #include "activities/network/WifiSelectionActivity.h"
-#include "activities/ttl/UpdateAlertActivity.h"
-#include "activities/util/KeyboardEntryActivity.h"
 #include "apps/AppIcon.h"
 #include "components/BigText.h"
 #include "components/UITheme.h"
@@ -50,18 +48,26 @@ TtlSyncActivity::TtlSyncActivity(GfxRenderer& renderer, MappedInputManager& mapp
     : UiListActivity("TtlSync", renderer, mappedInput),
       fetchApp_(std::move(fetchApp)),
       fetchResume_(fetchResume),
-      autoStart_(autoStart) {
-  for (int i = 0; i < kMaxRows; ++i) rowItems_[i].actionValue = static_cast<int16_t>(i);
-}
+      autoStart_(autoStart) {}
 
 void TtlSyncActivity::onEnter() {
   maybeFetchDisplay();
   UiListActivity::onEnter();
   if (fetchApp_.empty()) {
-    const uint8_t start = std::exchange(autoStart_, 0);
-    if (start == 1) startSync();
-    if (start == 2) startUpdateCheck();
-    return;
+    switch (std::exchange(autoStart_, 0)) {
+      case kJobUpdate:
+        startUpdateCheck();
+        return;
+      case kJobUpload:
+        startUploadSystemFiles();
+        return;
+      case kJobPair:
+        startPair();
+        return;
+      default:
+        startSync();
+        return;
+    }
   }
   // Deliver Now: a run the user started gets a fresh set of automatic low-memory resumes.
   if (!fetchResume_) ttl::ttlResetFetchRetry();
@@ -92,58 +98,7 @@ void TtlSyncActivity::onEnter() {
   connectThen(NetJob::Fetch);
 }
 
-int TtlSyncActivity::listCount() const {
-  if (screen_ == Screen::Items) return static_cast<int>(itemRows_.size());
-  return kRows;  // signed in and out both list five rows
-}
-
-TtlSyncActivity::Row TtlSyncActivity::rowAt(const int index) const {
-  static constexpr Row kLoggedOut[] = {Row::Pair, Row::Sync, Row::Server, Row::SignOut, Row::Update};
-  static constexpr Row kLoggedIn[] = {Row::Sync, Row::Upload, Row::Server, Row::SignOut, Row::Update};
-  if (TTL_STORE.hasToken()) {
-    if (index < 0 || index >= kRows) return Row::Sync;
-    return kLoggedIn[index];
-  }
-  if (index < 0 || index >= kRows) return Row::Pair;
-  return kLoggedOut[index];
-}
-
-const char* TtlSyncActivity::rowLabel(const Row row) {
-  switch (row) {
-    case Row::Pair:
-      return "Pair with code";
-    case Row::Sync:
-      return "One Sync";
-    case Row::Upload:
-      return "Upload system files";
-    case Row::Server:
-      return "Server";
-    case Row::SignOut:
-      return "Sign out";
-    case Row::Update:
-      return "Check for Update";
-  }
-  return "";
-}
-
-std::string TtlSyncActivity::rowValue(const Row row) const {
-  switch (row) {
-    case Row::Sync:
-      if (!TTL_STORE.hasToken()) return "Pair with code";
-      if (!TTL_STORE.userDisplay().empty()) return TTL_STORE.userDisplay();
-      return "Signed in";
-    case Row::Server:
-      return TTL_STORE.serverUrl();
-    case Row::Upload:
-      return "";
-    case Row::Update:
-      return ttl::ttlHasPendingUpdate('F') ? "New \xE2\x80\xA2" : "";  // RAM-cached: no SD read per paint
-    case Row::Pair:
-    case Row::SignOut:
-      return "";
-  }
-  return "";
-}
+int TtlSyncActivity::listCount() const { return static_cast<int>(itemRows_.size()); }
 
 bool TtlSyncActivity::tlsHeapOk() const {
   return ESP.getFreeHeap() >= HttpDownloader::MIN_TLS_FREE_HEAP &&
@@ -223,40 +178,17 @@ void TtlSyncActivity::openItem(const int index) {
   activityManager.goToReader(path);
 }
 
-void TtlSyncActivity::backToMenu() {
-  maybeFetchDisplay();
-  {
-    RenderLock lock(*this);
-    if (screen_ == Screen::Items) {
-      items_.clear();
-      itemRows_.clear();
-    }
-    screen_ = Screen::Menu;
-    pending_ = {};
-    offerVersion_.clear();
-    offerSize_.clear();
-    offerNotes_.clear();
-    resultHeading_.clear();
-    pairNotice_.clear();
-    clearPairSecrets();
-  }
-  requestUpdate();
-}
-
 bool TtlSyncActivity::handleCustomInput() {
   switch (screen_) {
-    case Screen::Menu:
-      return false;
     case Screen::Items:
       if (mappedInput.wasReleased(MappedInputManager::Button::Back)) {
-        backToMenu();
-        moveSelectionTo(0);
+        finish();
         return true;
       }
       return false;
     case Screen::Pair:
       if (mappedInput.wasReleased(MappedInputManager::Button::Back)) {
-        backToMenu();
+        finish();
         return true;
       }
       if (static_cast<int32_t>(static_cast<uint32_t>(millis()) - pairDeadlineMs_) >= 0) {
@@ -270,7 +202,7 @@ bool TtlSyncActivity::handleCustomInput() {
         startPair();
         return true;
       }
-      if (mappedInput.wasReleased(MappedInputManager::Button::Back)) backToMenu();
+      if (mappedInput.wasReleased(MappedInputManager::Button::Back)) finish();
       return true;
     case Screen::Busy:
       if (mappedInput.wasPressed(MappedInputManager::Button::Back) ||
@@ -283,12 +215,12 @@ bool TtlSyncActivity::handleCustomInput() {
         startInstall();
         return true;
       }
-      if (mappedInput.wasReleased(MappedInputManager::Button::Back)) backToMenu();
+      if (mappedInput.wasReleased(MappedInputManager::Button::Back)) finish();
       return true;
     case Screen::Result:
       if (mappedInput.wasReleased(MappedInputManager::Button::Back) ||
           mappedInput.wasReleased(MappedInputManager::Button::Confirm)) {
-        backToMenu();
+        finish();
       }
       return true;
   }
@@ -300,94 +232,19 @@ void TtlSyncActivity::buildScreen(UiScreen& screen) {
   screen.setContentMarginFromScreen(fui::Insets{static_cast<int16_t>(metrics.topPadding + metrics.headerHeight), 0,
                                                 static_cast<int16_t>(metrics.buttonHintsHeight), 0});
   screen.spacer(static_cast<int16_t>(metrics.verticalSpacing));
-
-  if (screen_ == Screen::Items) {
-    fui::ListProps itemProps;
-    itemProps.items = itemRows_.data();
-    itemProps.count = static_cast<uint16_t>(itemRows_.size());
-    itemProps.action = ACTION_ROW;
-    itemProps.inputMask = fui::InputTouch;
-    syncListViewport(screen, itemProps);
-    screen.list(itemProps);
-    return;
-  }
-
-  const int count = listCount();
-  for (int i = 0; i < count; ++i) {
-    const Row row = rowAt(i);
-    rowItems_[i].label = rowLabel(row);
-    rowItems_[i].actionValue = static_cast<int16_t>(i);
-    rowValues_[i] = rowValue(row);
-    rowItems_[i].value = rowValues_[i].empty() ? nullptr : rowValues_[i].c_str();
-  }
-
-  fui::ListProps props;
-  props.items = rowItems_;
-  props.count = static_cast<uint16_t>(count);
-  props.action = ACTION_ROW;
-  props.inputMask = fui::InputTouch;
-  syncListViewport(screen, props);
-  screen.list(props);
-}
-
-void TtlSyncActivity::editServer() {
-  auto keyboard = makeUniqueNoThrow<KeyboardEntryActivity>(renderer, mappedInput, "Server", TTL_STORE.serverUrl(),
-                                                           ttl::kMaxServerUrl, InputType::Url);
-  if (!keyboard) {
-    LOG_ERR("TTL", "OOM: keyboard");
-    showResult(false, false, "Low memory");
-    return;
-  }
-  startActivityForResult(std::move(keyboard), [this](const ActivityResult& result) {
-    if (result.isCancelled || !std::holds_alternative<KeyboardResult>(result.data)) return;
-    const auto& text = std::get<KeyboardResult>(result.data).text;
-    std::string url;
-    std::string error;
-    if (!ttl::ttlNormalizeServerUrl(text, url, error)) {
-      showResult(false, false, error.empty() ? "Bad URL" : error);
-      return;
-    }
-    if (url == ttl::kDefaultServerUrl) url.clear();
-    TTL_STORE.setServerUrl(url);
-    if (!TTL_STORE.saveToFile()) {
-      showResult(false, false, "SD error");
-      return;
-    }
-    requestUpdate();
-  });
+  fui::ListProps itemProps;
+  itemProps.items = itemRows_.data();
+  itemProps.count = static_cast<uint16_t>(itemRows_.size());
+  itemProps.action = ACTION_ROW;
+  itemProps.inputMask = fui::InputTouch;
+  syncListViewport(screen, itemProps);
+  screen.list(itemProps);
 }
 
 void TtlSyncActivity::activateIndex(const int index) {
-  if (screen_ == Screen::Items) {
-    app.clearTapFlash();
-    openItem(index);
-    return;
-  }
-  if (screen_ != Screen::Menu || index < 0 || index >= listCount()) return;
+  if (screen_ != Screen::Items) return;
   app.clearTapFlash();
-  switch (rowAt(index)) {
-    case Row::Pair:
-      startPair();
-      return;
-    case Row::Sync:
-      startSync();
-      return;
-    case Row::Upload:
-      startUploadSystemFiles();
-      return;
-    case Row::Server:
-      editServer();
-      return;
-    case Row::SignOut:
-      TTL_STORE.clearSecrets();
-      displayFetchAttempted_ = false;
-      if (!TTL_STORE.saveToFile()) showResult(false, false, "SD error");
-      requestUpdate();
-      return;
-    case Row::Update:
-      showFirmwareAlert();
-      return;
-  }
+  openItem(index);
 }
 
 void TtlSyncActivity::applyScript(const int32_t script) {
@@ -398,24 +255,6 @@ void TtlSyncActivity::applyScript(const int32_t script) {
 #else
   (void)script;
 #endif
-}
-
-void TtlSyncActivity::showFirmwareAlert() {
-  const std::vector<ttl::TtlUpdate> updates = ttl::ttlPendingUpdates();
-  const ttl::TtlUpdate* firmware = ttl::ttlFindUpdate(updates, 'F');
-  auto alert =
-      firmware ? makeUniqueNoThrow<UpdateAlertActivity>(renderer, mappedInput, *firmware, "Firmware") : nullptr;
-  if (!alert) {
-    startUpdateCheck();
-    return;
-  }
-  startActivityForResult(std::move(alert), [this](const ActivityResult& result) {
-    if (!result.isCancelled) {
-      startUpdateCheck();
-      return;
-    }
-    requestUpdate();
-  });
 }
 
 void TtlSyncActivity::connectThen(const NetJob job) {
@@ -480,7 +319,7 @@ void TtlSyncActivity::finishPair(const ttl::TtlPairPollResult& parsed) {
   TTL_STORE.setUserDisplay(parsed.userDisplay);
   if (!TTL_STORE.saveToFile()) LOG_ERR("TTL", "Could not store device token");
   displayFetchAttempted_ = !TTL_STORE.userDisplay().empty();
-  backToMenu();
+  showResult(true, false, "Paired");
 }
 
 void TtlSyncActivity::maybeFetchDisplay() {
@@ -756,7 +595,7 @@ void TtlSyncActivity::runSync(const bool fetch) {
   // not follow that function pointer, so it treats the flag as still false.
   // cppcheck-suppress knownConditionTrueFalse
   if (goHomeRequested_) {
-    onGoHome(HomeMenuItem::TTL);
+    onGoHome(HomeMenuItem::SETTINGS_MENU);
     return;
   }
   // Deliver Now done (or stopped on low memory): restart on a fresh heap into the app, or the resume.
@@ -816,7 +655,7 @@ void TtlSyncActivity::checkForUpdate() {
   // not follow that function pointer, so it treats the flag as still false.
   // cppcheck-suppress knownConditionTrueFalse
   if (goHomeRequested_) {
-    onGoHome(HomeMenuItem::TTL);
+    onGoHome(HomeMenuItem::SETTINGS_MENU);
     return;
   }
   switch (result.kind) {
@@ -861,7 +700,7 @@ void TtlSyncActivity::startInstall() {
   const TtlOtaInstallResult result = ttlInstallFirmwareUpdate(manifest, otaCallbacks());
   // cppcheck-suppress knownConditionTrueFalse
   if (goHomeRequested_) {
-    onGoHome(HomeMenuItem::TTL);
+    onGoHome(HomeMenuItem::SETTINGS_MENU);
     return;
   }
   switch (result.kind) {
@@ -882,7 +721,6 @@ void TtlSyncActivity::startInstall() {
 
 void TtlSyncActivity::render(RenderLock&& lock) {
   switch (screen_) {
-    case Screen::Menu:
     case Screen::Items:
       UiListActivity::render(std::move(lock));
       return;

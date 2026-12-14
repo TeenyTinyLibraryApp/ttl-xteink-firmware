@@ -66,6 +66,7 @@ class LibraryShelf {
   struct PageBook {
     std::string title;
     std::string author;
+    std::string folder;
     int8_t progress = -1;
   };
   static constexpr int kPerPage = 3;

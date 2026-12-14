@@ -91,9 +91,6 @@ void HomeActivity::openItem(const HomeMenuItem item) {
     case HomeMenuItem::SETTINGS_MENU:
       onSettingsOpen();
       break;
-    case HomeMenuItem::TTL:
-      activityManager.goToTtlSync();
-      break;
     case HomeMenuItem::APPS:
       activityManager.goToAppsLauncher();
       break;

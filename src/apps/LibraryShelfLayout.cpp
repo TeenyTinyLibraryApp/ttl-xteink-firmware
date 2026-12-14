@@ -17,8 +17,6 @@ struct Draft {
   uint16_t books[4];
   uint16_t group;
 };
-constexpr int kMinShare = 90;
-  // a rack takes the next group only with at least this much room left
 
 int slotWidth(const ShelfMetrics& m, const SlotKind kind) {
   return (kind == SlotKind::Spine ? m.spine : (kind == SlotKind::Face ? m.face : m.stack)) + m.gap;
@@ -124,29 +122,6 @@ const char* groupByToast(const GroupBy by) {
   return by == GroupBy::Author ? "By author" : (by == GroupBy::Genre ? "By genre" : "By folder");
 }
 
-namespace {
-
-size_t groupsOn(const std::vector<Draft>& drafts) {
-  size_t groups = 0;
-  uint16_t last = 0;
-  for (size_t i = 0; i < drafts.size(); ++i) {
-    if (i == 0 || drafts[i].group != last) ++groups;
-    last = drafts[i].group;
-  }
-  return groups;
-}
-
-bool hasRecent(const std::vector<ShelfBook>& books, const std::vector<Draft>& drafts) {
-  for (const Draft& d : drafts) {
-    for (int k = 0; k < d.count; ++k) {
-      if (books[d.books[k]].recentRank != kNotRecent) return true;
-    }
-  }
-  return false;
-}
-
-}  // namespace
-
 // Groups of 3 or more books keep their own racks (face-out cover, own label). Consecutive small groups (1-2 books)
 // share racks, labelled "Multiple ..."; a small group alone on its rack keeps its own name.
 void layoutShelves(const std::vector<ShelfBook>& books, const ShelfMetrics& m, ShelfLayout& out) {
@@ -155,7 +130,6 @@ void layoutShelves(const std::vector<ShelfBook>& books, const ShelfMetrics& m, S
   out.shelves.clear();
   out.order.reserve(books.size());
   std::vector<Draft> drafts;
-  std::vector<Draft> trial;
   int used = 0;
   size_t smallGroups = 0;  // small groups on the open shared rack
   const auto emitShared = [&]() {
@@ -184,14 +158,12 @@ void layoutShelves(const std::vector<ShelfBook>& books, const ShelfMetrics& m, S
         used = 0;
       }
     } else {
-      trial = drafts;
-      int trialUsed = used;
+      std::vector<Draft> trial = drafts;
+      int trialUsed = used + (drafts.empty() ? 0 : kGroupGap);
       size_t next = start;
       fill(books, m, end, next, trial, trialUsed, m.width);
-      if (next < end) {  // does not fit: close the shared rack and start a new one
-        emitShared();
-        next = start;
-      }
+      if (next < end) emitShared();  // does not fit: close the shared rack and start a new one
+      if (!drafts.empty()) used += kGroupGap;
       next = start;
       fill(books, m, end, next, drafts, used, m.width);
       ++smallGroups;

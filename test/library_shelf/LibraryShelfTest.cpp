@@ -23,11 +23,16 @@ std::vector<ShelfBook> books(const std::vector<uint16_t>& groups, uint8_t len = 
   return out;
 }
 
+// Every book once; racks fit (with kGroupGap between groups); a rack holds one group (one face-out cover when the
+// group has 3+ books) or, when shared, small groups (1-2 books) and no face.
 void expectValid(const std::vector<ShelfBook>& in, const ShelfLayout& l) {
   ASSERT_EQ(l.order.size(), in.size());
   std::vector<uint16_t> sorted = l.order;
   std::sort(sorted.begin(), sorted.end());
   for (size_t i = 0; i < sorted.size(); ++i) EXPECT_EQ(sorted[i], i);  // every book exactly once
+  const auto groupSize = [&](uint16_t g) {
+    return std::count_if(in.begin(), in.end(), [g](const ShelfBook& b) { return b.group == g; });
+  };
   size_t book = 0;
   for (const auto& s : l.shelves) {
     EXPECT_EQ(s.firstBook, book);
@@ -38,13 +43,19 @@ void expectValid(const std::vector<ShelfBook>& in, const ShelfLayout& l) {
       const ShelfSlot& slot = l.slots[s.firstSlot + k];
       EXPECT_EQ(slot.first, book + books);
       used += width(slot.kind) + (k > 0 ? kM.gap : 0);
+      if (k > 0 && slot.group != l.slots[s.firstSlot + k - 1].group) used += kGroupGap;
       faces += slot.kind == SlotKind::Face;
       EXPECT_TRUE(slot.kind == SlotKind::Stack ? slot.count <= kM.stackMax : slot.count == 1);
-      for (int m = 0; m < slot.count; ++m) EXPECT_EQ(in[l.order[slot.first + m]].group, s.group);
+      for (int m = 0; m < slot.count; ++m) EXPECT_EQ(in[l.order[slot.first + m]].group, slot.group);
+      if (s.shared) {
+        EXPECT_LE(groupSize(slot.group), 2);
+      } else {
+        EXPECT_EQ(slot.group, s.group);
+      }
       books += slot.count;
     }
     EXPECT_LE(used, kM.width);
-    EXPECT_EQ(faces, 1);
+    EXPECT_EQ(faces, !s.shared && groupSize(s.group) > 2 ? 1 : 0);
     EXPECT_EQ(books, s.bookCount);
     book += books;
   }
@@ -76,15 +87,43 @@ TEST(LibraryShelfLayout, EmptyHasNoShelves) {
   EXPECT_EQ(pageCount(0, 3), 1);  // the empty shelves still make one page
 }
 
-TEST(LibraryShelfLayout, GroupsNeverShareAShelf) {
-  const auto in = books({0, 0, 0, 1, 2, 2});
+TEST(LibraryShelfLayout, SmallGroupsShareARack) {
+  const auto in = books({0, 0, 0, 1, 2, 2, 3});
   ShelfLayout l;
   layoutShelves(in, kM, l);
   expectValid(in, l);
-  ASSERT_EQ(l.shelves.size(), 3u);
+  ASSERT_EQ(l.shelves.size(), 2u);
   EXPECT_EQ(l.shelves[0].bookCount, 3);
-  EXPECT_EQ(l.shelves[1].bookCount, 1);
-  EXPECT_EQ(l.shelves[2].bookCount, 2);
+  EXPECT_FALSE(l.shelves[0].shared);
+  EXPECT_EQ(l.shelves[1].bookCount, 4);
+  EXPECT_TRUE(l.shelves[1].shared);
+}
+
+TEST(LibraryShelfLayout, ManySmallGroupsFitTheirRacks) {
+  std::vector<uint16_t> groups;
+  for (uint16_t g = 0; g < 30; ++g) {
+    groups.push_back(g);
+    if (g % 2 == 0) groups.push_back(g);
+  }
+  const auto in = books(groups);
+  ShelfLayout l;
+  layoutShelves(in, kM, l);
+  expectValid(in, l);
+  EXPECT_GT(l.shelves.size(), 1u);
+}
+
+TEST(LibraryShelfLayout, RackJumpKeepsTheColumn) {
+  const auto in = books(std::vector<uint16_t>(40, 0));
+  ShelfLayout l;
+  layoutShelves(in, kM, l);
+  ASSERT_GT(l.shelves.size(), 2u);
+  const int second = l.slots[l.shelves[0].firstSlot + 1].first;
+  const int below = rackJump(l, second, 1);
+  EXPECT_EQ(shelfOfPosition(l, below), 1);
+  EXPECT_EQ(rackJump(l, l.slots[0].first, -1), l.slots[0].first);  // the top rack stays
+  EXPECT_EQ(topAfterMove(0, 4, 3), 2);
+  EXPECT_EQ(topAfterMove(2, 1, 3), 1);
+  EXPECT_EQ(topAfterMove(1, 2, 3), 1);
 }
 
 TEST(LibraryShelfLayout, BigGroupWrapsOntoMoreShelves) {
@@ -140,14 +179,14 @@ TEST(LibraryShelfPaging, PageMath) {
   EXPECT_EQ(pageCount(1, 3), 1);
   EXPECT_EQ(pageCount(3, 3), 1);
   EXPECT_EQ(pageCount(4, 3), 2);
-  const auto in = books({0, 1, 2, 3, 4});
+  const auto in = books({0, 0, 0, 1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4});  // 3-book groups: one rack each
   ShelfLayout l;
   layoutShelves(in, kM, l);
   EXPECT_EQ(shelfOfPosition(l, 0), 0);
-  EXPECT_EQ(shelfOfPosition(l, 4), 4);
-  EXPECT_EQ(shelfOfPosition(l, 5), -1);
-  EXPECT_EQ(pageOfPosition(l, 2, 3), 0);
-  EXPECT_EQ(pageOfPosition(l, 3, 3), 1);
+  EXPECT_EQ(shelfOfPosition(l, 12), 4);
+  EXPECT_EQ(shelfOfPosition(l, 15), -1);
+  EXPECT_EQ(pageOfPosition(l, 8, 3), 0);
+  EXPECT_EQ(pageOfPosition(l, 9, 3), 1);
 }
 
 TEST(LibraryShelfPaging, StepWraps) {

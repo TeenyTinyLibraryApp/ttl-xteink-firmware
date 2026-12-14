@@ -21,6 +21,7 @@
 #include "apps/HomeStatIcons.h"
 #include "apps/HomeWidgets.h"
 #include "apps/LibraryShelf.h"
+#include "components/BigText.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
 #include "ttl/TtlSystemFiles.h"
@@ -130,34 +131,45 @@ void dottedLine(const GfxRenderer& renderer, const int x, const int y, const int
   for (int i = 0; i < length; i += 2) renderer.drawPixel(x + (horizontal ? i : 0), y + (horizontal ? 0 : i), true);
 }
 
-// A 32x32 icon drawn bigger (3/2) in a light grey dither, at the top-left corner of a stats quarter.
+// A 32x32 icon drawn bigger (3/2) as a faint watermark (one pixel in four) at the top-left corner of a quarter.
 void drawStatIcon(const GfxRenderer& renderer, const int x, const int y, const uint8_t* bits) {
   constexpr int kBig = kIconSize * 3 / 2;
   for (int row = 0; row < kBig; ++row) {
     for (int col = 0; col < kBig; ++col) {
       const int sr = row * 2 / 3;
       const int sc = col * 2 / 3;
-      if (((bits[sr * 4 + sc / 8] >> (7 - sc % 8)) & 1) == 0) if (!((x + col) % 2 == 1 && (y + row) % 2 == 1)) renderer.drawPixel(x + col, y + row, true);
+      const bool ink = ((bits[sr * 4 + sc / 8] >> (7 - sc % 8)) & 1) == 0;
+      if (ink && (x + col) % 2 == 0 && (y + row) % 2 == 0) renderer.drawPixel(x + col, y + row, true);
     }
   }
 }
 
-// One quarter: the icon in the top-left corner; the number and its label centred in the quarter, the same in all four.
-void drawStat(const GfxRenderer& renderer, const Rect& cell, const bool known, const uint32_t value,
-              const char* label, const uint8_t* icon) {
+// Grey text: drawn black, then every other pixel of its box cleared (the box sits on white).
+void drawGreyText(const GfxRenderer& renderer, const int fontId, const int x, const int y, const char* text) {
+  renderer.drawText(fontId, x, y, text, true);
+  const int w = renderer.getTextWidth(fontId, text);
+  const int h = renderer.getLineHeight(fontId);
+  for (int row = 0; row < h; ++row) {
+    for (int col = (row & 1); col < w; col += 2) renderer.drawPixel(x + col, y + row, false);
+  }
+}
+
+// One quarter: the watermark icon in the top-left corner; the big number and its grey label centred in the quarter.
+void drawStat(const GfxRenderer& renderer, const Rect& cell, const bool known, const uint32_t value, const char* label,
+              const uint8_t* icon) {
   constexpr int kInset = 10;
+  constexpr int kNumberScale = 512;  // the bold 18 pt digits at twice the size
   char text[12];
   std::snprintf(text, sizeof(text), "%lu", static_cast<unsigned long>(value));
   const char* number = known ? text : kDash;
-  const int numberH = renderer.getLineHeight(kBigFont);
+  const int ascent = renderer.getFontAscenderSize(kBigFont) * kNumberScale / 256;
   const int labelH = renderer.getLineHeight(SMALL_FONT_ID);
   drawStatIcon(renderer, cell.x + kInset, cell.y + kInset, icon);
-  int y = cell.y + (cell.height - numberH - labelH) / 2;
-  renderer.drawText(kBigFont, cell.x + (cell.width - renderer.getTextWidth(kBigFont, number, EpdFontFamily::BOLD)) / 2,
-                    y, number, true, EpdFontFamily::BOLD);
-  y += numberH;
-  renderer.drawText(SMALL_FONT_ID, cell.x + (cell.width - renderer.getTextWidth(SMALL_FONT_ID, label)) / 2, y, label,
-                    true);
+  const int baseline = cell.y + (cell.height - ascent - labelH - 6) / 2 + ascent;
+  drawBigTextAt(renderer, number, cell.x + (cell.width - bigTextWidth(renderer, number, kNumberScale)) / 2, baseline,
+                kNumberScale);
+  drawGreyText(renderer, SMALL_FONT_ID, cell.x + (cell.width - renderer.getTextWidth(SMALL_FONT_ID, label)) / 2,
+               baseline + 6, label);
 }
 
 // A thin box split in four by light dotted lines; the numbers sit in the middle of each quarter.
@@ -167,8 +179,7 @@ void drawStats(const GfxRenderer& renderer, const Rect& box, const HomeStats& st
   const int halfH = box.height / 2;
   dottedLine(renderer, box.x + halfW, box.y + kRadius, box.height - 2 * kRadius, false);
   dottedLine(renderer, box.x + kRadius, box.y + halfH, box.width - 2 * kRadius, true);
-  drawStat(renderer, Rect{box.x, box.y, halfW, halfH}, stats.known, stats.minutesToday, "min today",
-           kStatIconClock);
+  drawStat(renderer, Rect{box.x, box.y, halfW, halfH}, stats.known, stats.minutesToday, "min today", kStatIconClock);
   drawStat(renderer, Rect{box.x + halfW, box.y, halfW, halfH}, stats.known, stats.streakDays, "day streak",
            kStatIconFlame);
   drawStat(renderer, Rect{box.x, box.y + halfH, halfW, box.height - halfH}, stats.known, stats.pagesWeek,
@@ -350,7 +361,7 @@ void HomeScreens::draw(const GfxRenderer& renderer, const Rect& content) const {
   const int limit = hintsTop(renderer) - kDotsZone;
   int y = metrics.homeTopPadding;
   if (page_ == HomePage::Library) {
-    if (shelf_) shelf_->draw(renderer, content);
+    if (shelf_) shelf_->draw(renderer, Rect{content.x, 0, content.width, limit});  // details stop above the dots
   } else if (page_ == HomePage::Reading) {
     if (randomBook_) drawRandomTag(renderer, x + width, y);
     y += metrics.homeCoverTileHeight + kSection;
@@ -367,7 +378,8 @@ void HomeScreens::draw(const GfxRenderer& renderer, const Rect& content) const {
     y += kTopMargin;
     for (int i = 0; i < tileCount_; ++i, y += kRowH + kRowGap) {
       const Tile& tile = tiles_[i];
-      const bool dot = (tile.item == HomeMenuItem::TTL && ttlDot_) || (tile.item == HomeMenuItem::APPS && appsDot_);
+      const bool dot =
+          (tile.item == HomeMenuItem::SETTINGS_MENU && ttlDot_) || (tile.item == HomeMenuItem::APPS && appsDot_);
       drawRow(renderer, Rect{x, y, width, kRowH}, tile.label, tile.icon, dot, i == focus_);
     }
   }

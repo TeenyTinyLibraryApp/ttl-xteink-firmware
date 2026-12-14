@@ -1,4 +1,4 @@
-// Blogs 1.3.0: Teeny Tiny Apps blog reader (host API v4). The portal lists the posts of the blogs the
+// Blogs 1.4.0: Teeny Tiny Apps blog reader (host API v4). The portal lists the posts of the blogs the
 // user follows (blogs.tsv: id, blog, author, categories, size, title, lang, published YYYY-MM-DD).
 // Posts stay on the card until read; past 3 MB the oldest read posts go first. Home lists the blogs
 // with unread counts; a blog opens the firmware list view on its tab. Reading only (sdk/feedhome.h).
@@ -189,13 +189,17 @@ static void putPart(const char* s, int32_t n) {
   putz(" \xC2\xB7 ");
   put(s, n);
 }
+// One pass over the list: each post costs one size check, never a re-open of the list (1.3.0 re-opened and seeked
+// the list per post, which ran past the 1 s call budget on ~70 posts when tta_init rebuilt the index).
 static void writeIndex(void) {
-  readCount = 0;
   loadGone();
-  scanList();
   outOpen(INDEX);
-  for (int32_t i = 0; i < posts; ++i) {
-    if ((postFlag[i] & F_GONE) || postHave[i] < 0 || !loadPost(i)) continue;
+  readOpen(LIST, 0);
+  int32_t len, listed = 0;
+  while ((len = nextLine()) >= 0 && listed < MAX_POSTS) {
+    if (!splitRow(len) || !postFile(row.f[0], row.n[0])) continue;
+    ++listed;
+    if (inSet(goneSet, goneCount, fnv(row.f[0], row.n[0])) || ttl_in_size(file, fileLen) < 0) continue;
     put(file, fileLen);
     putRaw('\t');
     if (row.n[1] > 0) {
