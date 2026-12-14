@@ -20,7 +20,12 @@ bool stopRequested(const TtlSyncCallbacks& callbacks);
 void pump(const TtlSyncCallbacks& callbacks);
 bool heapReady();
 std::string heapHint();
-// Waits briefly for the TLS heap floor; false when it never arrives.
+// Asks the screen to drop its SD font caches (the heap a sync run needs) and logs the heap after, under the
+// given label. false when the screen offers no release.
+bool releaseCaches(const TtlSyncCallbacks& callbacks, const std::string& label);
+// Waits briefly for the given heap check; if the heap is still short, frees the caches once and waits again.
+bool waitForHeapWith(const TtlSyncCallbacks& callbacks, bool (*ready)());
+// The same with the TLS heap floor (book sync, app sync).
 bool waitForHeap(const TtlSyncCallbacks& callbacks);
 
 enum class ManifestFetch { Ok, Unauthorized, Failed };

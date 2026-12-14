@@ -20,9 +20,16 @@ inline constexpr uint32_t kDefaultLinearBytes = 16 * 1024;
 inline constexpr uint32_t kMinStackBytes = 1024;      // wasm3 value stack (the app's C stack is in linear memory)
 inline constexpr uint32_t kMaxStackBytes = 3 * 1024;  // per export call
 inline constexpr uint32_t kDefaultStackBytes = 2 * 1024;
-inline constexpr uint32_t kVmOverheadBytes = 12 * 1024;  // wasm3 environment, runtime and code pages (estimate)
-inline constexpr uint32_t kMaxVmBytes = 64 * 1024;       // module + linear + stack + overhead
-inline constexpr uint32_t kMaxAppBytes = 64 * 1024;      // everything in System/ (app.json, app.wasm, icon)
+inline constexpr uint32_t kVmOverheadBytes = 12 * 1024;     // wasm3 environment, runtime and code pages (estimate)
+inline constexpr uint32_t kMaxVmBytes = 64 * 1024;          // module + linear + stack + overhead
+inline constexpr uint32_t kVmHeapReserveBytes = 24 * 1024;  // free heap that must remain after the VM is loaded
+
+// Free heap the VM needs on top of its module. The module is already read into RAM when this is checked
+// (the free heap no longer includes it): counting it again made a fetch stage miss by about 3.5 KB.
+constexpr uint32_t vmHeapBytes(const uint32_t linearBytes, const uint32_t stackBytes) {
+  return linearBytes + stackBytes + kVmOverheadBytes + kVmHeapReserveBytes;
+}
+inline constexpr uint32_t kMaxAppBytes = 64 * 1024;  // everything in System/ (app.json, app.wasm, icon)
 inline constexpr uint8_t kMaxApps = 16;
 inline constexpr uint32_t kMaxPackageBytes = 64 * 1024;  // one .tta file
 inline constexpr uint8_t kMaxPackageEntries = 4;

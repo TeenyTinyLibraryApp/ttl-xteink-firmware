@@ -38,25 +38,8 @@ constexpr size_t kFetchLineCap = 1536;
 // Fetch-run floor (kFetchMinFreeHeap): lower than the shared TLS floor that OTA and book sync keep.
 bool fetchHeapReady() { return ttl::ttlFetchHeapReady(ESP.getFreeHeap(), ESP.getMaxAllocHeap()); }
 
-// Waits for the fetch floor; if it is still short, asks the screen to drop its SD font caches and
-// checks again before giving up.
-bool settleFetchHeap(const TtlSyncCallbacks& callbacks) {
-  if (fetchHeapReady()) return true;
-  for (int i = 0; i < 6; ++i) {
-    delay(200);
-    pump(callbacks);
-    if (fetchHeapReady()) return true;
-  }
-  return false;
-}
-
-bool waitForFetchHeap(const TtlSyncCallbacks& callbacks) {
-  if (settleFetchHeap(callbacks)) return true;
-  if (callbacks.releaseMemory == nullptr) return false;
-  logLine("Low memory " + heapHint() + ", freeing caches");
-  callbacks.releaseMemory(callbacks.ctx);
-  return settleFetchHeap(callbacks);
-}
+// Waits for the fetch floor, freeing the screen's SD font caches once if it is still short.
+bool waitForFetchHeap(const TtlSyncCallbacks& callbacks) { return waitForHeapWith(callbacks, fetchHeapReady); }
 
 bool existingSize(const std::string& path, bool& exists, uint64_t& size) {
   exists = false;
@@ -322,9 +305,7 @@ TtlSyncRunResult ttlRunAppFetch(const std::string& appId, const TtlSyncCallbacks
     const int32_t args[2] = {stage, status};
     logLine("fetch " + appId + " stage " + std::to_string(stage) + " " + heapHint());
     bool hooked = tta::runAppHook(appId, "tta_on_fetch", args, 2, next, error);
-    if (!hooked && error == tta::kHookNoMemory && callbacks.releaseMemory != nullptr) {
-      callbacks.releaseMemory(callbacks.ctx);  // the cards' SD font caches; the app VM needs the room
-      logLine("fetch " + appId + " freed caches " + heapHint());
+    if (!hooked && error == tta::kHookNoMemory && releaseCaches(callbacks, "fetch " + appId)) {
       error.clear();
       hooked = tta::runAppHook(appId, "tta_on_fetch", args, 2, next, error);
     }
@@ -430,13 +411,13 @@ struct LibraryDirtyGuard {
 
 TtlSyncRunResult runBookSync(const TtlSyncCallbacks& callbacks) {
   logLine("start");
-  if (!heapReady()) return finish(false, false, 0, 0, 0, "Low memory " + heapHint());
+  if (!waitForHeap(callbacks)) return finish(false, false, 0, 0, 0, "Low memory " + heapHint());
 
   std::string token = TTL_STORE.token();
   if (token.empty()) return finish(false, false, 0, 0, 0, "Pair with code");
 
   notify(callbacks, TtlSyncPhase::Manifest, 0, 0, "");
-  if (!heapReady()) return finish(false, false, 0, 0, 0, "Low memory " + heapHint());
+  if (!waitForHeap(callbacks)) return finish(false, false, 0, 0, 0, "Low memory " + heapHint());
 
   std::string payload;
   int status = 0;

@@ -190,3 +190,11 @@ TEST(TtaSyncPlan013, ReadsTheUpdatesBlockAndAppliesADevicePin) {
   EXPECT_TRUE(tta::applyPins(caughtUp, updates, pins));
   EXPECT_TRUE(pins.empty());
 }
+
+TEST(TtaLimits, VmHeapRuleDoesNotCountTheLoadedModuleTwice) {
+  EXPECT_EQ(tta::vmHeapBytes(16384, 2048), 16384u + 2048u + tta::kVmOverheadBytes + tta::kVmHeapReserveBytes);
+  EXPECT_EQ(tta::vmHeapBytes(16384, 2048), 55296u);
+  // The 14 Dec log: 78,348 B free after the Blogs module (about 12.7 KB) was read, so about 65.6 KB before.
+  // The old rule (module counted again) wanted 68 KB there and deferred the stage; this one fits.
+  EXPECT_GE(78348u - 12700u, tta::vmHeapBytes(16384, 2048));
+}

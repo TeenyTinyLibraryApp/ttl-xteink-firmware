@@ -847,7 +847,7 @@ TEST(TtlDocMemory0410, NewsFloorIsLowerThanTlsButKeepsTheBlockCheck) {
   EXPECT_FALSE(ttl::ttlFetchHeapReady(29999, 40000));
   EXPECT_FALSE(ttl::ttlFetchHeapReady(60000, 19999));
   const std::string session = repoFile("src/ttl/TtlSyncSession.cpp");
-  EXPECT_NE(session.find("callbacks.releaseMemory(callbacks.ctx)"), std::string::npos);
+  EXPECT_NE(repoFile("src/ttl/TtlSyncNet.cpp").find("callbacks.releaseMemory(callbacks.ctx)"), std::string::npos);
   EXPECT_NE(session.find("if (!waitForFetchHeap(callbacks)) {"), std::string::npos);
   const std::string downloader = repoFile("src/network/HttpDownloader.h");
   EXPECT_NE(downloader.find("MIN_TLS_FREE_HEAP = 40000"), std::string::npos);  // OTA and book sync unchanged
@@ -1006,4 +1006,21 @@ TEST(TtlFetch0131, LaterStagesCanLoadTheScriptFont) {
   const std::string activity = repoFile("src/activities/ttl/TtlSyncActivity.cpp");
   EXPECT_NE(activity.find("callbacks.applyScript = "), std::string::npos);
   EXPECT_NE(activity.find("applyScript(tta::fetchScript(next));"), std::string::npos);
+}
+
+// ---- v0.19.2: book sync frees the screen's caches once before giving up on memory ----
+
+TEST(TtlDocMemory0192, EveryHeapWaitSharesOneReleaseStep) {
+  const std::string net = repoFile("src/ttl/TtlSyncNet.cpp");
+  EXPECT_NE(
+      net.find("bool waitForHeap(const TtlSyncCallbacks& callbacks) { return waitForHeapWith(callbacks, heapReady); }"),
+      std::string::npos);
+  EXPECT_NE(net.find("return releaseCaches(callbacks, \"sync\") && settleHeap(callbacks, ready);"), std::string::npos);
+  const std::string session = repoFile("src/ttl/TtlSyncSession.cpp");
+  // Book sync, its start checks and the app-fetch retry all go through the shared helpers.
+  EXPECT_NE(session.find("if (!waitForHeap(callbacks)) {\n      lowMemory = true;"), std::string::npos);
+  EXPECT_EQ(session.find("if (!heapReady())"), std::string::npos);
+  EXPECT_NE(session.find("releaseCaches(callbacks, \"fetch \" + appId)"), std::string::npos);
+  EXPECT_NE(session.find("waitForHeapWith(callbacks, fetchHeapReady)"), std::string::npos);
+  EXPECT_EQ(session.find("callbacks.releaseMemory"), std::string::npos);
 }

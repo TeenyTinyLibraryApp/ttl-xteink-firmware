@@ -16,7 +16,6 @@
 namespace tta {
 namespace {
 
-constexpr uint32_t kHeapReserveBytes = 24 * 1024;
 constexpr uint32_t kHookBudgetMs = 15000;  // a hook parses files (SD reads count); no screen waits on it
 
 uint32_t clockMs() { return millis(); }
@@ -28,8 +27,9 @@ const char* loadAppVm(const std::string& appId, Vm& vm, HostState& host, Manifes
   std::unique_ptr<uint8_t[]> code;
   uint32_t size = 0;
   if (const char* error = loadApp(appId, manifest, code, size)) return error;
-  const uint32_t need = size + manifest.limits.linearBytes + manifest.limits.stackBytes + kVmOverheadBytes;
-  if (need > kMaxVmBytes || ESP.getFreeHeap() < need + kHeapReserveBytes ||
+  const uint32_t vmBytes = size + manifest.limits.linearBytes + manifest.limits.stackBytes + kVmOverheadBytes;
+  if (vmBytes > kMaxVmBytes ||
+      ESP.getFreeHeap() < vmHeapBytes(manifest.limits.linearBytes, manifest.limits.stackBytes) ||
       !ttl::ttlHeapHasRoom(manifest.limits.linearBytes + 1024)) {
     return kHookNoMemory;
   }

@@ -50,15 +50,34 @@ std::string heapHint() {
   return buf;
 }
 
-bool waitForHeap(const TtlSyncCallbacks& callbacks) {
-  if (heapReady()) return true;
+bool releaseCaches(const TtlSyncCallbacks& callbacks, const std::string& label) {
+  if (callbacks.releaseMemory == nullptr) return false;
+  callbacks.releaseMemory(callbacks.ctx);
+  logLine(label + " freed caches " + heapHint());
+  return true;
+}
+
+namespace {
+
+bool settleHeap(const TtlSyncCallbacks& callbacks, bool (*ready)()) {
+  if (ready()) return true;
   for (int i = 0; i < 6; ++i) {
     delay(200);
     pump(callbacks);
-    if (heapReady()) return true;
+    if (ready()) return true;
   }
   return false;
 }
+
+}  // namespace
+
+bool waitForHeapWith(const TtlSyncCallbacks& callbacks, bool (*ready)()) {
+  if (settleHeap(callbacks, ready)) return true;
+  logLine("Low memory " + heapHint());
+  return releaseCaches(callbacks, "sync") && settleHeap(callbacks, ready);
+}
+
+bool waitForHeap(const TtlSyncCallbacks& callbacks) { return waitForHeapWith(callbacks, heapReady); }
 
 ManifestFetch fetchManifest(const std::string& url, const std::string& token, std::string& payload, int& status,
                             size_t maxBytes) {
