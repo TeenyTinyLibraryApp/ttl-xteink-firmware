@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "apps/LibraryShelfLayout.h"
@@ -27,7 +28,8 @@ namespace apps {
 bool openLibraryIndex(const GfxRenderer& renderer, library::LibraryIndexFile& index);
 
 struct ShelfInput {
-  int dir = 0;                // -1 previous book, 1 next book
+  int book = 0;               // front Left / Right: -1 previous book, 1 next book (carries on into the next rack)
+  int rack = 0;               // side Up / Down: -1 rack above, 1 rack below
   bool confirm = false;       // front Select key
   bool powerTap = false;      // a short Power release the Library may claim
   bool powerSelects = false;  // a lone Power press means Select (shortPwrBtn = Confirm)
@@ -70,10 +72,11 @@ class LibraryShelf {
 
   void load();
   void land(uint16_t ordinal);
-  void cachePage();
+  void cacheWindow();
   void cycleGroup();
   bool readBook(uint16_t ordinal, std::string* title, std::string* author, std::string* path);
-  int page() const { return shelf::pageOfPosition(layout_, sel_, kPerPage); }
+  void scrollToSelection();
+  const std::string& labelOf(uint16_t group) const;
   const PageBook* pageBook(int position) const;
 
   GfxRenderer* renderer_ = nullptr;
@@ -84,10 +87,11 @@ class LibraryShelf {
   shelf::GroupBy by_ = shelf::GroupBy::Folder;
   shelf::DoubleTap tap_;
   int sel_ = 0;
-  int cachedPage_ = -1;
+  int top_ = 0;  // first rack shown: the screen is one list of racks that scrolls
+  int cachedTop_ = -1;
   int pageFirst_ = 0;
   std::vector<PageBook> pageBooks_;
-  std::array<std::string, kPerPage> shelfLabels_;
+  std::vector<std::pair<uint16_t, std::string>> groupLabels_;  // group -> label, for the racks shown
   std::array<std::string, kPerPage> faceThumbs_;
   std::string openPath_;
   uint32_t toastUntil_ = 0;

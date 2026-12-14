@@ -11,12 +11,14 @@
 #include <Memory.h>
 #include <esp_random.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <string>
 
 #include "CrossPointSettings.h"
 #include "MappedInputManager.h"
 #include "apps/AppIcon.h"
+#include "apps/HomeStatIcons.h"
 #include "apps/HomeWidgets.h"
 #include "apps/LibraryShelf.h"
 #include "components/UITheme.h"
@@ -128,19 +130,25 @@ void dottedLine(const GfxRenderer& renderer, const int x, const int y, const int
   for (int i = 0; i < length; i += 2) renderer.drawPixel(x + (horizontal ? i : 0), y + (horizontal ? 0 : i), true);
 }
 
+// One quarter: an icon in the same square box for every stat, then the number and its label beside it.
 void drawStat(const GfxRenderer& renderer, const Rect& cell, const bool known, const uint32_t value,
-              const char* label) {
+              const char* label, const uint8_t* icon) {
+  constexpr int kBoxGap = 12;
   char text[12];
   std::snprintf(text, sizeof(text), "%lu", static_cast<unsigned long>(value));
   const char* number = known ? text : kDash;
   const int numberH = renderer.getLineHeight(kBigFont);
   const int labelH = renderer.getLineHeight(SMALL_FONT_ID);
+  const int numberW = renderer.getTextWidth(kBigFont, number, EpdFontFamily::BOLD);
+  const int labelW = renderer.getTextWidth(SMALL_FONT_ID, label);
+  const int total = kIconBox + kBoxGap + std::max(numberW, labelW);
+  const int x = cell.x + (cell.width - total) / 2;
+  drawBoxedIcon(renderer, x, cell.y + (cell.height - kIconBox) / 2, icon, false);
+  const int tx = x + kIconBox + kBoxGap;
   int y = cell.y + (cell.height - numberH - labelH) / 2;
-  renderer.drawText(kBigFont, cell.x + (cell.width - renderer.getTextWidth(kBigFont, number, EpdFontFamily::BOLD)) / 2,
-                    y, number, true, EpdFontFamily::BOLD);
+  renderer.drawText(kBigFont, tx, y, number, true, EpdFontFamily::BOLD);
   y += numberH;
-  renderer.drawText(SMALL_FONT_ID, cell.x + (cell.width - renderer.getTextWidth(SMALL_FONT_ID, label)) / 2, y, label,
-                    true);
+  renderer.drawText(SMALL_FONT_ID, tx, y, label, true);
 }
 
 // A thin box split in four by light dotted lines; the numbers sit in the middle of each quarter.
@@ -150,12 +158,14 @@ void drawStats(const GfxRenderer& renderer, const Rect& box, const HomeStats& st
   const int halfH = box.height / 2;
   dottedLine(renderer, box.x + halfW, box.y + kRadius, box.height - 2 * kRadius, false);
   dottedLine(renderer, box.x + kRadius, box.y + halfH, box.width - 2 * kRadius, true);
-  drawStat(renderer, Rect{box.x, box.y, halfW, halfH}, stats.known, stats.minutesToday, "min today");
-  drawStat(renderer, Rect{box.x + halfW, box.y, halfW, halfH}, stats.known, stats.streakDays, "day streak");
+  drawStat(renderer, Rect{box.x, box.y, halfW, halfH}, stats.known, stats.minutesToday, "min today",
+           kStatIconClock);
+  drawStat(renderer, Rect{box.x + halfW, box.y, halfW, halfH}, stats.known, stats.streakDays, "day streak",
+           kStatIconFlame);
   drawStat(renderer, Rect{box.x, box.y + halfH, halfW, box.height - halfH}, stats.known, stats.pagesWeek,
-           "pages, 7 days");
+           "pages, 7 days", kStatIconPages);
   drawStat(renderer, Rect{box.x + halfW, box.y + halfH, halfW, box.height - halfH}, stats.known, stats.articlesWeek,
-           "articles, 7 days");
+           "articles, 7 days", kStatIconArticles);
 }
 
 // Home 2: one menu row, icon then label, both centred on the row's middle line.
@@ -224,7 +234,6 @@ void HomeScreens::begin(GfxRenderer& renderer, std::vector<RecentBook>& books, c
   add(HomeMenuItem::LIBRARY, tr(STR_LIBRARY), builtinIcon("Library"));
   if (plugins) add(HomeMenuItem::PLUGINS, tr(STR_PLUGINS), builtinIcon("Blocks"));
   add(HomeMenuItem::FILE_TRANSFER, tr(STR_FILE_TRANSFER), builtinIcon("Wifi"));
-  add(HomeMenuItem::TTL, "Teeny Tiny Library", kTtlIcon);
   add(HomeMenuItem::APPS, "Apps", builtinIcon("Blocks"));
   add(HomeMenuItem::SETTINGS_MENU, tr(STR_SETTINGS_TITLE), builtinIcon("Settings"));
   ttlDot_ = ttl::ttlHasPendingUpdate('F');
@@ -290,9 +299,10 @@ HomeAction HomeScreens::handle(const MappedInputManager& input) {
     const bool powerTap = claim && input.wasShortPowerReleased();
     const auto swipe = input.wasSwipe();
     ShelfInput in;
-    in.dir = input.wasReleased(Button::NavNext) || swipe == MappedInputManager::SwipeDir::Up
-                 ? 1
-                 : (input.wasReleased(Button::NavPrevious) || swipe == MappedInputManager::SwipeDir::Down ? -1 : 0);
+    in.rack = input.wasReleased(Button::Down) || swipe == MappedInputManager::SwipeDir::Up
+                  ? 1
+                  : (input.wasReleased(Button::Up) || swipe == MappedInputManager::SwipeDir::Down ? -1 : 0);
+    in.book = input.wasReleased(Button::Right) ? 1 : (input.wasReleased(Button::Left) ? -1 : 0);
     in.confirm = input.wasReleased(Button::Confirm) && !powerTap;
     in.powerTap = powerTap;
     in.powerSelects = claim && SETTINGS.shortPwrBtn == CrossPointSettings::PWR_CONFIRM;

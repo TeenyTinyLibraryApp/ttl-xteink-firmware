@@ -15,7 +15,10 @@ struct Draft {
   SlotKind kind;
   uint8_t count;
   uint16_t books[4];
+  uint16_t group;
 };
+constexpr int kMinShare = 90;
+  // a rack takes the next group only with at least this much room left
 
 int slotWidth(const ShelfMetrics& m, const SlotKind kind) {
   return (kind == SlotKind::Spine ? m.spine : (kind == SlotKind::Face ? m.face : m.stack)) + m.gap;
@@ -26,11 +29,12 @@ bool isLong(const ShelfBook& book, const ShelfMetrics& m) { return book.titleLen
 // Adds books from `next` while they fit in `budget`; long titles join the open stack first.
 void fill(const std::vector<ShelfBook>& books, const ShelfMetrics& m, const size_t end, size_t& next,
           std::vector<Draft>& drafts, int& used, const int budget) {
+  const uint16_t group = books[next].group;
   while (next < end) {
     const bool flat = isLong(books[next], m);
     Draft* open = nullptr;
     for (auto& d : drafts) {
-      if (d.kind == SlotKind::Stack && d.count < m.stackMax) open = &d;
+      if (d.kind == SlotKind::Stack && d.count < m.stackMax && d.group == group) open = &d;
     }
     if (flat && open) {
       open->books[open->count++] = static_cast<uint16_t>(next++);
@@ -39,7 +43,7 @@ void fill(const std::vector<ShelfBook>& books, const ShelfMetrics& m, const size
     const SlotKind kind = flat ? SlotKind::Stack : SlotKind::Spine;
     const int need = slotWidth(m, kind);
     if (!drafts.empty() && used + need > budget) return;
-    Draft d{kind, 1, {static_cast<uint16_t>(next), 0, 0, 0}};
+    Draft d{kind, 1, {static_cast<uint16_t>(next), 0, 0, 0}, group};
     drafts.push_back(d);
     used += need;
     ++next;
@@ -69,7 +73,7 @@ void pickFace(const std::vector<ShelfBook>& books, std::vector<Draft>& drafts, c
     bestMember = 0;
   }
   Draft& from = drafts[bestSlot];
-  Draft face{SlotKind::Face, 1, {from.books[bestMember], 0, 0, 0}};
+  Draft face{SlotKind::Face, 1, {from.books[bestMember], 0, 0, 0}, from.group};
   if (from.kind == SlotKind::Spine || from.count == 1) {
     used -= slotWidth(m, from.kind);
     from = face;
@@ -84,7 +88,7 @@ void pickFace(const std::vector<ShelfBook>& books, std::vector<Draft>& drafts, c
 void emit(const std::vector<Draft>& drafts, const uint16_t group, ShelfLayout& out) {
   Shelf shelf{group, static_cast<uint16_t>(out.slots.size()), 0, static_cast<uint16_t>(out.order.size()), 0};
   for (const Draft& d : drafts) {
-    out.slots.push_back(ShelfSlot{static_cast<uint16_t>(out.order.size()), d.count, d.kind});
+    out.slots.push_back(ShelfSlot{static_cast<uint16_t>(out.order.size()), d.count, d.kind, d.group});
     for (int k = 0; k < d.count; ++k) out.order.push_back(d.books[k]);
     ++shelf.slotCount;
     shelf.bookCount = static_cast<uint16_t>(shelf.bookCount + d.count);
@@ -120,28 +124,97 @@ const char* groupByToast(const GroupBy by) {
   return by == GroupBy::Author ? "By author" : (by == GroupBy::Genre ? "By genre" : "By folder");
 }
 
+namespace {
+
+size_t groupsOn(const std::vector<Draft>& drafts) {
+  size_t groups = 0;
+  uint16_t last = 0;
+  for (size_t i = 0; i < drafts.size(); ++i) {
+    if (i == 0 || drafts[i].group != last) ++groups;
+    last = drafts[i].group;
+  }
+  return groups;
+}
+
+bool hasRecent(const std::vector<ShelfBook>& books, const std::vector<Draft>& drafts) {
+  for (const Draft& d : drafts) {
+    for (int k = 0; k < d.count; ++k) {
+      if (books[d.books[k]].recentRank != kNotRecent) return true;
+    }
+  }
+  return false;
+}
+
+}  // namespace
+
+// Groups are packed onto racks in order. A rack that holds one group gets its face-out cover; the tail of a group
+// stays open so the next group can share the rack (not when the rack holds the book being read: it keeps its cover).
 void layoutShelves(const std::vector<ShelfBook>& books, const ShelfMetrics& m, ShelfLayout& out) {
   out.order.clear();
   out.slots.clear();
   out.shelves.clear();
   out.order.reserve(books.size());
-  std::vector<Draft> drafts;
+  std::vector<Draft> drafts;  // the open rack
+  int used = 0;
+  int runStart = 0;  // where the group now being filled begins on the open rack
+  const auto close = [&]() {
+    if (drafts.empty()) return;
+    if (groupsOn(drafts) == 1) pickFace(books, drafts, m, used);
+    emit(drafts, drafts.front().group, out);
+    drafts.clear();
+    used = 0;
+  };
   size_t start = 0;
   while (start < books.size()) {
     size_t end = start;
     while (end < books.size() && books[end].group == books[start].group) ++end;
     size_t next = start;
+    if (!drafts.empty() && (m.width - used < kMinShare || (groupsOn(drafts) == 1 && hasRecent(books, drafts)))) close();
     while (next < end) {
-      drafts.clear();
-      int used = 0;
+      if (!drafts.empty()) {  // share the open rack; the group before keeps room for its label
+        if (next == start) {
+          used = std::max(used, runStart + kMinRun);
+          runStart = used;
+        }
+        fill(books, m, end, next, drafts, used, m.width);
+        if (next < end) close();
+        continue;
+      }
       // Room for the face-out cover is kept back while filling, then the slack it leaves is refilled.
+      runStart = 0;
       fill(books, m, end, next, drafts, used, m.width - slotWidth(m, SlotKind::Face));
-      pickFace(books, drafts, m, used);
-      fill(books, m, end, next, drafts, used, m.width);
-      emit(drafts, books[start].group, out);
+      if (next < end) {
+        pickFace(books, drafts, m, used);
+        fill(books, m, end, next, drafts, used, m.width);
+        emit(drafts, books[start].group, out);
+        drafts.clear();
+        used = 0;
+      }
     }
     start = end;
   }
+  close();
+}
+
+int topAfterMove(const int top, const int rack, const int visible) {
+  if (rack < top) return rack;
+  if (rack >= top + visible) return rack - visible + 1;
+  return top;
+}
+
+int rackJump(const ShelfLayout& layout, const int position, const int dir) {
+  const int rack = shelfOfPosition(layout, position);
+  if (rack < 0) return position;
+  const int target = rack + dir;
+  if (target < 0 || target >= static_cast<int>(layout.shelves.size())) return position;
+  const Shelf& from = layout.shelves[rack];
+  int column = 0;
+  for (int k = 0; k < from.slotCount; ++k) {
+    const ShelfSlot& slot = layout.slots[from.firstSlot + k];
+    if (position >= slot.first && position < slot.first + slot.count) column = k;
+  }
+  const Shelf& to = layout.shelves[target];
+  return layout.slots[to.firstSlot + std::min<int>(column, to.slotCount - 1)].first;
 }
 
 int pageCount(const size_t shelves, const int perPage) {

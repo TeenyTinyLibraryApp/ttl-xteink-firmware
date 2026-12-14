@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <iterator>
 
 #include "CrossPointSettings.h"
 #include "RecentBooksStore.h"
@@ -41,9 +42,10 @@ constexpr uint16_t kNone = 0xFFFF;
 constexpr uint32_t kToastMs = 1500;
 
 // Geometry (portrait 480 x 800). Three shelves, then the continue-reading block above the page dots.
-constexpr int kHeaderH = 36;
-constexpr int kRowH = 178;
-constexpr int kBookH = 150;
+constexpr int kHeaderH = 40;  // the Folder / Author / Genre tabs
+constexpr int kLabelH = 24;   // group label above a rack's books
+constexpr int kBookH = 138;
+constexpr int kRowH = kLabelH + kBookH + 12;  // label, books, shelf edge
 constexpr int kInset = 4;     // books start this far in from the shelf ends
 constexpr int kFlatH = 26;    // a book lying in a stack
 constexpr int kBarFace = 3;   // light top face of the shelf
@@ -66,7 +68,7 @@ Geometry geometry(const Rect& content) {
                   m.homeTopPadding + kHeaderH};
 }
 
-int shelfBase(const Geometry& g, const int row) { return g.top + row * kRowH + kBookH; }
+int shelfBase(const Geometry& g, const int row) { return g.top + row * kRowH + kLabelH + kBookH; }
 
 int slotWidth(const SlotKind kind) {
   return kind == SlotKind::Spine ? kMetrics.spine : (kind == SlotKind::Face ? kMetrics.face : kMetrics.stack);
@@ -80,7 +82,7 @@ GroupBy loadGroupBy() {
     file.close();
   }
   const GroupBy by = shelf::groupByFromName(word);
-  return by == GroupBy::Genre ? GroupBy::Folder : by;  // no genre data on the device yet
+  return by;
 }
 
 void saveGroupBy(const GroupBy by) {
@@ -92,7 +94,16 @@ void saveGroupBy(const GroupBy by) {
 }
 
 // Books carry no genre yet (portal D1 has folder and author only); Genre joins the cycle once they do.
-constexpr bool kHasGenre = false;
+constexpr bool kHasGenre = true;  // MOCK: genre is guessed from the author until books carry a genre field
+constexpr const char* kGenres[] = {"Fiction", "Business", "Non-fiction", "Tamil"};
+uint16_t mockGenre(const std::string& author) {
+  if (ttl::ttlNeedsTamilFont("", author)) return 3;
+  for (const char* a : {"Clear", "Newport", "Housel", "Cal "})
+    if (author.find(a) != std::string::npos) return 1;
+  for (const char* a : {"Harari", "Kahneman", "Konnikova"})
+    if (author.find(a) != std::string::npos) return 2;
+  return 0;
+}
 
 void dotted(const GfxRenderer& r, const int x, const int y, const int length) {
   for (int i = 0; i < length; i += 2) r.drawPixel(x + i, y, true);
@@ -198,24 +209,53 @@ void drawFace(const GfxRenderer& r, const int x, const int base, const std::stri
   progressMark(r, box.x, base - 3, box.width, box.y + 2, progress);
 }
 
-void drawHeader(const GfxRenderer& r, const Geometry& g, const int page, const int pages) {
-  const int y = g.top - kHeaderH + 6;
-  constexpr int w = 11;
-  constexpr int h = 15;
-  const int x = g.x;
-  // Open book: two pages meeting at the spine.
-  r.drawLine(x + w, y + 3, x + w, y + h, true);
-  r.drawLine(x + w, y + 3, x + 1, y, true);
-  r.drawLine(x + 1, y, x + 1, y + h - 3, true);
-  r.drawLine(x + 1, y + h - 3, x + w, y + h, true);
-  r.drawLine(x + w, y + 3, x + 2 * w - 1, y, true);
-  r.drawLine(x + 2 * w - 1, y, x + 2 * w - 1, y + h - 3, true);
-  r.drawLine(x + 2 * w - 1, y + h - 3, x + w, y + h, true);
-  r.drawText(UI_12_FONT_ID, x + 2 * w + 8, y - 3, "Library", true, EpdFontFamily::BOLD);
-  if (pages <= 0) return;
-  char text[16];
-  std::snprintf(text, sizeof(text), "%d / %d", page + 1, pages);
-  r.drawText(SMALL_FONT_ID, g.x + g.width - r.getTextWidth(SMALL_FONT_ID, text), y + 2, text, true);
+// Folder / Author / Genre tabs: the open one is solid. Each grouping is its own screen; a double press of Power
+// moves to the next tab.
+void drawTabs(const GfxRenderer& r, const Geometry& g, const GroupBy by) {
+  constexpr int kGapTab = 8;
+  constexpr int kTabH = 30;
+  const char* names[] = {"Folder", "Author", "Genre"};
+  const int count = kHasGenre ? 3 : 2;
+  const int w = (g.width - (count - 1) * kGapTab) / count;
+  const int y = g.top - kHeaderH + 2;
+  for (int i = 0; i < count; ++i) {
+    const int x = g.x + i * (w + kGapTab);
+    const bool open = static_cast<int>(by) == i;
+    if (open) {
+      r.fillRoundedRect(x, y, w, kTabH, kRadius, Color::Black);
+    } else {
+      r.drawRoundedRect(x, y, w, kTabH, 1, kRadius, true);
+    }
+    const int tw = r.getTextWidth(UI_10_FONT_ID, names[i], EpdFontFamily::BOLD);
+    r.drawText(UI_10_FONT_ID, x + (w - tw) / 2, y + (kTabH - r.getLineHeight(UI_10_FONT_ID)) / 2, names[i], !open,
+               EpdFontFamily::BOLD);
+  }
+}
+
+// Scroll bar in the right margin: the racks shown against all racks.
+void drawScrollBar(const GfxRenderer& r, const Geometry& g, const int racks, const int top, const int visible) {
+  if (racks <= visible) return;
+  constexpr int kBarW = 4;
+  const int x = g.x + g.width + 8;
+  const int y = g.top;
+  const int h = visible * kRowH - 12;
+  for (int i = 0; i < h; i += 2) r.drawPixel(x + kBarW / 2, y + i, true);
+  const int thumb = std::max(24, h * visible / racks);
+  const int at = y + (h - thumb) * top / (racks - visible);
+  r.fillRoundedRect(x, at, kBarW, thumb, 2, Color::Black);
+}
+
+// Label over one group's books on a rack: its name, a dotted line under it, and a dotted divider before it when
+// another group sits to its left on the same rack.
+void drawGroupLabel(const GfxRenderer& r, const int x, const int base, const int width, const std::string& label,
+                    const bool divider) {
+  const int top = base - kBookH - kLabelH;
+  if (divider) {
+    for (int y = top + 2; y < base; y += 3) r.drawPixel(x - 3, y, true);
+  }
+  const std::string text = r.truncatedText(SMALL_FONT_ID, label.c_str(), width - 6);
+  r.drawText(SMALL_FONT_ID, x + 2, top + 1, text.c_str(), true);
+  dotted(r, x, top + kLabelH - 3, width - 2);
 }
 
 // Continue-reading block: the selected book's full title (2 lines), author, and % with a small bar.
@@ -285,7 +325,7 @@ void LibraryShelf::begin(GfxRenderer& renderer) {
   by_ = loadGroupBy();
   load();
   land(sReturnOrdinal);
-  cachePage();
+  cacheWindow();
 }
 
 // Reads the index into grouped entries and lays the shelves out. App documents (News, Blogs) are left out.
@@ -293,7 +333,8 @@ void LibraryShelf::load() {
   entries_.clear();
   folderLabels_.clear();
   layout_ = shelf::ShelfLayout{};
-  cachedPage_ = -1;
+  cachedTop_ = -1;
+  top_ = 0;
   if (!index_) index_ = makeUniqueNoThrow<library::LibraryIndexFile>();
   if (!index_ || (!index_->isOpen() && !openLibraryIndex(*renderer_, *index_))) return;
 
@@ -341,7 +382,15 @@ void LibraryShelf::load() {
                            : record.nameLen;
     entries_.push_back(Entry{ordinal, byAuthor ? group : folder.label, record.folderId, titleLen, shelf::kNotRecent});
   }
-  if (!byAuthor) {
+  if (by_ == GroupBy::Genre) {
+    for (auto& e : entries_) {
+      std::string author;
+      readBook(e.ordinal, nullptr, &author, nullptr);
+      e.group = mockGenre(author);
+    }
+    std::stable_sort(entries_.begin(), entries_.end(),
+                     [](const Entry& a, const Entry& b) { return a.group < b.group; });
+  } else if (!byAuthor) {
     const std::vector<uint16_t> rank = shelf::rankFolders(folderLabels_);
     for (auto& e : entries_) e.group = rank[e.group];
     std::stable_sort(entries_.begin(), entries_.end(),
@@ -381,11 +430,18 @@ void LibraryShelf::land(const uint16_t ordinal) {
     const Entry& e = entries_[layout_.order[p]];
     if (e.ordinal == ordinal && ordinal != kNone) {
       sel_ = static_cast<int>(p);
+      scrollToSelection();
       return;
     }
     if (e.rank == 0) reading = static_cast<int>(p);
   }
   if (reading >= 0) sel_ = reading;
+  scrollToSelection();
+}
+
+void LibraryShelf::scrollToSelection() {
+  const int rack = shelf::shelfOfPosition(layout_, sel_);
+  if (rack >= 0) top_ = shelf::topAfterMove(top_, rack, kPerPage);
 }
 
 bool LibraryShelf::readBook(const uint16_t ordinal, std::string* title, std::string* author, std::string* path) {
@@ -400,15 +456,14 @@ bool LibraryShelf::readBook(const uint16_t ordinal, std::string* title, std::str
 }
 
 // Titles, authors, progress, cover paths and labels for the open page only.
-void LibraryShelf::cachePage() {
-  const int pg = page();
-  if (pg == cachedPage_) return;
-  cachedPage_ = pg;
+void LibraryShelf::cacheWindow() {
+  if (top_ == cachedTop_) return;
+  cachedTop_ = top_;
   pageBooks_.clear();
-  for (auto& s : shelfLabels_) s.clear();
+  groupLabels_.clear();
   for (auto& s : faceThumbs_) s.clear();
   if (layout_.shelves.empty()) return;
-  const int firstShelf = pg * kPerPage;
+  const int firstShelf = top_;
   const int lastShelf = std::min<int>(firstShelf + kPerPage, static_cast<int>(layout_.shelves.size()));
   pageFirst_ = layout_.shelves[firstShelf].firstBook;
   const auto& theme = UITheme::getInstance();
@@ -435,22 +490,36 @@ void LibraryShelf::cachePage() {
             thumb = Epub(path, "/.crosspoint").getThumbBmpPath(thumbHeight);
           }
         }
+        const bool known = std::any_of(groupLabels_.begin(), groupLabels_.end(),
+                                       [&](const auto& g) { return g.first == slot.group; });
+        if (!known) {
+          std::string label;
+          if (by_ == GroupBy::Folder) {
+            label = slot.group < folderLabels_.size() ? folderLabels_[slot.group] : std::string();
+          } else if (by_ == GroupBy::Genre) {
+            label = kGenres[std::min<size_t>(slot.group, std::size(kGenres) - 1)];
+          } else {
+            label = book.author;
+            if (label.empty()) label = "Unknown";
+          }
+          groupLabels_.emplace_back(slot.group, std::move(label));
+        }
         pageBooks_.push_back(std::move(book));
       }
-    }
-    const Entry& first = entries_[layout_.order[sh.firstBook]];
-    std::string& label = shelfLabels_[s - firstShelf];
-    if (by_ == GroupBy::Folder) {
-      label = first.group < folderLabels_.size() ? folderLabels_[first.group] : std::string();
-    } else {
-      label = pageBooks_[sh.firstBook - pageFirst_].author;
-      if (label.empty()) label = "Unknown";
     }
   }
   if (tamil) {
     RenderLock lock;
     ttl::ttlApplyScriptFont(*renderer_, "ta", "");
   }
+}
+
+const std::string& LibraryShelf::labelOf(const uint16_t group) const {
+  static const std::string kNone;
+  for (const auto& entry : groupLabels_) {
+    if (entry.first == group) return entry.second;
+  }
+  return kNone;
 }
 
 const LibraryShelf::PageBook* LibraryShelf::pageBook(const int position) const {
@@ -464,7 +533,7 @@ void LibraryShelf::cycleGroup() {
   saveGroupBy(by_);
   load();
   land(keep);
-  cachePage();
+  cacheWindow();
 }
 
 ShelfAction LibraryShelf::handle(const ShelfInput& input, const uint32_t now) {
@@ -485,9 +554,10 @@ ShelfAction LibraryShelf::handle(const ShelfInput& input, const uint32_t now) {
     confirm = confirm || (tap == shelf::DoubleTap::Tap::Single && input.powerSelects);
   }
   const int count = static_cast<int>(layout_.order.size());
-  if (input.dir != 0 && count > 0) {
-    sel_ = shelf::stepPosition(sel_, count, input.dir);
-    cachePage();
+  if ((input.rack != 0 || input.book != 0) && count > 0) {
+    sel_ = input.rack != 0 ? shelf::rackJump(layout_, sel_, input.rack) : shelf::stepPosition(sel_, count, input.book);
+    scrollToSelection();
+    cacheWindow();
     action.redraw = true;
   } else if (confirm && count > 0) {
     const uint16_t ordinal = entries_[layout_.order[sel_]].ordinal;
@@ -502,20 +572,29 @@ ShelfAction LibraryShelf::handle(const ShelfInput& input, const uint32_t now) {
 
 void LibraryShelf::draw(const GfxRenderer& renderer, const Rect& content) const {
   const Geometry g = geometry(content);
-  const int pages = layout_.shelves.empty() ? 0 : shelf::pageCount(layout_.shelves.size(), kPerPage);
-  const int pg = page();
-  drawHeader(renderer, g, pg, pages);
+  drawTabs(renderer, g, by_);
+  const int racks = static_cast<int>(layout_.shelves.size());
   for (int row = 0; row < kPerPage; ++row) {
     const int base = shelfBase(g, row);
-    const size_t s = static_cast<size_t>(pg * kPerPage + row);
-    if (s >= layout_.shelves.size()) {
+    const int s = top_ + row;
+    if (s >= racks) {
       drawBar(renderer, g, base, std::string());
       continue;
     }
     const shelf::Shelf& sh = layout_.shelves[s];
     int x = g.x + kInset;
+    int runX = x;
+    uint16_t runGroup = 0;
     for (int k = 0; k < sh.slotCount; ++k) {
       const shelf::ShelfSlot& slot = layout_.slots[sh.firstSlot + k];
+      if (k == 0 || slot.group != runGroup) {
+        if (k > 0) {
+          x = std::max(x, runX + shelf::kMinRun);
+          drawGroupLabel(renderer, runX, base, x - runX - kMetrics.gap, labelOf(runGroup), runX > g.x + kInset);
+        }
+        runX = x;
+        runGroup = slot.group;
+      }
       for (int m = 0; m < slot.count; ++m) {
         const int pos = slot.first + m;
         const PageBook* book = pageBook(pos);
@@ -532,9 +611,11 @@ void LibraryShelf::draw(const GfxRenderer& renderer, const Rect& content) const 
       }
       x += slotWidth(slot.kind) + kMetrics.gap;
     }
-    drawBar(renderer, g, base, shelfLabels_[row]);
+    if (sh.slotCount > 0) drawGroupLabel(renderer, runX, base, x - runX - kMetrics.gap, labelOf(runGroup), runX > g.x + kInset);
+    drawBar(renderer, g, base, std::string());
   }
-  const int captionY = shelfBase(g, kPerPage - 1) + kRowH - kBookH;
+  drawScrollBar(renderer, g, racks, top_, kPerPage);
+  const int captionY = shelfBase(g, kPerPage - 1) + 16;
   if (layout_.order.empty()) {
     const char* empty = "No books yet";
     renderer.drawText(UI_12_FONT_ID, g.x + (g.width - renderer.getTextWidth(UI_12_FONT_ID, empty)) / 2,

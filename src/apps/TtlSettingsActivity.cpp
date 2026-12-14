@@ -12,11 +12,14 @@
 #include "apps/TtlSleepSyncSettingsActivity.h"
 #include "components/UITheme.h"
 #include "tta/TtaAppsSettingsActivity.h"
+#include "ttl/TtlSyncCore.h"
+#include "ttl/TtlSyncStore.h"
 
 namespace fui = freeink::ui;
 
 namespace {
-constexpr const char* kRootLabels[] = {"One Sync", "Sync on sleep", "Apps", "Home screen", "Account & updates"};
+constexpr const char* kRootLabels[] = {"Account",     "One Sync",       "Sync on sleep", "Apps",
+                                       "Home screen", "Check for update", "Upload system files", "Server"};
 }
 
 void TtlSettingsActivity::onEnter() {
@@ -40,6 +43,9 @@ void TtlSettingsActivity::buildScreen(UiScreen& screen) {
     if (!widgets_) {
       row.label = kRootLabels[i];
       if (i == kSleepSync) row.value = apps::sleepsync::summary(sleepPrefs_, sleepHint_, sizeof(sleepHint_));
+      if (i == kAccount) row.value = TTL_STORE.hasToken() ? "Signed in" : "Pair with code";
+      if (i == kUpdate) row.value = ttl::kVersionLabel;
+      if (i == kServer) row.value = "teenytinylibrary.app";
       continue;
     }
     const apps::AppPref* pref = apps::findPref(prefs_, apps_[static_cast<size_t>(i)].id);
@@ -121,7 +127,10 @@ void TtlSettingsActivity::activateIndex(const int index) {
       openWidgets();
       return;
     case kAccount:
-      activityManager.goToTtlSync();
+    case kUpdate:
+    case kUpload:
+    case kServer:
+      activityManager.goToTtlSync();  // MOCK: each row becomes its own action in the build
       return;
     case kRows:
       return;

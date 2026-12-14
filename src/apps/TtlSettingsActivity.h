@@ -20,7 +20,7 @@ class TtlSettingsActivity final : public UiListActivity {
       : UiListActivity("TtlSettings", renderer, input) {}
 
  private:
-  enum Row : uint8_t { kOneSync, kSleepSync, kApps, kHome, kAccount, kRows };
+  enum Row : uint8_t { kAccount, kOneSync, kSleepSync, kApps, kHome, kUpdate, kUpload, kServer, kRows };
 
   void onEnter() override;
   int listCount() const override;
