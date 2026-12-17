@@ -18,6 +18,7 @@
 #include "network/HttpDownloader.h"
 #include "network/OtaBootSwitch.h"
 #include "ttl/TtlSyncLog.h"
+#include "ttl/TtlSyncNet.h"
 #include "ttl/TtlSyncStore.h"
 
 namespace {
@@ -43,6 +44,18 @@ void logDiag(const char* stage, const int attempt, const int http, const size_t 
 bool heapForTls(uint32_t extra) {
   return ESP.getFreeHeap() >= HttpDownloader::MIN_TLS_FREE_HEAP + extra &&
          ESP.getMaxAllocHeap() >= HttpDownloader::MIN_TLS_MAX_ALLOC;
+}
+bool heapForCheck() { return heapForTls(kManifestSlack); }
+bool heapForInstall() { return heapForTls(kChunk); }
+bool heapForPass() { return heapForTls(0); }
+
+// Frees the screen's font caches, then waits for `ready` (shared with sync and upload); logs the heap when short.
+bool prepareHeap(const TtlOtaCallbacks& callbacks, bool (*ready)()) {
+  ttlsync::HeapGate gate;
+  gate.ctx = callbacks.ctx;
+  gate.pump = callbacks.pump;
+  gate.release = callbacks.releaseMemory;
+  return ttlsync::prepareHeap(gate, ready, "ota");
 }
 
 void pump(const TtlOtaCallbacks& callbacks) {
@@ -287,7 +300,7 @@ bool pauseBeforeRetry(const TtlOtaCallbacks& callbacks) {
 
 TtlOtaCheckResult ttlCheckFirmwareUpdate(const TtlOtaCallbacks& callbacks) {
   TtlOtaCheckResult result;
-  if (!heapForTls(kManifestSlack)) {
+  if (!prepareHeap(callbacks, heapForCheck)) {
     result.message = "Low memory";
     LOG_ERR("TTL", "OTA check skipped: low memory");
     logLine("ota failed Low memory");
@@ -369,7 +382,7 @@ TtlOtaInstallResult ttlInstallFirmwareUpdate(const ttl::TtlFirmwareManifest& man
   if (!ttl::ttlFirmwareManifestUsable(manifest, error)) {
     return failInstall(error.empty() ? "Bad update info" : error.c_str());
   }
-  if (!heapForTls(kChunk)) return failInstall("Low memory");
+  if (!prepareHeap(callbacks, heapForInstall)) return failInstall("Low memory");
 
   const esp_partition_t* dest = esp_ota_get_next_update_partition(nullptr);
   if (dest == nullptr) return failInstall("Could not flash");
@@ -385,14 +398,14 @@ TtlOtaInstallResult ttlInstallFirmwareUpdate(const ttl::TtlFirmwareManifest& man
     LOG_ERR("TTL", "OOM: OTA buffer (%u)", static_cast<unsigned>(kChunk));
     return failInstall("Low memory");
   }
-  if (!heapForTls(0)) return failInstall("Low memory");
+  if (!prepareHeap(callbacks, heapForPass)) return failInstall("Low memory");
 
   PassResult pass = downloadPass(manifest, dest, buffer.get(), callbacks, 1);
   if (pass.kind == PassKind::ShortBody) {
     logLine("ota short body, retrying");
     if (!pauseBeforeRetry(callbacks)) {
       pass.kind = PassKind::Cancelled;
-    } else if (!heapForTls(0)) {
+    } else if (!prepareHeap(callbacks, heapForPass)) {
       return failInstall("Low memory");
     } else {
       pass = downloadPass(manifest, dest, buffer.get(), callbacks, 2);

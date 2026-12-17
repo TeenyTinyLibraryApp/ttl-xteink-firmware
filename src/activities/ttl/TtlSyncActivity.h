@@ -64,6 +64,7 @@ class TtlSyncActivity final : public UiListActivity {
   void clearPairSecrets();
   void maybeFetchDisplay();
   bool tlsHeapOk() const;
+  static void releaseFontCaches(void* ctx);
   void startUpdateCheck();
   void applyScript(int32_t script);  // loads the script font a fetch stage asked for
   void checkForUpdate();

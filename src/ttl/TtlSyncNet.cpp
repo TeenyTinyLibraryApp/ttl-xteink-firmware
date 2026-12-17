@@ -50,20 +50,34 @@ std::string heapHint() {
   return buf;
 }
 
-bool releaseCaches(const TtlSyncCallbacks& callbacks, const std::string& label) {
-  if (callbacks.releaseMemory == nullptr) return false;
-  callbacks.releaseMemory(callbacks.ctx);
+HeapGate gateOf(const TtlSyncCallbacks& callbacks) {
+  HeapGate gate;
+  gate.ctx = callbacks.ctx;
+  gate.pump = callbacks.pump;
+  gate.release = callbacks.releaseMemory;
+  return gate;
+}
+
+bool releaseCaches(const HeapGate& gate, const std::string& label) {
+  if (gate.release == nullptr) return false;
+  gate.release(gate.ctx);
   logLine(label + " freed caches " + heapHint());
   return true;
 }
 
+bool releaseCaches(const TtlSyncCallbacks& callbacks, const std::string& label) {
+  return releaseCaches(gateOf(callbacks), label);
+}
+
 namespace {
 
-bool settleHeap(const TtlSyncCallbacks& callbacks, bool (*ready)()) {
+constexpr size_t kBlockSlack = 2048;  // the allocator's own headers, and the small strings that follow
+
+bool settleHeap(const HeapGate& gate, bool (*ready)()) {
   if (ready()) return true;
   for (int i = 0; i < 6; ++i) {
     delay(200);
-    pump(callbacks);
+    if (gate.pump != nullptr) gate.pump(gate.ctx);
     if (ready()) return true;
   }
   return false;
@@ -71,13 +85,32 @@ bool settleHeap(const TtlSyncCallbacks& callbacks, bool (*ready)()) {
 
 }  // namespace
 
-bool waitForHeapWith(const TtlSyncCallbacks& callbacks, bool (*ready)()) {
-  if (settleHeap(callbacks, ready)) return true;
+bool waitForHeapWith(const HeapGate& gate, bool (*ready)()) {
+  if (settleHeap(gate, ready)) return true;
   logLine("Low memory " + heapHint());
-  return releaseCaches(callbacks, "sync") && settleHeap(callbacks, ready);
+  return releaseCaches(gate, "sync") && settleHeap(gate, ready);
+}
+
+bool waitForHeapWith(const TtlSyncCallbacks& callbacks, bool (*ready)()) {
+  return waitForHeapWith(gateOf(callbacks), ready);
 }
 
 bool waitForHeap(const TtlSyncCallbacks& callbacks) { return waitForHeapWith(callbacks, heapReady); }
+
+bool prepareHeap(const HeapGate& gate, bool (*ready)(), const std::string& label) {
+  releaseCaches(gate, label);
+  if (settleHeap(gate, ready)) return true;
+  logLine(label + " low memory " + heapHint());
+  return false;
+}
+
+bool blockFits(const HeapGate& gate, const size_t bytes, const std::string& label) {
+  if (ESP.getMaxAllocHeap() >= bytes + kBlockSlack) return true;
+  releaseCaches(gate, label);
+  if (ESP.getMaxAllocHeap() >= bytes + kBlockSlack) return true;
+  logLine(label + " low memory need=" + std::to_string(bytes) + " " + heapHint());
+  return false;
+}
 
 ManifestFetch fetchManifest(const std::string& url, const std::string& token, std::string& payload, int& status,
                             size_t maxBytes) {

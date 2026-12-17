@@ -27,6 +27,8 @@ struct TtlOtaInstallResult {
 struct TtlOtaCallbacks {
   void (*onProgress)(int percent, void* ctx) = nullptr;
   void (*pump)(void* ctx) = nullptr;
+  // Drops the screen's SD font caches before the TLS session (shared heap gate, ttl/TtlSyncNet.h).
+  void (*releaseMemory)(void* ctx) = nullptr;
   void* ctx = nullptr;
   bool* cancel = nullptr;
 };

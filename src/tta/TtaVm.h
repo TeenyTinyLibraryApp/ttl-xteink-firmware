@@ -66,6 +66,8 @@ class Vm {
   bool loaded() const { return runtime_ != nullptr; }
   const char* error() const { return error_; }
   uint32_t memorySize() const;
+  // Watchdog for the export calls that follow (tta_init gets a longer one than buttons and draws).
+  void setCallBudget(uint32_t ms) { callBudgetMs_ = ms; }
   // Millisecond clock for the call watchdog (millis() on the device). One VM runs at a time.
   static void setClock(ClockFn clock);
 

@@ -847,7 +847,7 @@ TEST(TtlDocMemory0410, NewsFloorIsLowerThanTlsButKeepsTheBlockCheck) {
   EXPECT_FALSE(ttl::ttlFetchHeapReady(29999, 40000));
   EXPECT_FALSE(ttl::ttlFetchHeapReady(60000, 19999));
   const std::string session = repoFile("src/ttl/TtlSyncSession.cpp");
-  EXPECT_NE(repoFile("src/ttl/TtlSyncNet.cpp").find("callbacks.releaseMemory(callbacks.ctx)"), std::string::npos);
+  EXPECT_NE(repoFile("src/ttl/TtlSyncNet.cpp").find("gate.release(gate.ctx)"), std::string::npos);
   EXPECT_NE(session.find("if (!waitForFetchHeap(callbacks)) {"), std::string::npos);
   const std::string downloader = repoFile("src/network/HttpDownloader.h");
   EXPECT_NE(downloader.find("MIN_TLS_FREE_HEAP = 40000"), std::string::npos);  // OTA and book sync unchanged
@@ -1015,7 +1015,7 @@ TEST(TtlDocMemory0192, EveryHeapWaitSharesOneReleaseStep) {
   EXPECT_NE(
       net.find("bool waitForHeap(const TtlSyncCallbacks& callbacks) { return waitForHeapWith(callbacks, heapReady); }"),
       std::string::npos);
-  EXPECT_NE(net.find("return releaseCaches(callbacks, \"sync\") && settleHeap(callbacks, ready);"), std::string::npos);
+  EXPECT_NE(net.find("return releaseCaches(gate, \"sync\") && settleHeap(gate, ready);"), std::string::npos);
   const std::string session = repoFile("src/ttl/TtlSyncSession.cpp");
   // Book sync, its start checks and the app-fetch retry all go through the shared helpers.
   EXPECT_NE(session.find("if (!waitForHeap(callbacks)) {\n      lowMemory = true;"), std::string::npos);
@@ -1023,4 +1023,43 @@ TEST(TtlDocMemory0192, EveryHeapWaitSharesOneReleaseStep) {
   EXPECT_NE(session.find("releaseCaches(callbacks, \"fetch \" + appId)"), std::string::npos);
   EXPECT_NE(session.find("waitForHeapWith(callbacks, fetchHeapReady)"), std::string::npos);
   EXPECT_EQ(session.find("callbacks.releaseMemory"), std::string::npos);
+}
+
+// 17 Dec 2026 sleep-sync crash: 33 books grew the list 32 -> 64 (one 14.8 KB block) and the allocation aborted.
+// The parser now reserves exactly the books the JSON holds, so the list is one block that never regrows.
+TEST(TtlSyncCore, ManifestReservesExactlyItsBooksSoTheListNeverRegrows) {
+  std::string json = "[";
+  for (int i = 0; i < 33; ++i) {
+    if (i) json += ",";
+    json += "{\"id\":\"b" + std::to_string(i) + "\",\"title\":\"A {brace} [x] \\\"q\\\" " + std::to_string(i) +
+            "\",\"file_size\":12}";
+  }
+  json += "]";
+  EXPECT_EQ(ttl::ttlManifestBookCount(json), 33u);
+  std::vector<ttl::TtlBook> books;
+  std::string error;
+  ASSERT_TRUE(ttl::ttlParseManifest(json, books, error)) << error;
+  EXPECT_EQ(books.size(), 33u);
+  EXPECT_EQ(books.capacity(), 33u);
+  EXPECT_EQ(books[32].title, "A {brace} [x] \"q\" 32");
+  EXPECT_EQ(ttl::ttlManifestBookCount("[]"), 0u);
+  EXPECT_EQ(ttl::ttlManifestBookCount("\xEF\xBB\xBF[{\"id\":\"a\",\"x\":{\"y\":1}}]"), 1u);
+  EXPECT_EQ(ttl::ttlManifestBookCount("not json"), 0u);
+}
+
+// ---- v0.19.3: every TLS step frees the font caches first through one shared gate (sync, OTA, upload) ----
+
+TEST(TtlDocMemory0193, SyncOtaAndUploadShareOneHeapGate) {
+  const std::string session = repoFile("src/ttl/TtlSyncSession.cpp");
+  EXPECT_NE(session.find("prepareHeap(gateOf(callbacks), heapReady, \"start\")"), std::string::npos);
+  EXPECT_NE(session.find("ttl::ttlManifestBookCount(payload) * sizeof(ttl::TtlBook)"), std::string::npos);
+  const std::string ota = repoFile("src/ttl/TtlOtaSession.cpp");
+  EXPECT_NE(ota.find("ttlsync::prepareHeap(gate, ready, \"ota\")"), std::string::npos);
+  EXPECT_EQ(ota.find("if (!heapForTls("), std::string::npos);  // every OTA heap check goes through the gate
+  const std::string activity = repoFile("src/activities/ttl/TtlSyncActivity.cpp");
+  EXPECT_NE(activity.find("ttlsync::prepareHeap(gate, ttlsync::heapReady, \"upload\")"), std::string::npos);
+  EXPECT_NE(activity.find("callbacks.releaseMemory = releaseFontCaches;"), std::string::npos);
+  EXPECT_EQ(activity.find("fcm->releaseSdFontCaches()"), activity.rfind("fcm->releaseSdFontCaches()"));  // one copy
+  const std::string app = repoFile("src/tta/TtaAppActivity.cpp");
+  EXPECT_NE(app.find("vm_.setCallBudget(tta::kInitBudgetMs);"), std::string::npos);
 }

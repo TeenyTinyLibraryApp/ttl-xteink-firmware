@@ -290,6 +290,7 @@ tta::FetchStatus runQueue(FetchRun& run, const TtlSyncCallbacks& callbacks) {
 
 TtlSyncRunResult ttlRunAppFetch(const std::string& appId, const TtlSyncCallbacks& callbacks) {
   logLine("fetch " + appId + " start " + heapHint());
+  releaseCaches(callbacks, "fetch " + appId);  // the largest blocks for TLS before the heap fragments
   FetchRun run;
   run.appId = appId;
   run.token = TTL_STORE.token();
@@ -410,8 +411,9 @@ struct LibraryDirtyGuard {
 };
 
 TtlSyncRunResult runBookSync(const TtlSyncCallbacks& callbacks) {
-  logLine("start");
-  if (!waitForHeap(callbacks)) return finish(false, false, 0, 0, 0, "Low memory " + heapHint());
+  // Sleep sync starts from Home with its SD font caches loaded: free them before the first TLS session and the
+  // book list, not only after the heap runs short (17 Dec 2026 crash).
+  if (!prepareHeap(gateOf(callbacks), heapReady, "start")) return finish(false, false, 0, 0, 0, "Low memory");
 
   std::string token = TTL_STORE.token();
   if (token.empty()) return finish(false, false, 0, 0, 0, "Pair with code");
@@ -432,6 +434,10 @@ TtlSyncRunResult runBookSync(const TtlSyncCallbacks& callbacks) {
     return finish(false, false, 0, 0, 0, ttl::ttlSyncErrorText(status, "", ""));
   }
 
+  // The parser reserves the whole list as one block: check it fits first, since a failed allocation aborts.
+  if (!blockFits(gateOf(callbacks), ttl::ttlManifestBookCount(payload) * sizeof(ttl::TtlBook), "book list")) {
+    return finish(false, false, 0, 0, 0, "Low memory");
+  }
   std::vector<ttl::TtlBook> books;
   std::string parseError;
   if (!ttl::ttlParseManifest(payload, books, parseError)) {

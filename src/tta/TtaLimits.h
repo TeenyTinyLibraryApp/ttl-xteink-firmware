@@ -34,6 +34,8 @@ inline constexpr uint8_t kMaxApps = 16;
 inline constexpr uint32_t kMaxPackageBytes = 64 * 1024;  // one .tta file
 inline constexpr uint8_t kMaxPackageEntries = 4;
 inline constexpr uint32_t kCallBudgetMs = 1000;  // watchdog per export call
+// tta_init may rebuild an app's index from its files (every SD open counts against the watchdog), once per open.
+inline constexpr uint32_t kInitBudgetMs = 4000;
 
 // Host API v4 fetch runs ("net.fetch"): files stream from the portal to In/ through a .tmp file, never
 // whole in RAM. Caps per file, per queue and per run; at most kMaxFetchStages tta_on_fetch calls.

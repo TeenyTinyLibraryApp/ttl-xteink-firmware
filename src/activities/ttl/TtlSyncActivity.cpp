@@ -33,6 +33,7 @@
 #include "ttl/TtlScriptFont.h"
 #include "ttl/TtlSyncCore.h"
 #include "ttl/TtlSyncLog.h"
+#include "ttl/TtlSyncNet.h"
 #include "ttl/TtlSyncStore.h"
 #include "ttl/TtlSystemFiles.h"
 #include "util/TaskWatchdog.h"
@@ -99,6 +100,13 @@ void TtlSyncActivity::onEnter() {
 }
 
 int TtlSyncActivity::listCount() const { return static_cast<int>(itemRows_.size()); }
+
+// Drops the SD font caches this screen can rebuild: the heap gate of every sync, OTA and upload step.
+void TtlSyncActivity::releaseFontCaches(void* ctx) {
+  auto* self = static_cast<TtlSyncActivity*>(ctx);
+  RenderLock lock(*self);
+  if (auto* fcm = self->renderer.getFontCacheManager()) fcm->releaseSdFontCaches();
+}
 
 bool TtlSyncActivity::tlsHeapOk() const {
   return ESP.getFreeHeap() >= HttpDownloader::MIN_TLS_FREE_HEAP &&
@@ -495,8 +503,17 @@ void TtlSyncActivity::runUploadSystemFiles() {
     return;
   }
 
+  // Same heap gate as sync and OTA: free the font caches before the file and the TLS session take their blocks,
+  // and retry once when no reply came (status 0), which is how a TLS session that could not allocate fails.
+  ttlsync::HeapGate gate;
+  gate.ctx = this;
+  gate.release = releaseFontCaches;
   int uploaded = 0;
   for (const auto& file : pending) {
+    if (!ttlsync::prepareHeap(gate, ttlsync::heapReady, "upload")) {
+      showResult(false, false, "Low memory");
+      return;
+    }
     std::string body;
     if (!Storage.readFileToString("TTL", file.path, 32 * 1024, body)) {
       showResult(false, false, "Could not read file");
@@ -509,7 +526,15 @@ void TtlSyncActivity::runUploadSystemFiles() {
         {"Authorization", "Bearer " + TTL_STORE.token()},
         {"X-Firmware-Version", ttl::kVersionNumber},
     };
-    const bool ok = HttpDownloader::postBody(url, body, "text/plain; charset=utf-8", headers, response, &status);
+    bool ok = false;
+    for (int attempt = 1; attempt <= 2 && !ok; ++attempt) {
+      if (attempt == 2 && (status != 0 || !ttlsync::waitForHeapWith(gate, ttlsync::heapReady))) break;
+      ok = HttpDownloader::postBody(url, body, "text/plain; charset=utf-8", headers, response, &status);
+      if (!ok) {
+        ttlsync::logLine("upload " + std::string(file.filename) + " failed try=" + std::to_string(attempt) +
+                         " http=" + std::to_string(status) + " " + ttlsync::heapHint());
+      }
+    }
     if (!ok) {
       showResult(false, false, status > 0 ? "Upload failed" : "Network error");
       return;
@@ -563,11 +588,7 @@ void TtlSyncActivity::runSync(const bool fetch) {
   callbacks.applyScript = [](void* ctx, const int32_t script) {
     static_cast<TtlSyncActivity*>(ctx)->applyScript(script);
   };
-  callbacks.releaseMemory = [](void* ctx) {
-    auto* self = static_cast<TtlSyncActivity*>(ctx);
-    RenderLock lock(*self);
-    if (auto* fcm = self->renderer.getFontCacheManager()) fcm->releaseSdFontCaches();
-  };
+  callbacks.releaseMemory = releaseFontCaches;
   callbacks.onProgress = [](const size_t got, const size_t expected, void* ctx) {
     auto* self = static_cast<TtlSyncActivity*>(ctx);
     self->bytes_ = got;
@@ -615,6 +636,7 @@ void TtlSyncActivity::runSync(const bool fetch) {
 TtlOtaCallbacks TtlSyncActivity::otaCallbacks() {
   TtlOtaCallbacks callbacks;
   callbacks.ctx = this;
+  callbacks.releaseMemory = releaseFontCaches;
   callbacks.cancel = &cancelRequested_;
   callbacks.onProgress = [](const int percent, void* ctx) {
     auto* self = static_cast<TtlSyncActivity*>(ctx);

@@ -74,7 +74,10 @@ bool TtaAppActivity::start() {
     return false;
   }
   permissions_ = manifest.permissions;
-  if (!vm_.call(tta::Export::Init)) {
+  vm_.setCallBudget(tta::kInitBudgetMs);
+  const bool started = vm_.call(tta::Export::Init);
+  vm_.setCallBudget(tta::kCallBudgetMs);
+  if (!started) {
     stop(vm_.error());
     return false;
   }

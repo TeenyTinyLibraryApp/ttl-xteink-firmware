@@ -1275,12 +1275,39 @@ bool ttlBookDownloadUrl(const std::string& server, const TtlBook& book, std::str
   return true;
 }
 
+size_t ttlManifestBookCount(const std::string& json) {
+  size_t count = 0;
+  int depth = 0;
+  bool inString = false;
+  bool escaped = false;
+  for (const char c : json) {
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (c == '\\') {
+        escaped = true;
+      } else if (c == '"') {
+        inString = false;
+      }
+    } else if (c == '"') {
+      inString = true;
+    } else if (c == '[' || c == '{') {
+      if (c == '{' && depth == 1) ++count;
+      ++depth;
+    } else if ((c == ']' || c == '}') && depth > 0) {
+      --depth;
+    }
+  }
+  return std::min(count, kMaxBooks);
+}
+
 bool ttlParseManifest(const std::string& json, std::vector<TtlBook>& books, std::string& error) {
   books.clear();
   if (json.size() > kMaxManifestBytes) {
     error = "Book list too large";
     return false;
   }
+  books.reserve(ttlManifestBookCount(json));
   Parser parser(json);
   return parser.parseManifest(books, error);
 }

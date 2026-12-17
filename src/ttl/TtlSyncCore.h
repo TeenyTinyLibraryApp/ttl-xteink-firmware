@@ -240,6 +240,10 @@ bool ttlBookDownloadUrl(const std::string& server, const TtlBook& book, std::str
 
 // Accepts a JSON array of book objects. Unknown fields are ignored.
 bool ttlParseManifest(const std::string& json, std::vector<TtlBook>& books, std::string& error);
+// Books (top-level objects) in the manifest JSON, at most kMaxBooks: one scan, no allocation. The parser reserves
+// exactly this many, so the list never grows by doubling (a 32 -> 64 book grow asked for one 14.8 KB block and
+// aborted sleep sync on 17 Dec 2026); the session checks that block fits before parsing.
+size_t ttlManifestBookCount(const std::string& json);
 
 struct TtlFirmwareManifest {
   std::string device;
