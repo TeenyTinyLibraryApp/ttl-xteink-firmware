@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 
 #include <cstring>
+#include <iostream>
 #include <map>
 #include <memory>
 #include <sstream>
@@ -21,6 +22,7 @@ std::map<std::string, std::string> gIn, gOut;
 std::map<std::string, int32_t> gStore;
 std::vector<std::string> gLog, gRows;
 std::vector<int32_t> gRowCounts;
+int32_t gInSize = 0, gFileCalls = 0;  // card checks per post, and every SD call (each one is a card open)
 int32_t gFocus = -1, gSource = 0, gRow = 0, gOpenSource = -1, gRefresh = 0, gBadge = -1, gExit = 0;
 
 std::string nameOf(tta::HostCall& c, const int32_t* a) {
@@ -43,12 +45,34 @@ int32_t readOf(const std::map<std::string, std::string>& files, tta::HostCall& c
 int32_t none(tta::HostCall&, const int32_t*) { return 0; }
 
 const tta::HostImport kImports[] = {
-    {"in_size", "i(ii)", 2, [](tta::HostCall& c, const int32_t* a) { return sizeOf(gIn, nameOf(c, a)); }, 0},
-    {"in_read", "i(iiiii)", 5, [](tta::HostCall& c, const int32_t* a) { return readOf(gIn, c, a); }, 0},
-    {"out_size", "i(ii)", 2, [](tta::HostCall& c, const int32_t* a) { return sizeOf(gOut, nameOf(c, a)); }, 0},
-    {"out_read", "i(iiiii)", 5, [](tta::HostCall& c, const int32_t* a) { return readOf(gOut, c, a); }, 0},
+    {"in_size", "i(ii)", 2,
+     [](tta::HostCall& c, const int32_t* a) {
+       ++gInSize;
+       ++gFileCalls;
+       return sizeOf(gIn, nameOf(c, a));
+     },
+     0},
+    {"in_read", "i(iiiii)", 5,
+     [](tta::HostCall& c, const int32_t* a) {
+       ++gFileCalls;
+       return readOf(gIn, c, a);
+     },
+     0},
+    {"out_size", "i(ii)", 2,
+     [](tta::HostCall& c, const int32_t* a) {
+       ++gFileCalls;
+       return sizeOf(gOut, nameOf(c, a));
+     },
+     0},
+    {"out_read", "i(iiiii)", 5,
+     [](tta::HostCall& c, const int32_t* a) {
+       ++gFileCalls;
+       return readOf(gOut, c, a);
+     },
+     0},
     {"out_write", "i(iiiii)", 5,
      [](tta::HostCall& c, const int32_t* a) {
+       ++gFileCalls;
        const char* data = c.span(a[2], a[3]);
        if (!data || a[3] > static_cast<int32_t>(tta::kMaxOutFileBytes)) return -1;
        std::string& file = gOut[nameOf(c, a)];
@@ -167,6 +191,7 @@ void reset() {
   gRows.clear();
   gRowCounts.clear();
   gFocus = -1;
+  gInSize = gFileCalls = 0;
   gSource = gRow = gRefresh = gExit = 0;
   gOpenSource = gBadge = -1;
 }
@@ -326,4 +351,49 @@ TEST(TtaBlogsApp, HomeShowsUnreadCountsReadingOnlyAndWritesTheWidget) {
   EXPECT_EQ(gExit, 0);
   app.button(6);  // Back on Home: leave
   EXPECT_EQ(gExit, 1);
+}
+
+// Raja's card (17 Dec 2026): 74 posts in the list, 24 of them failed in the last fetch, stage 2 deferred (stale
+// index). 1.4.1 checked every failed post on the card in tta_init and ran past the 1 s budget on every open.
+TEST(TtaBlogsApp, StaleIndexRebuildsFromFetchResultsWithNoCardCheckPerPost) {
+  reset();
+  std::string text = "#ttl-blogs-v1\n", results = "blogs.tsv\tok\n", oldIndex;
+  const auto many = [](int i) { return "blog-p" + std::to_string(1000 + i) + ".epub"; };
+  for (int i = 0; i < 74; ++i) {
+    const std::string pid = "p" + std::to_string(1000 + i);
+    text += pid + "\tBlog " + std::to_string(i % 22) + "\tA\t\t100\tPost " + std::to_string(i) + "\ten\t2026-12-10\n";
+    const char* word = i < 40 ? "ok" : i < 50 ? "skip" : "error";
+    results += many(i) + "\t" + word + "\n";
+    if (i < 50) gIn[many(i)] = std::string(100, 'x');
+    if (i >= 40 && i < 50) oldIndex += many(i) + "\tBlog\tPosts\tOld\ten\n";
+  }
+  gIn["blogs.tsv"] = text;
+  gOut["_fetched.tsv"] = results;
+  gOut["_index.tsv"] = oldIndex;
+  gStore["ixf"] = -1;
+  BlogsApp app;
+  app.call("tta_init");
+  EXPECT_EQ(gInSize, 2);  // the list size, before and after the rebuild: never a post
+  EXPECT_LE(gFileCalls, 90) << "SD calls in tta_init";
+  std::istringstream index(gOut["_index.tsv"]);
+  int lines = 0;
+  for (std::string row; std::getline(index, row);) ++lines;
+  EXPECT_EQ(lines, 50);  // ok and skip; the 24 failed posts are not on the card
+  EXPECT_EQ(gStore["ixf"], static_cast<int32_t>(text.size()));
+  EXPECT_EQ(gRows.size(), 22u);
+  std::cout << "[ info ] tta_init SD calls with 74 posts: " << gFileCalls << "\n";
+}
+
+// Stage 1 deferred: the results name only the list. The posts the old index lists are still on the card.
+TEST(TtaBlogsApp, ResultsWithoutPostsKeepTheOldIndexPostsWithNoCardCheck) {
+  reset();
+  cardWithPosts();
+  gOut["_fetched.tsv"] = "blogs.tsv\tok\n";
+  gOut["_index.tsv"] = post('a') + "\tSimon\tPosts\tOld post\ten\n" + post('b') + "\tSimon\tPosts\tNew post\ten\n";
+  gStore["ixf"] = 1;  // stale
+  BlogsApp app;
+  app.call("tta_init");
+  EXPECT_EQ(gInSize, 2);
+  EXPECT_EQ(gOut["_index.tsv"], post('a') + "\tSimon\tPosts\tOld post \xC2\xB7 ai, llms\ten\n" + post('b') +
+                                    "\tSimon\tPosts\tNew post \xC2\xB7 Jane\ten\n");
 }

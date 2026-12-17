@@ -1,4 +1,4 @@
-// Blogs 1.4.1: Teeny Tiny Apps blog reader (host API v4). The portal lists the posts of the blogs the
+// Blogs 1.4.2: Teeny Tiny Apps blog reader (host API v4). The portal lists the posts of the blogs the
 // user follows (blogs.tsv: id, blog, author, categories, size, title, lang, published YYYY-MM-DD).
 // Posts stay on the card until read; past 3 MB the oldest read posts go first. Home lists the blogs
 // with unread counts; a blog opens the firmware list view on its tab. Reading only (sdk/feedhome.h).
@@ -189,32 +189,54 @@ static void putPart(const char* s, int32_t n) {
   putz(" \xC2\xB7 ");
   put(s, n);
 }
-// 1.4.1: which posts are on the card, from the fetch results Out/_fetched.tsv ("<file>\t<ok|skip|error|...>"), read
-// once. ok and skip mean on the card; any other result, or a post the results do not name, is checked with one
-// ttl_in_size (a card open each). Without the results file every post is checked, as in 1.4.0.
-static uint32_t haveSet[MAX_POSTS];
-static int32_t haveCount, haveResults;
-static void loadHave(void) {
-  haveCount = 0;
-  haveResults = ttl_out_size(TTL_STR("_fetched.tsv")) >= 0;
-  if (!haveResults) return;
-  readOpen(TTL_STR("_fetched.tsv"), 1);
-  int32_t len;
-  while ((len = nextLine()) >= 0 && haveCount < MAX_POSTS) {
+// 1.4.2: which posts are on the card, with no card check per post (each ttl_in_size is a card open, and a missing
+// file costs a full directory scan: ~24 failed posts in the fetch results ran tta_init past its 1 s budget in 1.4.1).
+// A post the last fetch results (Out/_fetched.tsv, "<file>\t<ok|skip|error|...>") name is on the card when it was
+// saved (ok) or kept (skip). A post they do not name (stage 1 deferred, or a cut-off run) is on the card when the
+// old index lists it: only a stage 1 queue adds posts, and it prunes only after a complete run. Only with neither
+// file (the first open after an upgrade) is each post checked on the card.
+enum { MAX_KNOWN = 2 * MAX_POSTS };
+static uint32_t knownHash[MAX_KNOWN];
+static unsigned char knownHave[MAX_KNOWN];
+static int32_t knownCount;
+static int32_t knownAt(uint32_t h) {
+  for (int32_t i = 0; i < knownCount; ++i)
+    if (knownHash[i] == h) return i;
+  return -1;
+}
+// Post files named in the first field of an Out/ file; earlier entries win (results before the old index).
+static void know(const char* name, int32_t len, int32_t results) {
+  readOpen(name, len, 1);
+  int32_t n;
+  while ((n = nextLine()) >= 0 && knownCount < MAX_KNOWN) {
     int32_t tab = 0;
-    while (tab < len && line[tab] != '\t') ++tab;
-    if (tab == 0 || tab >= len) continue;
-    if (same(line + tab + 1, len - tab - 1, "ok", 2) || same(line + tab + 1, len - tab - 1, "skip", 4))
-      haveSet[haveCount++] = fnv(line, tab);
+    while (tab < n && line[tab] != '\t') ++tab;
+    if (!idOfFile(line, tab)) continue;
+    const uint32_t h = fnv(line, tab);
+    if (knownAt(h) >= 0) continue;
+    const char* word = line + tab + 1;
+    const int32_t wn = n - tab - 1;
+    knownHash[knownCount] = h;
+    knownHave[knownCount++] = (unsigned char)(!results || same(word, wn, "ok", 2) || same(word, wn, "skip", 4));
   }
 }
-static int32_t onCard(void) {  // the post in \`file\`
-  if (haveResults && inSet(haveSet, haveCount, fnv(file, fileLen))) return 1;
-  return ttl_in_size(file, fileLen) >= 0;
+static int32_t noCardHints(void) { return ttl_out_size(TTL_STR("_fetched.tsv")) < 0 && ttl_out_size(INDEX) < 0; }
+static int32_t checkCard;  // neither file: check each post on the card
+static void loadHave(void) {
+  knownCount = 0;
+  checkCard = noCardHints();
+  if (checkCard) return;
+  know(TTL_STR("_fetched.tsv"), 1);
+  know(INDEX, 0);  // read before writeIndex truncates it
+}
+static int32_t onCard(void) {  // the post in `file`
+  if (checkCard) return ttl_in_size(file, fileLen) >= 0;
+  const int32_t k = knownAt(fnv(file, fileLen));
+  return k >= 0 && knownHave[k];
 }
 
-// One pass over the list: each post costs one size check, never a re-open of the list (1.3.0 re-opened and seeked
-// the list per post, which ran past the 1 s call budget on ~70 posts when tta_init rebuilt the index).
+// One pass over the list, never a re-open per post (1.3.0 re-opened and seeked the list per post, which ran past
+// the 1 s call budget on ~70 posts when tta_init rebuilt the index), and no card check per post (see loadHave).
 static void writeIndex(void) {
   loadGone();
   loadHave();
@@ -309,10 +331,10 @@ TTL_EXPORT(tta_init) void tta_init(void) {
   // A run that ran out of heap before stage 2 leaves the index stale: rebuild it here, on a fresh heap.
   const int32_t listSize = ttl_in_size(LIST);
   if (listSize >= 0 && (ttl_store_get(TTL_STR("ixf"), -1) != listSize || ttl_out_size(INDEX) <= 0)) {
-    // Without fetch results the rebuild checks every post on the card, which can pass the 1 s budget on a full
-    // card. Try it once: if that try was cut off, keep the index there is (or an empty one) instead of retrying
-    // on every open. The next fetch writes fresh results, and its stage 2 (or the next open) rebuilds.
-    const int32_t slow = ttl_out_size(TTL_STR("_fetched.tsv")) < 0;
+    // With neither fetch results nor an old index the rebuild checks every post on the card, which can pass the
+    // call budget on a full card. Try it once: if that try was cut off, keep an empty index instead of retrying on
+    // every open. The next fetch writes fresh results, and its stage 2 (or the next open) rebuilds.
+    const int32_t slow = noCardHints();
     if (slow && ttl_store_get(TTL_STR("ixr"), 0) == listSize + 1) {
       if (ttl_out_size(INDEX) < 0) {
         outOpen(INDEX);
