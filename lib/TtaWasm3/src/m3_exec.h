@@ -133,7 +133,7 @@ d_m3RetSig  Call  (d_m3OpSig)
     m3ret_t possible_trap = m3_Yield ();
     if (M3_UNLIKELY(possible_trap)) return possible_trap;
 
-    nextOpDirect();
+    nextOpEnter();
 }
 
 // TODO: OK, this needs some explanation here ;0

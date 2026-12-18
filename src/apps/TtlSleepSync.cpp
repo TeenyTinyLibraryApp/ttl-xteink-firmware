@@ -8,6 +8,7 @@
 #include <GfxRenderer.h>
 #include <HalPowerManager.h>
 #include <HalStorage.h>
+#include <I18n.h>
 #include <Logging.h>
 #include <Memory.h>
 #include <WiFi.h>
@@ -24,6 +25,7 @@
 #include "activities/RenderLock.h"
 #include "apps/AppValues.h"
 #include "apps/TtlSleepSyncActivity.h"
+#include "components/TouchActionBar.h"
 #include "ttl/TtlSyncLog.h"
 #include "ttl/TtlSyncSession.h"
 #include "ttl/TtlSyncStore.h"
@@ -89,8 +91,11 @@ void pump(void* ctx) {
   if (overCap(run->cause, run->startMs, now)) run->cancel = true;
   if (run->input) {
     run->input->update(true);
+    // Back, or the Cancel tap button TtlSleepSyncActivity draws on touch boards.
     if (run->input->wasPressed(MappedInputManager::Button::Back) ||
-        run->input->isPressed(MappedInputManager::Button::Back)) {
+        run->input->isPressed(MappedInputManager::Button::Back) ||
+        (run->renderer && touch_action_bar::tapped(*run->renderer, *run->input, tr(STR_CANCEL), nullptr) ==
+                              touch_action_bar::Tap::Back)) {
       run->cancel = run->userCancel = true;
     }
   }

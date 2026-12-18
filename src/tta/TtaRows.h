@@ -60,6 +60,13 @@ class Rows {
     }
   }
 
+  // Touch: focus a selectable row directly; false (no change) for a text/header row or out of range.
+  bool focusAt(const int32_t index) {
+    if (index < 0 || index >= count_ || !selectable(static_cast<uint8_t>(index))) return false;
+    focus_ = static_cast<int8_t>(index);
+    return true;
+  }
+
   int32_t focus() const { return focus_; }
   int32_t size() const { return count_; }
 

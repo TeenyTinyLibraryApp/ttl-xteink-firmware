@@ -1561,7 +1561,20 @@ int compareSemVer(const std::string& a, const std::string& b) {
   return 0;
 }
 
-std::string ttlFirmwareLatestUrl(const std::string& server) { return server + "/api/firmware/latest"; }
+std::string ttlFirmwareLatestUrl(const std::string& server, const char* board) {
+  std::string url = server + "/api/firmware/latest";
+  if (board != nullptr && *board != '\0') {
+    url += "?board=";
+    url += board;
+  }
+  return url;
+}
+
+bool ttlFirmwareManifestForDevice(const TtlFirmwareManifest& manifest, const char* device, std::string& error) {
+  if (device == nullptr || manifest.device.empty() || trim(manifest.device) == device) return true;
+  error = "Wrong device";
+  return false;
+}
 
 bool ttlFirmwareManifestUsable(const TtlFirmwareManifest& manifest, std::string& error) {
   const std::string version = trim(manifest.version);
@@ -1604,6 +1617,7 @@ bool ttlParseFirmwareManifest(const std::string& json, TtlFirmwareManifest& mani
   parsed.downloadUrl = trim(parsed.downloadUrl);
   parsed.sha256 = trim(parsed.sha256);
   if (!ttlFirmwareManifestUsable(parsed, error)) return false;
+  if (!ttlFirmwareManifestForDevice(parsed, kFirmwareDevice, error)) return false;
   parsed.notes = ttlClipNote(parsed.notes, 96);
   manifest = std::move(parsed);
   return true;

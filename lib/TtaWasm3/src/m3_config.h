@@ -89,8 +89,23 @@
 // -- otherwise runaway tail recursion would blow the native stack with nothing to trap it.
 // Where that doesn't hold they compile to a plain call followed by a return: still
 // correct, just not iterative, and the m3 stack keeps overflowing (and trapping) first.
+// TTL patch: trampoline dispatch. Each op hands the next op back to a small loop (m3_TrampolineRun)
+// instead of calling it, so the native stack grows with Wasm call/loop depth, never with the number
+// of executed instructions. Needed where the compiler cannot sibling-call between ops: GCC on the
+// Xtensa windowed ABI (ESP32-S3) emits callx8 for most ops, which overflowed the 3 KB native stack
+// after ~60-90 instructions. Default on for __XTENSA__ only; RISC-V (ESP32-C3) and hosts keep the
+// direct tail-call dispatch. -Dd_m3TrampolineDispatch=1 runs it on a host (test/tta_vm).
+# ifndef d_m3TrampolineDispatch
+#   if defined(__XTENSA__)
+#     define d_m3TrampolineDispatch             1
+#   else
+#     define d_m3TrampolineDispatch             0
+#   endif
+# endif
+
 # ifndef d_m3CanTailCall
-#   define d_m3CanTailCall                      (!d_m3EntryKeepsFrame && M3_GUARANTEED_TAIL_CALL)
+    // TTL patch: the trampoline returns to its loop between ops, so return_call is iterative there too.
+#   define d_m3CanTailCall                      (!d_m3EntryKeepsFrame && (M3_GUARANTEED_TAIL_CALL || d_m3TrampolineDispatch))
 # endif
 
 

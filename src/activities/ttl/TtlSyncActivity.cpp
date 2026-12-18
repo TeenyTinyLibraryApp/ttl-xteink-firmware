@@ -24,6 +24,7 @@
 #include "activities/network/WifiSelectionActivity.h"
 #include "apps/AppIcon.h"
 #include "components/BigText.h"
+#include "components/TouchActionBar.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
 #include "network/HttpDownloader.h"
@@ -186,16 +187,60 @@ void TtlSyncActivity::openItem(const int index) {
   activityManager.goToReader(path);
 }
 
+// While a blocking job runs: Back (held or pressed), the Cancel tap button, or Home stops it.
+void TtlSyncActivity::pollCancel() {
+  mappedInput.update(true);
+  const Keys k = keys();
+  if (mappedInput.isPressed(MappedInputManager::Button::Back) ||
+      mappedInput.wasPressed(MappedInputManager::Button::Back) ||
+      touch_action_bar::tapped(renderer, mappedInput, k.back, k.confirm) == touch_action_bar::Tap::Back) {
+    cancelRequested_ = true;
+  }
+  if (mappedInput.wasHomeGesture()) {
+    cancelRequested_ = true;
+    goHomeRequested_ = true;
+  }
+}
+
+TtlSyncActivity::Keys TtlSyncActivity::keys() const {
+  switch (screen_) {
+    case Screen::Busy:
+      return {tr(STR_CANCEL), nullptr};
+    case Screen::Offer:
+      return {tr(STR_BACK), "Install"};
+    case Screen::Result:
+      // Back and Confirm both close it; touch boards get one clear OK button (the header keeps Back).
+      return mappedInput.hasTouch() ? Keys{nullptr, "OK"} : Keys{tr(STR_BACK), nullptr};
+    case Screen::Pair:
+      return {tr(STR_BACK), nullptr};
+    case Screen::PairExpired:
+      return {tr(STR_BACK), "New code"};
+    case Screen::Items:
+      break;
+  }
+  return {nullptr, nullptr};
+}
+
+void TtlSyncActivity::drawKeys() {
+  const Keys k = keys();
+  touch_action_bar::draw(renderer, mappedInput, k.back, k.confirm);
+}
+
 bool TtlSyncActivity::handleCustomInput() {
+  using Tap = touch_action_bar::Tap;
+  const Keys k = keys();
+  const Tap tap = touch_action_bar::tapped(renderer, mappedInput, k.back, k.confirm);
+  const bool back = tap == Tap::Back || mappedInput.wasReleased(MappedInputManager::Button::Back);
+  const bool confirm = tap == Tap::Confirm || mappedInput.wasReleased(MappedInputManager::Button::Confirm);
   switch (screen_) {
     case Screen::Items:
-      if (mappedInput.wasReleased(MappedInputManager::Button::Back)) {
+      if (back) {
         finish();
         return true;
       }
       return false;
     case Screen::Pair:
-      if (mappedInput.wasReleased(MappedInputManager::Button::Back)) {
+      if (back) {
         finish();
         return true;
       }
@@ -206,30 +251,27 @@ bool TtlSyncActivity::handleCustomInput() {
       if (static_cast<int32_t>(static_cast<uint32_t>(millis()) - nextPollMs_) >= 0) pollPair();
       return true;
     case Screen::PairExpired:
-      if (mappedInput.wasReleased(MappedInputManager::Button::Confirm)) {
+      if (confirm) {
         startPair();
         return true;
       }
-      if (mappedInput.wasReleased(MappedInputManager::Button::Back)) finish();
+      if (back) finish();
       return true;
     case Screen::Busy:
-      if (mappedInput.wasPressed(MappedInputManager::Button::Back) ||
+      if (tap == Tap::Back || mappedInput.wasPressed(MappedInputManager::Button::Back) ||
           mappedInput.isPressed(MappedInputManager::Button::Back)) {
         cancelRequested_ = true;
       }
       return true;
     case Screen::Offer:
-      if (mappedInput.wasReleased(MappedInputManager::Button::Confirm)) {
+      if (confirm) {
         startInstall();
         return true;
       }
-      if (mappedInput.wasReleased(MappedInputManager::Button::Back)) finish();
+      if (back) finish();
       return true;
     case Screen::Result:
-      if (mappedInput.wasReleased(MappedInputManager::Button::Back) ||
-          mappedInput.wasReleased(MappedInputManager::Button::Confirm)) {
-        finish();
-      }
+      if (back || confirm) finish();
       return true;
   }
   return true;
@@ -596,15 +638,7 @@ void TtlSyncActivity::runSync(const bool fetch) {
   };
   callbacks.pump = [](void* ctx) {
     auto* self = static_cast<TtlSyncActivity*>(ctx);
-    self->mappedInput.update(true);
-    if (self->mappedInput.isPressed(MappedInputManager::Button::Back) ||
-        self->mappedInput.wasPressed(MappedInputManager::Button::Back)) {
-      self->cancelRequested_ = true;
-    }
-    if (self->mappedInput.wasHomeGesture()) {
-      self->cancelRequested_ = true;
-      self->goHomeRequested_ = true;
-    }
+    self->pollCancel();
     if (millis() - self->lastPaintMs_ >= 5000) {
       self->lastPaintMs_ = millis();
       self->requestUpdate(true);
@@ -645,15 +679,7 @@ TtlOtaCallbacks TtlSyncActivity::otaCallbacks() {
   };
   callbacks.pump = [](void* ctx) {
     auto* self = static_cast<TtlSyncActivity*>(ctx);
-    self->mappedInput.update(true);
-    if (self->mappedInput.isPressed(MappedInputManager::Button::Back) ||
-        self->mappedInput.wasPressed(MappedInputManager::Button::Back)) {
-      self->cancelRequested_ = true;
-    }
-    if (self->mappedInput.wasHomeGesture()) {
-      self->cancelRequested_ = true;
-      self->goHomeRequested_ = true;
-    }
+    self->pollCancel();
   };
   return callbacks;
 }
@@ -768,9 +794,8 @@ void TtlSyncActivity::render(RenderLock&& lock) {
     GUI.drawHeader(renderer, Rect{0, metrics.topPadding, pageWidth, metrics.headerHeight},
                    card_.heading.empty() ? fetchTitle_.c_str() : card_.heading.c_str(), count[0] ? count : nullptr);
     const int top = metrics.topPadding + metrics.headerHeight;
-    drawFetchCard(renderer, 0, top, pageWidth, std::max(1, pageHeight - top - metrics.buttonHintsHeight), card_);
-    const auto labels = mappedInput.mapLabels(tr(STR_CANCEL), "", "", "");
-    GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
+    drawFetchCard(renderer, 0, top, pageWidth, std::max(1, touch_action_bar::top(renderer) - top), card_);
+    drawKeys();
     renderer.displayBuffer();
     return;
   }
@@ -824,8 +849,7 @@ void TtlSyncActivity::render(RenderLock&& lock) {
           Rect{side, centerY + lineHeight + metrics.verticalSpacing, pageWidth - side * 2, metrics.progressBarHeight},
           percent, 100);
     }
-    const auto labels = mappedInput.mapLabels(tr(STR_CANCEL), "", "", "");
-    GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
+    drawKeys();
   } else if (screen_ == Screen::Offer) {
     int y = metrics.topPadding + metrics.headerHeight + metrics.verticalSpacing * 2;
     renderer.drawCenteredText(UI_10_FONT_ID, y, "Update available", true, EpdFontFamily::BOLD);
@@ -834,14 +858,13 @@ void TtlSyncActivity::render(RenderLock&& lock) {
     y += lineHeight + metrics.verticalSpacing;
     renderer.drawCenteredText(UI_10_FONT_ID, y, offerSize_.c_str());
     y += lineHeight + metrics.verticalSpacing;
-    const int hintTop = pageHeight - metrics.buttonHintsHeight;
+    const int hintTop = touch_action_bar::top(renderer);
     if (!offerNotes_.empty() && y < hintTop) {
       const Rect notes{side, y, pageWidth - side * 2, hintTop - y};
       UITheme::drawCenteredWrappedText(renderer, notes, UI_10_FONT_ID, offerNotes_.c_str(), 3, true,
                                        EpdFontFamily::REGULAR, UITheme::TextVerticalAlignment::TOP);
     }
-    const auto labels = mappedInput.mapLabels(tr(STR_BACK), "Install", "", "");
-    GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
+    drawKeys();
   } else if (screen_ == Screen::Result) {
     const char* heading = "Failed";
     if (!resultHeading_.empty())
@@ -856,11 +879,10 @@ void TtlSyncActivity::render(RenderLock&& lock) {
     if (!resultMessage_.empty()) {
       renderer.drawCenteredText(UI_10_FONT_ID, centerY + metrics.verticalSpacing, resultMessage_.c_str());
     }
-    const auto labels = mappedInput.mapLabels(tr(STR_BACK), "", "", "");
-    GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
+    drawKeys();
   } else if (screen_ == Screen::Pair) {
     drawBigText(renderer, pairCode_, centerY - lineHeight);
-    const int hintTop = pageHeight - metrics.buttonHintsHeight;
+    const int hintTop = touch_action_bar::top(renderer);
     int y = centerY + lineHeight;
     const Rect instruction{side, y, pageWidth - side * 2, lineHeight * 2};
     UITheme::drawCenteredWrappedText(renderer, instruction, UI_12_FONT_ID, kPairInstruction, 2, true,
@@ -869,13 +891,11 @@ void TtlSyncActivity::render(RenderLock&& lock) {
     if (!pairHint_.empty() && y < hintTop) {
       renderer.drawCenteredText(UI_10_FONT_ID, y, pairHint_.c_str());
     }
-    const auto labels = mappedInput.mapLabels(tr(STR_BACK), "", "", "");
-    GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
+    drawKeys();
   } else if (screen_ == Screen::PairExpired) {
     const char* heading = pairNotice_.empty() ? "Code expired" : pairNotice_.c_str();
     renderer.drawCenteredText(UI_12_FONT_ID, centerY - lineHeight, heading, true, EpdFontFamily::BOLD);
-    const auto labels = mappedInput.mapLabels(tr(STR_BACK), "New code", "", "");
-    GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
+    drawKeys();
   }
   renderer.displayBuffer();
 }

@@ -49,6 +49,13 @@ class LibraryShelf {
 
   void begin(GfxRenderer& renderer);
   ShelfAction handle(const ShelfInput& input, uint32_t now);
+  // Touch: the book under (x, y) on the shelves (position in layout order), or -1.
+  int bookAt(int x, int y, const Rect& content) const;
+  // Touch: the Folder / Author / Genre tab under (x, y), or -1; selectTab opens that grouping.
+  static int tabAt(int x, int y, const Rect& content);
+  ShelfAction selectTab(int index, uint32_t now);
+  // Selects the book at position; open also opens it.
+  ShelfAction selectBook(int position, bool open);
   void draw(const GfxRenderer& renderer, const Rect& content) const;
   const std::string& bookPath() const { return openPath_; }
 
@@ -75,6 +82,7 @@ class LibraryShelf {
   void land(uint16_t ordinal);
   void cacheWindow();
   void cycleGroup();
+  void setGroup(shelf::GroupBy by);  // re-racks by `by`, keeping the selected book
   bool readBook(uint16_t ordinal, std::string* title, std::string* author, std::string* path);
   void scrollToSelection();
   const std::string& labelOf(uint16_t group) const;

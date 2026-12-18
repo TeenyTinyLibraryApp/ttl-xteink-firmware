@@ -5,6 +5,7 @@
 
 #include <GfxRenderer.h>
 
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -45,10 +46,21 @@ class DocListView {
   const ttl::TtlDocIndexEntry* focusedEntry() const;  // nullptr when nothing is focused
 
   void draw(int x, int y, int width, int height);
+  // Touch, against the last draw: the source tab or the article row (toc row, as setCursor takes)
+  // under (x, y), or -1.
+  int tabAt(int x, int y) const;
+  int rowAt(int x, int y) const;
   static void drawCenteredMessage(const GfxRenderer& renderer, int x, int y, int width, int height,
                                   const char* message);
 
  private:
+  struct Band {  // one drawn hit span: [from, to) on its axis
+    int16_t from;
+    int16_t to;
+    int16_t index;
+  };
+  static int bandAt(const std::vector<Band>& bands, int at);
+
   void rebuildToc();
   void setSourceIndex(int index);
   std::vector<ttl::TtlDocPage> currentPages() const;
@@ -71,4 +83,11 @@ class DocListView {
   std::vector<std::string> read_;
   int sourceIndex_ = 0;
   int focusRow_ = 0;
+  // Hit spans from the last draw: tabs along x inside the tab strip, article rows along y.
+  std::vector<Band> tabBands_;
+  std::vector<Band> rowBands_;
+  int16_t tabTop_ = 0;
+  int16_t tabBottom_ = 0;
+  int16_t left_ = 0;
+  int16_t right_ = 0;
 };

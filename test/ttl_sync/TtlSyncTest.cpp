@@ -274,6 +274,39 @@ TEST(TtlFirmwareManifest, ParsesThePortalObject) {
   EXPECT_TRUE(ttl::ttlFirmwareManifestUsable(manifest, error));
 }
 
+TEST(TtlFirmwareManifest, BoardChannel) {
+  // Host tests build the plain X4 channel: no board query, any device accepted.
+  EXPECT_EQ(ttl::kFirmwareBoard, nullptr);
+  EXPECT_EQ(ttl::kFirmwareDevice, nullptr);
+  EXPECT_EQ(ttl::ttlFirmwareLatestUrl("https://teenytinylibrary.app", nullptr),
+            "https://teenytinylibrary.app/api/firmware/latest");
+  EXPECT_EQ(ttl::ttlFirmwareLatestUrl("https://teenytinylibrary.app", ""),
+            "https://teenytinylibrary.app/api/firmware/latest");
+  // The X4 Pro build (FREEINK_DEVICE_X4PRO) passes "x4pro".
+  EXPECT_EQ(ttl::ttlFirmwareLatestUrl("https://teenytinylibrary.app", "x4pro"),
+            "https://teenytinylibrary.app/api/firmware/latest?board=x4pro");
+
+  ttl::TtlFirmwareManifest manifest;
+  std::string error;
+  manifest.device = "xteink-x4";
+  EXPECT_TRUE(ttl::ttlFirmwareManifestForDevice(manifest, nullptr, error));
+  EXPECT_FALSE(ttl::ttlFirmwareManifestForDevice(manifest, "xteink-x4pro", error));
+  EXPECT_EQ(error, "Wrong device");
+  manifest.device = " xteink-x4pro ";
+  EXPECT_TRUE(ttl::ttlFirmwareManifestForDevice(manifest, "xteink-x4pro", error));
+  manifest.device.clear();  // older portals send no device field
+  EXPECT_TRUE(ttl::ttlFirmwareManifestForDevice(manifest, "xteink-x4pro", error));
+
+  // The plain X4 channel still parses an X4 Pro manifest; only a Pro build rejects the other device.
+  const std::string sha(64, 'a');
+  EXPECT_TRUE(ttl::ttlParseFirmwareManifest(
+      std::string(
+          "{\"device\":\"xteink-x4pro\",\"version\":\"0.19.3\",\"download_url\":\"https://example.test/a.bin\",") +
+          "\"size\":12,\"sha256\":\"" + sha + "\"}",
+      manifest, error));
+  EXPECT_EQ(manifest.device, "xteink-x4pro");
+}
+
 TEST(TtlFirmwareManifest, RejectsUnusableFields) {
   auto accept = [](const std::string& json) {
     ttl::TtlFirmwareManifest manifest;
@@ -996,7 +1029,8 @@ TEST(TtlFetch0131, DeferredAndPartialRunsAreSuccessesThatRestartIntoTheApp) {
 
 TEST(TtlFetch0131, TheResultScreenHasOneBackHint) {
   const std::string activity = repoFile("src/activities/ttl/TtlSyncActivity.cpp");
-  EXPECT_NE(activity.find("mapLabels(tr(STR_BACK), \"\", \"\", \"\");\n    GUI.drawButtonHints"), std::string::npos);
+  // Button boards: Back only (touch boards get one OK tap button instead, components/TouchActionBar).
+  EXPECT_NE(activity.find("Keys{nullptr, \"OK\"} : Keys{tr(STR_BACK), nullptr}"), std::string::npos);
   EXPECT_EQ(activity.find("tr(STR_BACK), tr(STR_BACK)"), std::string::npos);
 }
 

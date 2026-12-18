@@ -115,6 +115,7 @@ void CrossPointSettings::toJson(JsonDocument& doc) const {
   doc["shortPwrBtn"] = shortPwrBtn;
   if (ttlShortPowerConfirmsByDefault()) doc["shortPwrBtnX4Confirm"] = true;
   doc["doublePwrBtn"] = doublePwrBtn;
+  if (BoardConfig::isX4Pro()) doc["doublePwrBtnX4ProOff"] = true;
 
   // Language -- managed by LanguageSelectActivity, not in SettingsList.
   // Stored as ISO code string ("EN", "DE", ...) for stability across enum reorders.
@@ -284,6 +285,12 @@ bool CrossPointSettings::fromJson(JsonVariantConst doc) {
                                      : (doc["doubleClickPwrLight"] | (uint8_t)1) ? (uint8_t)PWR_FRONTLIGHT
                                                                                  : (uint8_t)IGNORE;
   doublePwrBtn = clamp(doc["doublePwrBtn"] | legacyDoublePwrBtn, (uint8_t)SHORT_PWRBTN_COUNT, defaultDoublePwrBtn());
+  // One-time TTL migration (v0.19.5): X4 Pro settings saved the old Frontlight
+  // default, which delayed every Power-Confirm by the double-click window.
+  if (BoardConfig::isX4Pro() && doc["doublePwrBtnX4ProOff"].isNull()) {
+    doublePwrBtn = IGNORE;
+    needsResave = true;
+  }
   if (BoardConfig::hasHomeKey() && doc["homeButtonLongPressAction"].isNull() &&
       !doc["longPressMenuFunction"].isNull()) {
     static constexpr HomeButtonAction LEGACY[] = {HomeButtonAction::Sync,       HomeButtonAction::Ignore,

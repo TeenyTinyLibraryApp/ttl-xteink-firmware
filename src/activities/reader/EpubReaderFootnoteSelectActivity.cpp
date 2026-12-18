@@ -6,6 +6,8 @@
 #include <algorithm>
 
 #include "CrossPointSettings.h"
+#include "EpubReaderUtils.h"
+#include "HapticFeedback.h"
 #include "MappedInputManager.h"
 #include "components/UITheme.h"
 
@@ -51,12 +53,33 @@ void EpubReaderFootnoteSelectActivity::drawHints() const {
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
 }
 
+void EpubReaderFootnoteSelectActivity::cancel() {
+  ActivityResult result;
+  result.isCancelled = true;
+  setResult(std::move(result));
+  finish();
+}
+
 void EpubReaderFootnoteSelectActivity::loop() {
   if (mappedInput.wasReleased(MappedInputManager::Button::Back)) {
-    ActivityResult result;
-    result.isCancelled = true;
-    setResult(std::move(result));
-    finish();
+    cancel();
+    return;
+  }
+
+  // Touch: a tap on a marker jumps to its footnote; a tap anywhere else closes the picker.
+  int tapX = 0;
+  int tapY = 0;
+  if (mappedInput.wasScreenTapped(tapX, tapY)) {
+    const auto hit = std::find_if(footnoteLinks.begin(), footnoteLinks.end(), [&](const auto& entry) {
+      return EpubReaderUtils::linkHit(*entry.link, tapX, tapY, marginLeft, marginTop);
+    });
+    if (hit == footnoteLinks.end()) {
+      cancel();
+      return;
+    }
+    haptic_feedback::touchAction();
+    selected = static_cast<int>(hit - footnoteLinks.begin());
+    performJump();
     return;
   }
 

@@ -12,6 +12,7 @@
 #include "apps/AppIcon.h"
 #include "apps/AppPrefs.h"
 #include "apps/TtlSleepSync.h"
+#include "components/TouchActionBar.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
 
@@ -67,7 +68,6 @@ void TtlSleepSyncActivity::render(RenderLock&&) {
   }
   GUI.drawProgressBar(renderer, Rect{side, y, pageWidth - side * 2, metrics.progressBarHeight},
                       std::min(100, std::max(0, state.percent)), 100);
-  const auto labels = mappedInput.mapLabels(tr(STR_CANCEL), "", "", "");
-  GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
+  touch_action_bar::draw(renderer, mappedInput, tr(STR_CANCEL), nullptr);
   renderer.displayBuffer();
 }

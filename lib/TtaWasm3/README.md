@@ -10,9 +10,15 @@ swapped (WAMR fallback) by replacing that one file and this folder.
 - Build flags (`library.json`): interpreter stays in flash (`M3_IN_IRAM` drops the per-op `IRAM_ATTR`, saving shared C3 IRAM/DRAM);
   no float ops (`d_m3HasFloat=0`, float modules fail only if they execute a float op); native stack per call bounded to 3 KB;
   short error strings.
-- TTL patch (the only edit to upstream files): `src/m3_exec.h` `ContinueLoop` / `ContinueLoopIf` call `m3_Yield()` on each loop
+- TTL patch (edits to upstream files are marked `TTL patch`): `src/m3_exec.h` `ContinueLoop` / `ContinueLoopIf` call `m3_Yield()` on each loop
   back-edge (marked `TTL patch`), so the call watchdog also stops tight loops that make no calls. Upstream already calls
   `m3_Yield()` on every function call.
+- TTL patch, trampoline dispatch (`d_m3TrampolineDispatch` in `src/m3_config.h`, `src/m3_exec_defs.h`, `src/m3_exec.c`): on
+  `__XTENSA__` (X4 Pro, ESP32-S3) each op parks the next pc, `_r0` and `_mem` in `g_m3Trampoline` and returns to the loop in
+  `m3_TrampolineRun` instead of calling the next op. GCC on the Xtensa windowed ABI emits `callx8` (not a tail jump) for most ops,
+  so direct dispatch grew the native stack with every instruction and trapped `stack overflow` after ~60-90 instructions. The
+  native stack now grows only with Wasm call and loop depth, and `return_call` is iterative there too. RISC-V (ESP32-C3) and
+  hosts keep direct tail-call dispatch; `test/tta_vm` runs the whole TTA suite in both modes.
 - TTL addition: `src/tta_wasm3_ext.{h,c}` sets the linear-memory clamp (`M3Runtime::memoryLimit`) and reads the backed length.
   It is compiled inside this library so the internal struct layout always matches these build flags; `src/tta/TtaVm.cpp`
   includes only `wasm3.h` and this header. A 64 KB wasm page is backed by the manifest size only. It also defines the strong

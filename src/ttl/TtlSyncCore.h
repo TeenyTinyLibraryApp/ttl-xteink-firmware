@@ -259,9 +259,23 @@ struct TtlFirmwareManifest {
 // Strips a leading "TTL " and a single leading v, then compares MAJOR.MINOR.PATCH.
 int compareSemVer(const std::string& a, const std::string& b);
 
-std::string ttlFirmwareLatestUrl(const std::string& server);
+// Firmware channel of this build. The X4 Pro (ESP32-S3) asks the portal for its own manifest and accepts only that
+// device; every other build keeps the plain X4 channel (no board query, any device field).
+#if FREEINK_DEVICE_X4PRO
+inline constexpr const char* kFirmwareBoard = "x4pro";
+inline constexpr const char* kFirmwareDevice = "xteink-x4pro";
+#else
+inline constexpr const char* kFirmwareBoard = nullptr;
+inline constexpr const char* kFirmwareDevice = nullptr;
+#endif
 
-// Parses one /api/firmware/latest object and rejects an unusable manifest.
+// <server>/api/firmware/latest, plus ?board=<board> when board is set.
+std::string ttlFirmwareLatestUrl(const std::string& server, const char* board = kFirmwareBoard);
+
+// False ("Wrong device") when device is set and the manifest names another device. No device field passes.
+bool ttlFirmwareManifestForDevice(const TtlFirmwareManifest& manifest, const char* device, std::string& error);
+
+// Parses one /api/firmware/latest object and rejects an unusable manifest or one for another device.
 bool ttlParseFirmwareManifest(const std::string& json, TtlFirmwareManifest& manifest, std::string& error);
 
 // version non-empty, download URL http(s), size > 0, sha256 64 hex digits.

@@ -205,25 +205,30 @@ void drawFace(const GfxRenderer& r, const int x, const int base, const std::stri
 }
 
 // Folder / Author / Genre tabs: the open one is solid. Each grouping is its own screen; a double press of Power
-// moves to the next tab.
-void drawTabs(const GfxRenderer& r, const Geometry& g, const GroupBy by) {
+// (or a tap on the tab) moves to it.
+constexpr int kTabCount = kHasGenre ? 3 : 2;
+
+// Tab i's box; drawTabs and LibraryShelf::tabAt share it so the hit areas match the drawing.
+Rect tabRect(const Geometry& g, const int i) {
   constexpr int kGapTab = 8;
   constexpr int kTabH = 30;
+  const int w = (g.width - (kTabCount - 1) * kGapTab) / kTabCount;
+  return Rect{g.x + i * (w + kGapTab), g.top - kHeaderH + 2, w, kTabH};
+}
+
+void drawTabs(const GfxRenderer& r, const Geometry& g, const GroupBy by) {
   const char* names[] = {"Folder", "Author", "Genre"};
-  const int count = kHasGenre ? 3 : 2;
-  const int w = (g.width - (count - 1) * kGapTab) / count;
-  const int y = g.top - kHeaderH + 2;
-  for (int i = 0; i < count; ++i) {
-    const int x = g.x + i * (w + kGapTab);
+  for (int i = 0; i < kTabCount; ++i) {
+    const Rect t = tabRect(g, i);
     const bool open = static_cast<int>(by) == i;
     if (open) {
-      r.fillRoundedRect(x, y, w, kTabH, kRadius, Color::Black);
+      r.fillRoundedRect(t.x, t.y, t.width, t.height, kRadius, Color::Black);
     } else {
-      r.drawRoundedRect(x, y, w, kTabH, 1, kRadius, true);
+      r.drawRoundedRect(t.x, t.y, t.width, t.height, 1, kRadius, true);
     }
     const int tw = r.getTextWidth(UI_10_FONT_ID, names[i], EpdFontFamily::BOLD);
-    r.drawText(UI_10_FONT_ID, x + (w - tw) / 2, y + (kTabH - r.getLineHeight(UI_10_FONT_ID)) / 2, names[i], !open,
-               EpdFontFamily::BOLD);
+    r.drawText(UI_10_FONT_ID, t.x + (t.width - tw) / 2, t.y + (t.height - r.getLineHeight(UI_10_FONT_ID)) / 2, names[i],
+               !open, EpdFontFamily::BOLD);
   }
 }
 
@@ -502,9 +507,11 @@ const LibraryShelf::PageBook* LibraryShelf::pageBook(const int position) const {
   return i >= 0 && i < static_cast<int>(pageBooks_.size()) ? &pageBooks_[i] : nullptr;
 }
 
-void LibraryShelf::cycleGroup() {
+void LibraryShelf::cycleGroup() { setGroup(shelf::nextGroupBy(by_, kHasGenre)); }
+
+void LibraryShelf::setGroup(const GroupBy by) {
   const uint16_t keep = layout_.order.empty() ? kNone : entries_[layout_.order[sel_]].ordinal;
-  by_ = shelf::nextGroupBy(by_, kHasGenre);
+  by_ = by;
   saveGroupBy(by_);
   load();
   land(keep);
@@ -535,6 +542,73 @@ ShelfAction LibraryShelf::handle(const ShelfInput& input, const uint32_t now) {
     cacheWindow();
     action.redraw = true;
   } else if (confirm && count > 0) {
+    const uint16_t ordinal = entries_[layout_.order[sel_]].ordinal;
+    if (readBook(ordinal, nullptr, nullptr, &openPath_) && !openPath_.empty()) {
+      sReturnOrdinal = ordinal;
+      sReturn = true;
+      action.open = true;
+    }
+  }
+  return action;
+}
+
+int LibraryShelf::tabAt(const int px, const int py, const Rect& content) {
+  const Geometry g = geometry(content);
+  for (int i = 0; i < kTabCount; ++i) {
+    const Rect tab = tabRect(g, i);
+    // Finger slop below the 30 px tab only: the band above it is the status bar (control-center tap).
+    if (px >= tab.x && px < tab.x + tab.width && py >= tab.y && py < tab.y + tab.height + 8) return i;
+  }
+  return -1;
+}
+
+ShelfAction LibraryShelf::selectTab(const int index, const uint32_t now) {
+  ShelfAction action;
+  if (index < 0 || index >= kTabCount || index == static_cast<int>(by_)) return action;
+  setGroup(static_cast<GroupBy>(index));
+  toastUntil_ = now + kToastMs;
+  action.redraw = true;
+  return action;
+}
+
+int LibraryShelf::bookAt(const int px, const int py, const Rect& content) const {
+  const Geometry g = geometry(content);
+  const int racks = static_cast<int>(layout_.shelves.size());
+  for (int row = 0; row < kPerPage; ++row) {
+    const int s = top_ + row;
+    if (s >= racks) break;
+    const int base = shelfBase(g, row);
+    if (py > base || py < base - kBookH) continue;
+    const shelf::Shelf& sh = layout_.shelves[s];
+    int x = g.x + kInset;
+    uint16_t runGroup = 0;
+    for (int k = 0; k < sh.slotCount; ++k) {
+      const shelf::ShelfSlot& slot = layout_.slots[sh.firstSlot + k];
+      if (k > 0 && slot.group != runGroup) x += shelf::kGroupGap;
+      runGroup = slot.group;
+      const int w = slotWidth(slot.kind);
+      if (px >= x && px < x + w) {
+        for (int m = 0; m < slot.count; ++m) {
+          const int top = slot.kind == SlotKind::Stack ? base - (slot.count - m) * kFlatH : base - kBookH;
+          const int bottom = slot.kind == SlotKind::Stack ? top + kFlatH : base;
+          if (py >= top && py < bottom) return slot.first + m;
+        }
+        return -1;
+      }
+      x += w + kMetrics.gap;
+    }
+  }
+  return -1;
+}
+
+ShelfAction LibraryShelf::selectBook(const int position, const bool open) {
+  ShelfAction action;
+  if (position < 0 || position >= static_cast<int>(layout_.order.size())) return action;
+  if (position != sel_) {
+    sel_ = position;
+    action.redraw = true;
+  }
+  if (open) {
     const uint16_t ordinal = entries_[layout_.order[sel_]].ordinal;
     if (readBook(ordinal, nullptr, nullptr, &openPath_) && !openPath_.empty()) {
       sReturnOrdinal = ordinal;

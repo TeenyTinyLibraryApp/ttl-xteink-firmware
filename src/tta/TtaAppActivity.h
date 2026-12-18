@@ -10,7 +10,9 @@
 
 #include "activities/Activity.h"
 #include "components/DocListView.h"
+#include "components/themes/BaseTheme.h"
 #include "tta/TtaHost.h"
+#include "tta/TtaTouchNav.h"
 #include "tta/TtaView.h"
 #include "tta/TtaVm.h"
 
@@ -39,7 +41,23 @@ class TtaAppActivity final : public Activity, private tta::ListView {
  private:
   bool start();
   void stop(const char* reason);
-  void runFrame(int32_t button, int32_t kind);
+  // One input frame: the touch step (focus / cursor seek) if any, the button, then the app's draw.
+  void runFrame(int32_t button, int32_t kind, const tta::TouchStep* touch = nullptr);
+  // The button into the app (rows focus moved first), then any list request; false = the app stopped.
+  bool press(int32_t button, int32_t kind);
+  // Touch on the firmware-drawn surfaces (tta/TtaTouchNav.h); true when the gesture was consumed.
+  bool handleTouch();
+  tta::Gesture readGesture(int& x, int& y) const;
+  tta::Surface shownSurface() const;
+  // Row or tab under (x, y) on the shown surface, as last drawn (render lock held).
+  void locate(tta::Surface surface, int x, int y, tta::HitKind& hit, int& index) const;
+  bool changes(const tta::TouchStep& step) const;
+  struct RowsWindow {
+    Rect area;
+    int visible;
+    int first;
+  };
+  RowsWindow rowsWindow(const ThemeMetrics& metrics, int width) const;
   // Loads the requested list (render lock held). nullptr, or a short reason that stops the app.
   const char* serveListRequest();
   void showDocument();

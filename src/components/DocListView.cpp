@@ -94,6 +94,8 @@ void DocListView::release() {
   std::vector<ttl::TtlDocTocRow>().swap(toc_);
   std::vector<ttl::TtlDocPage>().swap(pages_);
   std::vector<std::string>().swap(read_);
+  std::vector<Band>().swap(tabBands_);
+  std::vector<Band>().swap(rowBands_);
   pagesSource_ = -1;
 }
 
@@ -249,6 +251,8 @@ void DocListView::drawSourceTabs(const int x, const int y, const int width, cons
   }
   int cx = origin;
   const bool invert = GUI.homeStyleSelectionInvertsText();
+  tabTop_ = static_cast<int16_t>(tabY);
+  tabBottom_ = static_cast<int16_t>(tabY + tabH);
   for (int i = 0; i < static_cast<int>(sources_.size()); ++i) {
     const int w = widths[static_cast<size_t>(i)];
     if (cx + w < x || cx > x + width) {
@@ -257,6 +261,7 @@ void DocListView::drawSourceTabs(const int x, const int y, const int width, cons
     }
     const bool selected = i == sourceIndex_;
     const int drawW = std::min(w, x + width - cx);
+    tabBands_.push_back(Band{static_cast<int16_t>(cx), static_cast<int16_t>(cx + drawW), static_cast<int16_t>(i)});
     if (selected) {
       GUI.drawHomeStyleSelection(renderer, Rect{cx, tabY, drawW, tabH});
     } else {
@@ -320,6 +325,7 @@ void DocListView::drawToc(const int x, const int y, const int width, const int h
       continue;
     }
     const bool focused = i == focusRow_;
+    rowBands_.push_back(Band{static_cast<int16_t>(cy), static_cast<int16_t>(cy + rowH), static_cast<int16_t>(i)});
     if (focused) GUI.drawHomeStyleSelection(renderer, Rect{x, cy, width, rowH});
     const int badgeCx = x + 12 + kBadgeSize / 2;
     const int badgeCy = cy + rowH / 2;
@@ -358,7 +364,23 @@ void DocListView::drawPageDots(const int x, const int y, const int width, const 
 }
 
 void DocListView::draw(const int x, const int y, const int width, const int height) {
+  tabBands_.clear();
+  rowBands_.clear();
   if (empty()) return;
+  left_ = static_cast<int16_t>(x);
+  right_ = static_cast<int16_t>(x + width);
   drawSourceTabs(x, y, width, kSourceTabH);
   drawToc(x, y + kSourceTabH, width, std::max(1, height - kSourceTabH));
 }
+
+int DocListView::bandAt(const std::vector<Band>& bands, const int at) {
+  const auto it =
+      std::find_if(bands.begin(), bands.end(), [at](const Band& band) { return at >= band.from && at < band.to; });
+  return it == bands.end() ? -1 : it->index;
+}
+
+int DocListView::tabAt(const int x, const int y) const {
+  return y >= tabTop_ && y < tabBottom_ ? bandAt(tabBands_, x) : -1;
+}
+
+int DocListView::rowAt(const int x, const int y) const { return x >= left_ && x < right_ ? bandAt(rowBands_, y) : -1; }

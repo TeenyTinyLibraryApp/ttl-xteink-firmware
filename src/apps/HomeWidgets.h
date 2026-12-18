@@ -17,6 +17,8 @@ namespace apps {
 
 // Height of the boxes and the gaps between them (0 without widgets).
 int widgetsHeight(const GfxRenderer& renderer, const HomeRows& rows);
+// Height of one box (for touch hit-tests).
+int widgetBoxHeight(const GfxRenderer& renderer);
 // Draws the boxes from area.y down; focus = index into rows, or -1.
 void drawWidgets(const GfxRenderer& renderer, const Rect& area, const HomeRows& rows, int focus);
 

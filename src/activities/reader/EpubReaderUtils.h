@@ -4,6 +4,7 @@
 #include <Epub/PageLink.h>
 #include <Logging.h>
 
+#include <algorithm>
 #include <optional>
 #include <vector>
 
@@ -41,21 +42,20 @@ inline bool saveProgress(const Epub& epub, int spineIndex, int pageNumber, int p
   return true;
 }
 
-inline const PageLink* linkAtPoint(const std::vector<PageLink>& links, const int x, const int y, const int marginLeft,
-                                   const int marginTop) {
-  // Finger slop, plus a floor on the target width: a note marker is often a single superscript
-  // digit only a few pixels wide. The box is never grown vertically beyond its own line, so
-  // taps on the lines above and below still reach the page-turn zones.
+// A tap at screen (x, y) on one link. Finger slop, plus a floor on the target width: a note marker
+// is often a single superscript digit only a few pixels wide. The box is never grown vertically
+// beyond its own line, so taps on the lines above and below still reach the page-turn zones.
+inline bool linkHit(const PageLink& link, const int x, const int y, const int marginLeft, const int marginTop) {
   constexpr int TOUCH_SLOP = 6;
   constexpr int MIN_TOUCH_WIDTH = 28;
-  const int pageX = x - marginLeft;
-  const int pageY = y - marginTop;
-  for (const auto& link : links) {
-    if (link.contains(pageX, pageY, TOUCH_SLOP, MIN_TOUCH_WIDTH)) {
-      return &link;
-    }
-  }
-  return nullptr;
+  return link.contains(x - marginLeft, y - marginTop, TOUCH_SLOP, MIN_TOUCH_WIDTH);
+}
+
+inline const PageLink* linkAtPoint(const std::vector<PageLink>& links, const int x, const int y, const int marginLeft,
+                                   const int marginTop) {
+  const auto it = std::find_if(links.begin(), links.end(),
+                               [&](const PageLink& link) { return linkHit(link, x, y, marginLeft, marginTop); });
+  return it == links.end() ? nullptr : &*it;
 }
 
 }  // namespace EpubReaderUtils

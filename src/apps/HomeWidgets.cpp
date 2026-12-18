@@ -28,6 +28,8 @@ int boxHeight(const GfxRenderer& renderer) { return 2 * kPadY + sourceLine(rende
 
 }  // namespace
 
+int widgetBoxHeight(const GfxRenderer& renderer) { return boxHeight(renderer); }
+
 int widgetsHeight(const GfxRenderer& renderer, const HomeRows& rows) {
   if (rows.widgets == 0) return 0;
   return rows.widgets * boxHeight(renderer) + (rows.widgets - 1) * kGap;

@@ -335,7 +335,9 @@ bool buttonAvailable(int button) {
   if (BoardConfig::isPicco())
     return button == HalGPIO::BTN_CONFIRM || button == HalGPIO::BTN_POWER ||
            button == HalGPIO::BTN_UP || button == HalGPIO::BTN_DOWN;
-  if (BoardConfig::isEegoA4())
+  // TTL-SIM: the X4 Pro has two side keys and Power only; Back/Confirm come from
+  // touch and the capacitive Home key.
+  if (BoardConfig::isEegoA4() || BoardConfig::isX4Pro())
     return button == HalGPIO::BTN_POWER || button == HalGPIO::BTN_UP ||
            button == HalGPIO::BTN_DOWN;
   if (!BoardConfig::isMetalioEInk4() && !BoardConfig::isMetalioEInk4Plus())

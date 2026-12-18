@@ -16,6 +16,7 @@
 #include <string>
 
 #include "CrossPointSettings.h"
+#include "HapticFeedback.h"
 #include "MappedInputManager.h"
 #include "apps/AppIcon.h"
 #include "apps/HomeStatIcons.h"
@@ -40,6 +41,11 @@ constexpr int kDotGap = 10;
 constexpr int kDotsZone = 28;  // above the button hints
 constexpr int kBigFont = NOTOSANS_18_FONT_ID;
 constexpr const char* kDash = "\xE2\x80\x93";  // a number not known yet
+// Menu rows (shared by draw and touch hit-tests).
+constexpr int kMenuTop = 40;
+constexpr int kMenuRowH = 88;
+constexpr int kMenuRowGap = 12;
+constexpr int kWidgetGap = 8;  // between the News / Blog boxes (HomeWidgets)
 
 int hintsTop(const GfxRenderer& renderer) {
   return renderer.getScreenHeight() - UITheme::getInstance().getMetrics().buttonHintsHeight;
@@ -97,10 +103,24 @@ HomeStats loadStats() {
   return stats;
 }
 
+constexpr int kPages = 3;
+
+int dotsLeft(const GfxRenderer& renderer) {
+  return (renderer.getScreenWidth() - (kPages * kDot + (kPages - 1) * kDotGap)) / 2;
+}
+
+// Touch: the page whose dot is under (x, y), with finger-sized slop around the small dots; -1 = none.
+int dotAt(const GfxRenderer& renderer, const int x, const int y) {
+  const int zoneBottom = hintsTop(renderer);
+  if (y < zoneBottom - kDotsZone - 8 || y >= zoneBottom + 8) return -1;
+  const int pitch = kDot + kDotGap;
+  const int rel = x - dotsLeft(renderer) + kDotGap / 2;
+  if (rel < 0 || rel >= kPages * pitch) return -1;
+  return rel / pitch;
+}
+
 void drawDots(const GfxRenderer& renderer, const HomePage page) {
-  constexpr int kPages = 3;
-  const int total = kPages * kDot + (kPages - 1) * kDotGap;
-  int x = (renderer.getScreenWidth() - total) / 2;
+  int x = dotsLeft(renderer);
   const int y = hintsTop(renderer) - kDotsZone / 2 - kDot / 2;
   for (int i = 0; i < kPages; ++i, x += kDot + kDotGap) {
     if (i == static_cast<int>(page)) {
@@ -205,6 +225,16 @@ void drawRow(const GfxRenderer& renderer, const Rect& rect, const char* label, c
                     text.c_str(), true);
 }
 
+// Left/right swipe: +1 = next screen (to the right), -1 = previous. A right swipe that starts at the left edge is
+// the Back gesture (Button::Back), so it never switches screens.
+int swipeScreenStep(const MappedInputManager& input, const MappedInputManager::SwipeDir swipe, const int screenWidth) {
+  if (swipe == MappedInputManager::SwipeDir::Left) return 1;
+  if (swipe != MappedInputManager::SwipeDir::Right) return 0;
+  int sx = 0;
+  input.wasSwipe(&sx, nullptr);
+  return sx <= screenWidth / 4 ? 0 : -1;
+}
+
 }  // namespace
 
 HomePage pageAfterHold(const HomePage page, const bool right) {
@@ -298,6 +328,89 @@ bool HomeScreens::openBox(const HomeMenuItem item, ActivityManager& manager) con
   return true;
 }
 
+// Touch boards: a tap on an item highlights and opens it; a held touch only moves the highlight.
+bool HomeScreens::handleTouch(const MappedInputManager& input, HomeAction& action) {
+  using RowTouch = MappedInputManager::RowTouch;
+  if (!renderer_ || !input.hasTouch()) return false;
+  const auto& metrics = UITheme::getInstance().getMetrics();
+  const Rect content = UITheme::getInstance().getContentArea(*renderer_);
+  const int x = content.x + metrics.contentSidePadding;
+  const int width = content.width - 2 * metrics.contentSidePadding;
+  int hit = -1;
+  bool tap = false;
+  int tx = 0;
+  int ty = 0;
+  if (input.wasScreenTapped(tx, ty)) {
+    const int dot = dotAt(*renderer_, tx, ty);
+    if (dot >= 0) {
+      if (dot != static_cast<int>(page_)) {
+        haptic_feedback::touchAction();
+        showPage(static_cast<HomePage>(dot));
+        action.redraw = true;
+      }
+      return true;
+    }
+    if (page_ == HomePage::Library && shelf_) {
+      const int tab = LibraryShelf::tabAt(tx, ty, content);
+      if (tab >= 0) {
+        const ShelfAction shelf = shelf_->selectTab(tab, millis());
+        if (shelf.redraw) haptic_feedback::touchAction();
+        action.redraw = shelf.redraw;
+        return true;
+      }
+    }
+  }
+  if (page_ == HomePage::Library) {
+    if (!shelf_) return false;
+    const bool down = input.wasScreenTouchDown(tx, ty);
+    if (!down && !input.wasScreenTapped(tx, ty)) return false;
+    const int limit = hintsTop(*renderer_) - kDotsZone;
+    hit = shelf_->bookAt(tx, ty, Rect{content.x, 0, content.width, limit});
+    if (hit < 0) return false;
+    const ShelfAction shelf = shelf_->selectBook(hit, !down);
+    action.redraw = shelf.redraw || shelf.open;
+    action.openShelfBook = shelf.open;
+    if (shelf.open) haptic_feedback::touchAction();
+    return true;
+  }
+  if (page_ == HomePage::Menu) {
+    int row = -1;
+    const auto touch = input.rowTouch(row, metrics.homeTopPadding + kMenuTop, kMenuRowH + kMenuRowGap, tileCount_, x,
+                                      x + width, kMenuRowH);
+    if (touch == RowTouch::None) return false;
+    hit = row;
+    tap = touch == RowTouch::Tap;
+  } else {
+    const bool down = input.wasScreenTouchDown(tx, ty);
+    if (!down && !input.wasScreenTapped(tx, ty)) return false;
+    tap = !down;
+    if (cardIsItem() && tx >= content.x && tx < content.x + content.width && ty >= metrics.homeTopPadding &&
+        ty < metrics.homeTopPadding + metrics.homeCoverTileHeight) {
+      hit = 0;
+    } else if (rows_.widgets > 0 && tx >= x && tx < x + width) {
+      const int top = metrics.homeTopPadding + metrics.homeCoverTileHeight + kSection;
+      const int boxH = widgetBoxHeight(*renderer_);
+      const int rel = ty - top;
+      if (rel >= 0 && rel / (boxH + kWidgetGap) < rows_.widgets && rel % (boxH + kWidgetGap) < boxH) {
+        hit = widgetBase() + rel / (boxH + kWidgetGap);
+      }
+    }
+    if (hit < 0) return false;
+  }
+  if (focus_ != hit) {
+    focus_ = static_cast<uint8_t>(hit);
+    action.redraw = true;
+  }
+  if (!tap) return true;
+  haptic_feedback::touchAction();
+  if (bookFocused()) {
+    action.openBook = true;
+  } else {
+    action.open = itemAt(focus_);
+  }
+  return true;
+}
+
 HomeAction HomeScreens::handle(const MappedInputManager& input) {
   using Button = MappedInputManager::Button;
   HomeAction action;
@@ -312,6 +425,19 @@ HomeAction HomeScreens::handle(const MappedInputManager& input) {
       action.redraw = true;
     }
     return action;
+  }
+  // Touch: left/right swipes switch screens; taps on items open them.
+  if (input.hasTouch()) {
+    const int step = swipeScreenStep(input, input.wasSwipe(), renderer_ ? renderer_->getScreenWidth() : 0);
+    if (step != 0) {
+      const HomePage target = pageAfterHold(page_, step > 0);
+      if (target != page_) {
+        showPage(target);
+        action.redraw = true;
+      }
+      return action;
+    }
+    if (handleTouch(input, action)) return action;
   }
   if (page_ == HomePage::Library) {
     if (!shelf_) return action;
@@ -372,15 +498,12 @@ void HomeScreens::draw(const GfxRenderer& renderer, const Rect& content) const {
     drawStats(renderer, Rect{x, y, width, limit - y}, stats_);
   } else {
     // Rows of icon + text under a modest top margin; the same row height and gap for every row.
-    constexpr int kTopMargin = 40;
-    constexpr int kRowH = 88;
-    constexpr int kRowGap = 12;
-    y += kTopMargin;
-    for (int i = 0; i < tileCount_; ++i, y += kRowH + kRowGap) {
+    y += kMenuTop;
+    for (int i = 0; i < tileCount_; ++i, y += kMenuRowH + kMenuRowGap) {
       const Tile& tile = tiles_[i];
       const bool dot =
           (tile.item == HomeMenuItem::SETTINGS_MENU && ttlDot_) || (tile.item == HomeMenuItem::APPS && appsDot_);
-      drawRow(renderer, Rect{x, y, width, kRowH}, tile.label, tile.icon, dot, i == focus_);
+      drawRow(renderer, Rect{x, y, width, kMenuRowH}, tile.label, tile.icon, dot, i == focus_);
     }
   }
   drawDots(renderer, page_);

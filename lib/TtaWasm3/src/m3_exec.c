@@ -5,4 +5,9 @@
 //  Copyright © 2019 Steven Massey. All rights reserved.
 //
 
-// EMPTY FOR NOW
+#include "m3_exec_defs.h"
+
+#if d_m3TrampolineDispatch
+// TTL patch: the parked next op for trampoline dispatch (m3_exec_defs.h).
+M3Trampoline g_m3Trampoline;
+#endif

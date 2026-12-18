@@ -77,6 +77,7 @@ class HomeScreens {
   int widgetBase() const { return cardIsItem() ? 1 : 0; }
   HomeMenuItem itemAt(int focus) const;
   void land(HomeMenuItem initial);
+  bool handleTouch(const MappedInputManager& input, HomeAction& action);
   void showPage(HomePage page);
 
   HomeRows rows_;

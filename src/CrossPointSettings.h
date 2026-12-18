@@ -306,7 +306,8 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   // only the ESP32-S3 "X4 Classic" (X4C), so v0.4.4/v0.4.5 never defaulted or
   // migrated short-press Power to Confirm on the real X4.
   static bool ttlShortPowerConfirmsByDefault() {
-    return BoardConfig::isX4Classic() || BoardConfig::ACTIVE.board == BoardConfig::Board::XteinkX4;
+    return BoardConfig::isX4Classic() || BoardConfig::isX4Pro() ||
+           BoardConfig::ACTIVE.board == BoardConfig::Board::XteinkX4;
   }
   static uint8_t defaultShortPwrBtn() {
     return ttlShortPowerConfirmsByDefault() ? static_cast<uint8_t>(PWR_CONFIRM) : static_cast<uint8_t>(IGNORE);
@@ -480,10 +481,10 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
     return BoardConfig::ACTIVE.inputStyle != BoardConfig::InputStyle::DigitalConfirmPowerHold;
   }
   // Frontlight toggle where it shipped enabled; off elsewhere, so a single
-  // click has no double-click wait unless the user picks an action.
-  static uint8_t defaultDoublePwrBtn() {
-    return (BoardConfig::isX4Pro() || BoardConfig::isEegoA4()) ? PWR_FRONTLIGHT : IGNORE;
-  }
+  // click has no double-click wait unless the user picks an action. TTL: off on
+  // the X4 Pro too (its Home key double tap toggles the light), so Power-Confirm
+  // fires at once and the Library's double Power press works.
+  static uint8_t defaultDoublePwrBtn() { return BoardConfig::isEegoA4() ? PWR_FRONTLIGHT : IGNORE; }
   uint16_t getPowerButtonDuration() const {
     if (shortPwrBtn == CrossPointSettings::SHORT_PWRBTN::SLEEP) return 10;
     // EEGO A4: the hold must last 400 ms longer.

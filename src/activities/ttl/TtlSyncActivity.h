@@ -42,6 +42,14 @@ class TtlSyncActivity final : public UiListActivity {
   void buildScreen(UiScreen& screen) override;
   void activateIndex(int index) override;
   bool handleCustomInput() override;
+  // What Back / Confirm do on this screen: the button hints, and the tap buttons on touch boards.
+  struct Keys {
+    const char* back;
+    const char* confirm;
+  };
+  Keys keys() const;
+  void drawKeys();
+  void pollCancel();
   const char* headerTitle() const override {
     return screen_ == Screen::Items ? itemsHeading_.c_str() : "Teeny Tiny Library";
   }

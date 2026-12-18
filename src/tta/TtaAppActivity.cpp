@@ -16,6 +16,7 @@
 #include <iterator>
 #include <string_view>
 
+#include "HapticFeedback.h"
 #include "activities/ActivityManager.h"
 #include "components/BigText.h"
 #include "components/UITheme.h"
@@ -92,20 +93,25 @@ void TtaAppActivity::stop(const char* reason) {
   vm_.reset();
 }
 
-void TtaAppActivity::runFrame(const int32_t button, const int32_t kind) {
+void TtaAppActivity::runFrame(const int32_t button, const int32_t kind, const tta::TouchStep* touch) {
   bool openDoc = false;
   bool refresh = false;
   {
     RenderLock lock(*this);  // the render task reads host_.list, list_ and error_
-    // Rows view: Up/Left and Down/Right move the focus before the app hears the button.
-    if (host_.rows && button >= 2 && button <= 5) host_.rows->move(button == 2 || button == 4 ? -1 : 1);
-    bool ok = button == 0 || vm_.call(tta::Export::Button, button, kind);
-    if (ok) {
-      if (const char* reason = serveListRequest()) {
-        stop(reason);
-        ok = false;
+    bool ok = true;
+    bool reached = true;
+    if (touch) {
+      if (touch->rowsFocus >= 0 && host_.rows) host_.rows->focusAt(touch->rowsFocus);
+      const bool tab = touch->seekTab >= 0;
+      if ((tab || touch->seekRow >= 0) && list_) {
+        // Real presses, so the app steps (and saves) its own cursor exactly as with the keys.
+        reached = tta::seekTo(
+            tab ? touch->seekTab : touch->seekRow, tab,
+            [this, tab] { return list_ ? (tab ? list_->sourceIndex() : list_->focusRow()) : -1; },
+            [this, &ok](const int32_t seek) { return ok = press(seek, tta::kTouchPress); });
       }
     }
+    if (ok && (reached || button != tta::kTouchConfirm)) ok = press(button, kind);
     ok = ok && vm_.call(tta::Export::Draw);
     if (!ok && error_.empty()) stop(vm_.error());
     openDoc = ok && docRequested_;
@@ -119,6 +125,102 @@ void TtaAppActivity::runFrame(const int32_t button, const int32_t kind) {
   }
   requestUpdate();
   if (openDoc) showDocument();
+}
+
+bool TtaAppActivity::press(const int32_t button, const int32_t kind) {
+  if (button != 0) {
+    // Rows view: Up/Left and Down/Right move the focus before the app hears the button.
+    if (host_.rows && button >= 2 && button <= 5) host_.rows->move(button == 2 || button == 4 ? -1 : 1);
+    if (!vm_.call(tta::Export::Button, button, kind)) return false;
+  }
+  if (const char* reason = serveListRequest()) {
+    stop(reason);
+    return false;
+  }
+  return true;
+}
+
+tta::Gesture TtaAppActivity::readGesture(int& x, int& y) const {
+  using Swipe = MappedInputManager::SwipeDir;
+  switch (mappedInput.wasSwipe()) {
+    case Swipe::Left:
+      return tta::Gesture::SwipeLeft;
+    case Swipe::Right:
+      return tta::Gesture::SwipeRight;
+    case Swipe::Up:
+      return tta::Gesture::SwipeUp;
+    case Swipe::Down:
+      return tta::Gesture::SwipeDown;
+    default:
+      break;
+  }
+  if (mappedInput.wasScreenLongPress(x, y)) return tta::Gesture::Hold;
+  if (mappedInput.wasScreenTapped(x, y)) return tta::Gesture::Tap;
+  if (mappedInput.wasScreenTouchDown(x, y)) return tta::Gesture::Down;
+  return tta::Gesture::None;
+}
+
+tta::Surface TtaAppActivity::shownSurface() const {
+  for (size_t i = 0; i < host_.list.size(); ++i) {
+    if (host_.list[i].op == tta::DrawOp::Rows) return tta::Surface::Rows;
+    if (host_.list[i].op == tta::DrawOp::View) return tta::Surface::List;
+  }
+  return tta::Surface::None;
+}
+
+void TtaAppActivity::locate(const tta::Surface surface, const int x, const int y, tta::HitKind& hit, int& index) const {
+  hit = tta::HitKind::None;
+  index = -1;
+  if (surface == tta::Surface::List) {
+    if (!list_ || list_->empty()) return;
+    if ((index = list_->tabAt(x, y)) >= 0) {
+      hit = tta::HitKind::Tab;
+    } else if ((index = list_->rowAt(x, y)) >= 0) {
+      hit = tta::HitKind::Row;
+    }
+    return;
+  }
+  const tta::Rows* rows = host_.rows.get();
+  if (surface != tta::Surface::Rows || !rows) return;
+  const RowsWindow window = rowsWindow(UITheme::getInstance().getMetrics(), renderer.getScreenWidth());
+  const int focus = static_cast<int>(rows->focus()) - window.first;
+  for (int i = 0; i < window.visible; ++i) {
+    const Rect r = GUI.buttonMenuRowRect(renderer, window.area, i, focus, window.visible);
+    if (x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height) {
+      hit = tta::HitKind::Row;
+      index = window.first + i;
+      return;
+    }
+  }
+}
+
+bool TtaAppActivity::changes(const tta::TouchStep& step) const {
+  if (step.button != tta::kTouchNone) return true;
+  if (step.rowsFocus >= 0) return host_.rows && host_.rows->focus() != step.rowsFocus;
+  if (step.seekRow >= 0) return list_ && list_->focusRow() != step.seekRow;
+  if (step.seekTab >= 0) return list_ && list_->sourceIndex() != step.seekTab;
+  return false;
+}
+
+bool TtaAppActivity::handleTouch() {
+  if (!mappedInput.hasTouch()) return false;
+  int x = -1;
+  int y = -1;
+  const tta::Gesture gesture = readGesture(x, y);
+  if (gesture == tta::Gesture::None) return false;
+  tta::TouchStep step;
+  {
+    RenderLock lock(*this);
+    const tta::Surface surface = shownSurface();
+    tta::HitKind hit = tta::HitKind::None;
+    int index = -1;
+    if (x >= 0) locate(surface, x, y, hit, index);
+    step = tta::touchStep(gesture, surface, hit, index);
+    if (!changes(step)) return true;
+  }
+  if (gesture == tta::Gesture::Tap || gesture == tta::Gesture::Hold) haptic_feedback::touchAction();
+  runFrame(step.button, step.kind, &step);
+  return true;
 }
 
 bool TtaAppActivity::refreshFeed() {
@@ -228,6 +330,7 @@ void TtaAppActivity::loop() {
     return;
   }
   if (vm_.loaded() && (permissions_ & tta::kPermInput) != 0) {
+    if (handleTouch()) return;
     if (const int32_t id = buttonId(mappedInput)) {
       runFrame(id, mappedInput.getHeldTime() >= kLongPressMs ? 1 : 0);  // ttl.h TTL_LONG / TTL_PRESS
     }
@@ -296,17 +399,25 @@ void TtaAppActivity::render(RenderLock&&) {
   renderer.displayBuffer(HalDisplay::FAST_REFRESH);
 }
 
-void TtaAppActivity::drawRows(const ThemeMetrics& metrics, const int width) const {
+TtaAppActivity::RowsWindow TtaAppActivity::rowsWindow(const ThemeMetrics& metrics, const int width) const {
   const tta::Rows* rows = host_.rows.get();
   const int top = metrics.topPadding + metrics.headerHeight;
   const Rect area{0, top, width, renderer.getScreenHeight() - top - metrics.buttonHintsHeight};
   const int count = rows ? rows->size() : 0;
-  if (count == 0) return;
+  if (count == 0) return RowsWindow{area, 0, 0};
   const int fit = std::max(1, (area.height - metrics.verticalSpacing) / (metrics.menuRowHeight + metrics.menuSpacing));
   const int visible = std::min(count, fit);
   const int focus = std::max(0, static_cast<int>(rows->focus()));
-  const int first = std::clamp(focus - visible + 1, 0, count - visible);
+  return RowsWindow{area, visible, std::clamp(focus - visible + 1, 0, count - visible)};
+}
+
+void TtaAppActivity::drawRows(const ThemeMetrics& metrics, const int width) const {
+  const tta::Rows* rows = host_.rows.get();
+  const RowsWindow window = rowsWindow(metrics, width);
+  if (window.visible == 0) return;
+  const int first = window.first;
   GUI.drawButtonMenu(
-      renderer, area, visible, rows->focus() < 0 ? -1 : focus - first,
+      renderer, window.area, window.visible,
+      rows->focus() < 0 ? -1 : std::max(0, static_cast<int>(rows->focus())) - first,
       [rows, first](const int i) { return rows->label(first + i); }, [](int) { return UIIcon::None; });
 }
