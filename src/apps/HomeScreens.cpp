@@ -390,6 +390,9 @@ void HomeScreens::land(const HomeMenuItem initial) {
     if (focus_ >= count()) focus_ = 0;
     return;
   }
+  // Stage 4: coming back from an app (Apps row) lands on the Reading page, like a fresh boot. Back from the other
+  // Menu rows (Library, Settings, ...) still returns to that row; NavPath still restores News / Blogs after this.
+  if (initial == HomeMenuItem::APPS) return;
   // File transfer also opens the OPDS browser, so it comes back to that row.
   const HomeMenuItem row = initial == HomeMenuItem::OPDS_BROWSER ? HomeMenuItem::FILE_TRANSFER : initial;
   for (uint8_t i = 0; row != HomeMenuItem::NONE && i < tileCount_; ++i) {

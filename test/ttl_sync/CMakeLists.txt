@@ -1,6 +1,9 @@
 add_executable(TtlSyncTest
   TtlSyncTest.cpp
+  TtlReadingStateTest.cpp
   ${REPO_ROOT}/src/ttl/TtlSyncCore.cpp
+  ${REPO_ROOT}/src/ttl/TtlReadingStateCore.cpp
+  ${REPO_ROOT}/src/tta/engine/EngineCore.cpp
 )
 
 target_include_directories(TtlSyncTest PRIVATE
@@ -24,3 +27,4 @@ target_link_libraries(TtlSyncTest PRIVATE
 )
 
 gtest_discover_tests(TtlSyncTest)
+target_include_directories(TtlSyncTest SYSTEM PRIVATE ${REPO_ROOT}/.pio/libdeps/default/ArduinoJson/src)

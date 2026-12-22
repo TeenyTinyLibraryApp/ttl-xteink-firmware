@@ -210,7 +210,24 @@ bool homeNumbers(HomeNumbers& out) {
   settle();
   const int32_t day = today();
   if (day <= 0) return false;
-  const std::vector<DayRecord> records = loadRecords();
+  std::vector<DayRecord> records = loadRecords();
+  // Other devices' share (days-others.bin, written by the reading-state sync): Home shows every device together.
+  std::vector<DayRecord> others(kDays);
+  HalFile othersFile;
+  if (Storage.openFileForRead("TTG", "/TTL/System/Engine/days-others.bin", othersFile)) {
+    othersFile.read(reinterpret_cast<uint8_t*>(others.data()), others.size() * sizeof(DayRecord));
+    othersFile.close();
+    for (size_t i = 0; i < records.size(); ++i) {
+      DayRecord& mine = records[i];
+      const DayRecord& other = others[i];
+      if (other.day == 0) continue;
+      if (mine.day == 0 || mine.day < other.day) mine = DayRecord{other.day, {}};
+      if (mine.day != other.day) continue;
+      for (uint8_t k = 0; k < kStatCount; ++k) {
+        mine.count[k] = static_cast<uint16_t>(std::min<uint32_t>(65535u, mine.count[k] + other.count[k]));
+      }
+    }
+  }
   out = engine::homeNumbers(records.data(), records.size(), static_cast<uint16_t>(day));
   return true;
 }

@@ -196,16 +196,25 @@ void TtlSyncActivity::pollCancel() {
       touch_action_bar::tapped(renderer, mappedInput, k.back, k.confirm) == touch_action_bar::Tap::Back) {
     cancelRequested_ = true;
   }
+  if (skipOffered() &&
+      (mappedInput.wasPressed(MappedInputManager::Button::Confirm) ||
+       touch_action_bar::tapped(renderer, mappedInput, k.back, k.confirm) == touch_action_bar::Tap::Confirm)) {
+    skipRequested_ = true;
+    requestUpdate(true);
+  }
   if (mappedInput.wasHomeGesture()) {
     cancelRequested_ = true;
     goHomeRequested_ = true;
   }
 }
 
+// Skip is offered while books or articles are syncing (not for update checks, installs, uploads).
+bool TtlSyncActivity::skipOffered() const { return screen_ == Screen::Busy && busyJob_ == BusyJob::Sync; }
+
 TtlSyncActivity::Keys TtlSyncActivity::keys() const {
   switch (screen_) {
     case Screen::Busy:
-      return {tr(STR_CANCEL), nullptr};
+      return skipOffered() ? Keys{tr(STR_CANCEL), "Skip"} : Keys{tr(STR_CANCEL), nullptr};
     case Screen::Offer:
       return {tr(STR_BACK), "Install"};
     case Screen::Result:
@@ -607,6 +616,7 @@ void TtlSyncActivity::runSync(const bool fetch) {
     bytes_ = 0;
     total_ = 0;
     cancelRequested_ = false;
+    skipRequested_ = false;
     goHomeRequested_ = false;
     lastPaintMs_ = millis();
   }
@@ -615,6 +625,7 @@ void TtlSyncActivity::runSync(const bool fetch) {
   TtlSyncCallbacks callbacks;
   callbacks.ctx = this;
   callbacks.cancel = &cancelRequested_;
+  callbacks.skip = &skipRequested_;
   callbacks.onStatus = [](const TtlSyncStatus& status, void* ctx) {
     auto* self = static_cast<TtlSyncActivity*>(ctx);
     {
@@ -795,6 +806,10 @@ void TtlSyncActivity::render(RenderLock&& lock) {
                    card_.heading.empty() ? fetchTitle_.c_str() : card_.heading.c_str(), count[0] ? count : nullptr);
     const int top = metrics.topPadding + metrics.headerHeight;
     drawFetchCard(renderer, 0, top, pageWidth, std::max(1, touch_action_bar::top(renderer) - top), card_);
+    if (skipRequested_) {
+      renderer.drawCenteredText(UI_10_FONT_ID, touch_action_bar::top(renderer) - lineHeight - 4, "Skipping...", true,
+                                EpdFontFamily::BOLD);
+    }
     drawKeys();
     renderer.displayBuffer();
     return;
@@ -848,6 +863,11 @@ void TtlSyncActivity::render(RenderLock&& lock) {
           renderer,
           Rect{side, centerY + lineHeight + metrics.verticalSpacing, pageWidth - side * 2, metrics.progressBarHeight},
           percent, 100);
+      if (busyJob_ == BusyJob::Sync && skipRequested_) {
+        renderer.drawCenteredText(UI_10_FONT_ID,
+                                  centerY + lineHeight + metrics.verticalSpacing * 2 + metrics.progressBarHeight,
+                                  "Skipping...", true, EpdFontFamily::BOLD);
+      }
     }
     drawKeys();
   } else if (screen_ == Screen::Offer) {

@@ -24,6 +24,8 @@
 #include "tta/TtaLimits.h"
 #include "tta/TtaRegistry.h"
 #include "ttl/TtlAppSync.h"
+#include "ttl/TtlReadingState.h"
+#include "ttl/TtlReadingStateCore.h"
 #include "ttl/TtlSyncCore.h"
 #include "ttl/TtlSyncLog.h"
 #include "ttl/TtlSyncNet.h"
@@ -42,6 +44,19 @@ bool fetchHeapReady() { return ttl::ttlFetchHeapReady(ESP.getFreeHeap(), ESP.get
 
 // Waits for the fetch floor, freeing the screen's SD font caches once if it is still short.
 bool waitForFetchHeap(const TtlSyncCallbacks& callbacks) { return waitForHeapWith(callbacks, fetchHeapReady); }
+
+// Skip current item (sync UI). abortFlag is what the running download watches: Cancel or a pending Skip.
+bool abortFlag = false;
+
+bool skipWanted(const TtlSyncCallbacks& callbacks) { return callbacks.skip != nullptr && *callbacks.skip; }
+
+// Takes a pending Skip (once); a Cancel wins and drops it.
+bool takeSkip(const TtlSyncCallbacks& callbacks) {
+  if (callbacks.skip == nullptr) return false;
+  const bool skip = *callbacks.skip && !stopRequested(callbacks);
+  *callbacks.skip = false;
+  return skip;
+}
 
 bool existingSize(const std::string& path, bool& exists, uint64_t& size) {
   exists = false;
@@ -154,6 +169,8 @@ TtlSyncRunResult ttlRunSync(const TtlSyncCallbacks& callbacks) {
     }
   }
 #endif
+  // Cross-device reading stats and Continue Reading, once per run while the token is still good.
+  if (!result.cancelled && !TTL_STORE.token().empty()) ttlSyncReadingState(callbacks);
   return result;
 }
 
@@ -207,6 +224,7 @@ const char* fetchOne(FetchRun& run, const tta::FetchLine& line, const TtlSyncCal
   Storage.remove(tmp.c_str());
   bool stop = false;
   bool tooBig = false;
+  abortFlag = false;
   std::vector<HttpDownloader::Header> headers;
   headers.emplace_back("Authorization", "Bearer " + run.token);
   const auto downloaded = HttpDownloader::downloadToFile(
@@ -215,9 +233,11 @@ const char* fetchOne(FetchRun& run, const tta::FetchLine& line, const TtlSyncCal
         if (callbacks.onProgress != nullptr) callbacks.onProgress(got, expected, callbacks.ctx);
         pump(callbacks);
         if (got > line.maxBytes) tooBig = true;
-        stop = tooBig || stopRequested(callbacks);
+        abortFlag = stopRequested(callbacks) || skipWanted(callbacks);
+        stop = tooBig || abortFlag;
+        abortFlag = stop;
       },
-      &stop, "", "", headers, false);
+      &abortFlag, "", "", headers, false);
   bool wrote = false;
   uint64_t written = 0;
   const bool fits = downloaded == HttpDownloader::OK && existingSize(tmp, wrote, written) && wrote &&
@@ -226,7 +246,8 @@ const char* fetchOne(FetchRun& run, const tta::FetchLine& line, const TtlSyncCal
   if (!fits || !Storage.replaceFile(tmp.c_str(), dest.c_str())) {
     Storage.remove(tmp.c_str());
     if (tooBig) return "too big";
-    if (downloaded == HttpDownloader::ABORTED || stopRequested(callbacks)) {
+    if (downloaded == HttpDownloader::ABORTED || abortFlag || stopRequested(callbacks)) {
+      if (!stopRequested(callbacks) && takeSkip(callbacks)) return "skipped";
       status = tta::kFetchCancelled;
       return "cancelled";
     }
@@ -240,6 +261,7 @@ const char* fetchOne(FetchRun& run, const tta::FetchLine& line, const TtlSyncCal
     return "error";
   }
   run.bytes += static_cast<uint32_t>(written);
+  takeSkip(callbacks);
   return "ok";
 }
 
@@ -301,6 +323,11 @@ tta::FetchStatus runQueue(FetchRun& run, const TtlSyncCallbacks& callbacks) {
       status = tta::kFetchCancelled;
       break;
     }
+    if (takeSkip(callbacks)) {  // Skip pressed between two items: the item about to start
+      ++run.skipped;
+      results += item.name + "\tskipped\n";
+      continue;
+    }
     const std::string label = item.hasCard() ? tta::fetchTitle(item) : item.name;
     if (item.hasCard()) {
       const TtlFetchCard card{
@@ -314,7 +341,7 @@ tta::FetchStatus runQueue(FetchRun& run, const TtlSyncCallbacks& callbacks) {
     if (outcome == "ok") {
       ++run.saved;
       logLine("saved " + label);
-    } else if (outcome == "skip") {
+    } else if (outcome == "skip" || outcome == "skipped") {
       ++run.skipped;
       logLine("skip " + label);
     } else if (outcome == "low memory") {
@@ -537,6 +564,7 @@ TtlSyncRunResult runBookSync(const TtlSyncCallbacks& callbacks) {
   for (int i = 0; i < total; ++i) {
     pump(callbacks);
     if (stopRequested(callbacks)) return finish(false, true, saved, skipped, failed, "Cancelled");
+    const bool skipThis = takeSkip(callbacks);  // Skip pressed between two books
 
     const ttl::TtlBook& book = books[static_cast<size_t>(i)];
     const std::string label = ttl::ttlBookLabel(book);
@@ -560,6 +588,11 @@ TtlSyncRunResult runBookSync(const TtlSyncCallbacks& callbacks) {
     if (placement.action == ttl::TtlBookAction::Skip) {
       ++skipped;
       logLine("skip " + label);
+      continue;
+    }
+    if (skipThis) {
+      ++skipped;
+      logLine("skipped by user " + label);
       continue;
     }
 
@@ -610,17 +643,26 @@ TtlSyncRunResult runBookSync(const TtlSyncCallbacks& callbacks) {
 
     std::vector<HttpDownloader::Header> headers;
     headers.emplace_back("Authorization", "Bearer " + token);
+    abortFlag = false;
     const auto downloaded = HttpDownloader::downloadToFile(
         url, dest,
         [&](size_t got, size_t expected) {
           if (callbacks.onProgress != nullptr) callbacks.onProgress(got, expected, callbacks.ctx);
           pump(callbacks);
+          abortFlag = stopRequested(callbacks) || skipWanted(callbacks);
         },
-        callbacks.cancel, "", "", headers, false);
+        &abortFlag, "", "", headers, false);
 
-    if (downloaded == HttpDownloader::ABORTED || stopRequested(callbacks)) {
+    if (downloaded == HttpDownloader::ABORTED || abortFlag || stopRequested(callbacks)) {
+      if (!stopRequested(callbacks) && takeSkip(callbacks)) {
+        Storage.remove(dest.c_str());  // drop the partial file; it downloads again next sync
+        ++skipped;
+        logLine("skipped by user " + label);
+        continue;
+      }
       return finish(false, true, saved, skipped, failed, "Cancelled");
     }
+    takeSkip(callbacks);  // a Skip pressed as the book finished does not carry over to the next one
     if (downloaded == HttpDownloader::UNAUTHORIZED) {
       TTL_STORE.setToken("");
       if (!TTL_STORE.saveToFile()) LOG_ERR("TTL", "Could not clear device token");

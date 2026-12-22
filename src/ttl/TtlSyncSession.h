@@ -59,6 +59,9 @@ struct TtlSyncCallbacks {
   void (*applyScript)(void* ctx, int32_t script) = nullptr;
   void* ctx = nullptr;
   bool* cancel = nullptr;
+  // Skip (sync UI): set by the screen to skip only the book or article being synced now; the run clears it
+  // once that item is skipped and carries on with the next one. nullptr = no Skip.
+  bool* skip = nullptr;
 };
 
 // Full-page sync with the stored device token:

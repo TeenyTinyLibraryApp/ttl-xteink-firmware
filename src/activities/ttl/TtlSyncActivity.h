@@ -50,6 +50,7 @@ class TtlSyncActivity final : public UiListActivity {
   Keys keys() const;
   void drawKeys();
   void pollCancel();
+  bool skipOffered() const;
   const char* headerTitle() const override {
     return screen_ == Screen::Items ? itemsHeading_.c_str() : "Teeny Tiny Library";
   }
@@ -94,6 +95,7 @@ class TtlSyncActivity final : public UiListActivity {
   std::atomic<size_t> total_{0};
   std::atomic<int> progressPercent_{0};
   bool cancelRequested_ = false;
+  bool skipRequested_ = false;  // Skip the book or article being synced now (Confirm key / Skip tap button)
   bool goHomeRequested_ = false;
   uint32_t lastPaintMs_ = 0;
   bool resultOk_ = false;
