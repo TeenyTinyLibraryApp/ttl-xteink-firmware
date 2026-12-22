@@ -10,6 +10,7 @@
 
 #include "RecentBooksStore.h"
 #include "activities/RenderLock.h"
+#include "fontIds.h"
 #include "ttl/TtlScriptFont.h"
 #include "ttl/TtlSyncLog.h"
 #include "ttl/TtlSyncNet.h"
@@ -125,24 +126,37 @@ bool isAppDocument(const std::string& path) {
 #endif
 }
 
-void prepareHomeFonts(GfxRenderer& renderer, const HomeRows& rows) {
-#if TTA_ENABLED
-  // Tamil titles need a Tamil SD family registered as the UI fallback (as the app lists do), else they
-  // draw as boxes. Only when a box shows Tamil; the reader restores the saved font for other books.
+bool homeNeedsTamilFont(const HomeRows& rows, const std::vector<RecentBook>& books) {
+  std::vector<std::string> samples;
+  samples.reserve(static_cast<size_t>(rows.widgets) * 2 + books.size() * 2);
   for (uint8_t i = 0; i < rows.widgets; ++i) {
-    if (!ttl::ttlNeedsTamilFont("", std::string(rows.rows[i].title) + rows.rows[i].source)) continue;
-    RenderLock lock;  // the render task must not draw while the UI fallback fonts are swapped
-    if (ttl::ttlRestoreTamilUiFont(renderer)) return;
-    ttlAppendSyncLog("home font: Tamil missing, retrying " + ttlsync::heapHint());
-    if (auto* fcm = renderer.getFontCacheManager()) fcm->releaseSdFontCaches();
-    const bool ok = ttl::ttlRestoreTamilUiFont(renderer, /*retry=*/true);
-    ttlAppendSyncLog(std::string("home font: Tamil ") + (ok ? "restored " : "failed ") + ttlsync::heapHint());
-    return;
+    samples.emplace_back(rows.rows[i].title);
+    samples.emplace_back(rows.rows[i].source);
   }
-#else
-  (void)renderer;
-  (void)rows;
-#endif
+  for (const RecentBook& book : books) {
+    samples.push_back(book.title);
+    samples.push_back(book.author);
+  }
+  return ttl::ttlAnyNeedsTamilFont(samples);
+}
+
+bool ensureHomeTamilFont(GfxRenderer& renderer) {
+  // Fast path: already loaded and resolving (zero SD I/O).
+  if (renderer.getTextWidth(UI_10_FONT_ID, "\xE0\xAE\xA4\xE0\xAE\xAE") > 0) return true;
+  if (ttl::ttlRestoreTamilUiFont(renderer)) return true;
+  ttlAppendSyncLog("home font: Tamil missing, retrying " + ttlsync::heapHint());
+  if (auto* fcm = renderer.getFontCacheManager()) fcm->releaseSdFontCaches();
+  const bool ok = ttl::ttlRestoreTamilUiFont(renderer, /*retry=*/true);
+  ttlAppendSyncLog(std::string("home font: Tamil ") + (ok ? "restored " : "failed ") + ttlsync::heapHint());
+  return ok;
+}
+
+void prepareHomeFonts(GfxRenderer& renderer, const HomeRows& rows, const std::vector<RecentBook>& books) {
+  // Tamil titles (Continue Reading card or News/Blog boxes) need a Tamil SD family registered as
+  // the UI fallback, else they draw as boxes after returning from an English book/article.
+  if (!homeNeedsTamilFont(rows, books)) return;
+  RenderLock lock;  // the render task must not draw while the UI fallback fonts are swapped
+  ensureHomeTamilFont(renderer);
 }
 
 }  // namespace apps

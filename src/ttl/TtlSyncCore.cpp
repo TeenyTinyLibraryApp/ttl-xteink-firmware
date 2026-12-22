@@ -873,6 +873,11 @@ bool ttlDocHasTamil(const std::vector<TtlDocIndexEntry>& entries) {
   });
 }
 
+bool ttlAnyNeedsTamilFont(const std::vector<std::string>& samples) {
+  return std::any_of(samples.begin(), samples.end(),
+                     [](const std::string& sample) { return ttlNeedsTamilFont("", sample); });
+}
+
 std::vector<std::string> ttlDocSources(const std::vector<TtlDocIndexEntry>& entries) {
   std::vector<std::string> sources;
   for (const auto& entry : entries) {

@@ -17,10 +17,12 @@
 #include <vector>
 
 #include "CrossPointSettings.h"
+#include "apps/AppPrefs.h"
 #include "network/HttpDownloader.h"
 #include "tta/TtaAppHook.h"
 #include "tta/TtaFetchPlan.h"
 #include "tta/TtaLimits.h"
+#include "tta/TtaRegistry.h"
 #include "ttl/TtlAppSync.h"
 #include "ttl/TtlSyncCore.h"
 #include "ttl/TtlSyncLog.h"
@@ -103,6 +105,54 @@ TtlSyncRunResult ttlRunSync(const TtlSyncCallbacks& callbacks) {
   result.ok = result.ok && apps.failed == 0 && !apps.cancelled;
   if (!apps.message.empty()) result.message += (result.message.empty() ? "" : ", ") + apps.message;
   if (apps.failed > 0) result.message += (result.message.empty() ? "" : ", ") + std::string("app error");
+
+  // Run each enabled "net.fetch" app (News, Blogs, etc.) sequentially in the same Wi-Fi session.
+  if (!result.cancelled && !TTL_STORE.token().empty()) {
+    const std::vector<tta::AppEntry> installed = tta::scanApps();
+    std::vector<apps::FetchAppCandidate> candidates(installed.size());
+    std::transform(installed.begin(), installed.end(), candidates.begin(),
+                   [](const tta::AppEntry& entry) { return apps::FetchAppCandidate{entry.id, entry.canFetch}; });
+    const std::vector<std::string> fetchIds = apps::oneSyncFetchApps(candidates, apps::loadPrefs());
+    int fetchSaved = 0;
+    int fetchFailed = 0;
+    for (const std::string& appId : fetchIds) {
+      if (stopRequested(callbacks)) {
+        result.cancelled = true;
+        result.ok = false;
+        break;
+      }
+      if (TTL_STORE.token().empty()) {
+        result.ok = false;
+        result.message = "Pair with code";
+        return result;
+      }
+      const TtlSyncRunResult appRes =
+          ttlRunAppFetch(appId, callbacks, /*runStage0=*/true, /*allowRetrySchedule=*/false);
+      fetchSaved += appRes.saved;
+      result.removed += appRes.removed;
+      if (TTL_STORE.token().empty()) {
+        result.ok = false;
+        result.message = "Pair with code";
+        return result;
+      }
+      if (appRes.cancelled) {
+        result.cancelled = true;
+        result.ok = false;
+        break;
+      }
+      if (!appRes.ok) {
+        ++fetchFailed;
+        result.failed += std::max(1, appRes.failed);
+        result.ok = false;
+      }
+    }
+    if (fetchSaved > 0) {
+      result.message += (result.message.empty() ? "" : ", ") + std::to_string(fetchSaved) + " new";
+    }
+    if (fetchFailed > 0) {
+      result.message += (result.message.empty() ? "" : ", ") + std::to_string(fetchFailed) + " feed error";
+    }
+  }
 #endif
   return result;
 }
@@ -288,13 +338,34 @@ tta::FetchStatus runQueue(FetchRun& run, const TtlSyncCallbacks& callbacks) {
 
 }  // namespace
 
-TtlSyncRunResult ttlRunAppFetch(const std::string& appId, const TtlSyncCallbacks& callbacks) {
+TtlSyncRunResult ttlRunAppFetch(const std::string& appId, const TtlSyncCallbacks& callbacks, const bool runStage0,
+                                const bool allowRetrySchedule) {
   logLine("fetch " + appId + " start " + heapHint());
   releaseCaches(callbacks, "fetch " + appId);  // the largest blocks for TLS before the heap fragments
   FetchRun run;
   run.appId = appId;
   run.token = TTL_STORE.token();
   if (run.token.empty()) return finish(false, false, 0, 0, 0, "Pair with code");
+  if (runStage0) {
+    int32_t next = 0;
+    std::string error;
+    const int32_t args[2] = {0, tta::kFetchComplete};
+    bool hooked = tta::runAppHook(appId, "tta_on_fetch", args, 2, next, error);
+    if (!hooked && error == tta::kHookNoMemory && releaseCaches(callbacks, "fetch " + appId)) {
+      error.clear();
+      hooked = tta::runAppHook(appId, "tta_on_fetch", args, 2, next, error);
+    }
+    if (!hooked) {
+      logLine("fetch " + appId + " stage 0: " + error + " " + heapHint());
+      return finish(false, false, 0, 0, 1, error == tta::kHookNoMemory ? "Low memory" : "App error");
+    }
+    if ((next & tta::kFetchRun) == 0) {
+      logLine("fetch " + appId + " nothing to fetch");
+      return finish(true, false, 0, 0, 0, "Nothing new");
+    }
+    if (tta::fetchScript(next) != 0 && callbacks.applyScript)
+      callbacks.applyScript(callbacks.ctx, tta::fetchScript(next));
+  }
   notify(callbacks, TtlSyncPhase::Manifest, 0, 0, "");
   tta::FetchStatus status = runQueue(run, callbacks);
   logLine("fetch " + appId + " stage 0 done " + heapHint());
@@ -325,10 +396,12 @@ TtlSyncRunResult ttlRunAppFetch(const std::string& appId, const TtlSyncCallbacks
     status = runQueue(run, callbacks);
     logLine("fetch " + appId + " stage " + std::to_string(stage) + " done " + heapHint());
   }
-  if (status == tta::kFetchLowMemory) {
-    ttl::ttlRequestFetchRetry();
-  } else if (status != tta::kFetchCancelled && !run.unpaired) {
-    ttl::ttlResetFetchRetry();
+  if (allowRetrySchedule) {
+    if (status == tta::kFetchLowMemory) {
+      ttl::ttlRequestFetchRetry();
+    } else if (status != tta::kFetchCancelled && !run.unpaired) {
+      ttl::ttlResetFetchRetry();
+    }
   }
   const auto done = [&run](const bool ok, const bool cancelled, const std::string& message) {
     TtlSyncRunResult result = finish(ok, cancelled, run.saved, run.skipped, run.failed, message);
@@ -347,7 +420,7 @@ TtlSyncRunResult ttlRunAppFetch(const std::string& appId, const TtlSyncCallbacks
               std::to_string(run.saved) + " new" + (run.failed > 0 ? ", some failed" : ""));
 }
 #else
-TtlSyncRunResult ttlRunAppFetch(const std::string&, const TtlSyncCallbacks&) {
+TtlSyncRunResult ttlRunAppFetch(const std::string&, const TtlSyncCallbacks&, bool, bool) {
   return finish(false, false, 0, 0, 0, "No apps");
 }
 #endif

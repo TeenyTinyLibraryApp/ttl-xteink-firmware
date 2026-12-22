@@ -72,4 +72,5 @@ TtlSyncRunResult ttlRunSync(const TtlSyncCallbacks& callbacks);
 // (Out/_fetch.tsv) file by file into its In/, writes Out/_fetched.tsv, then calls the app's
 // tta_on_fetch(stage, status) with TLS closed and no screen; repeats while the app asks for another
 // queue. Stage 0 (before Wi-Fi) is the caller's. A low-memory stop schedules a capped resume.
-TtlSyncRunResult ttlRunAppFetch(const std::string& appId, const TtlSyncCallbacks& callbacks);
+TtlSyncRunResult ttlRunAppFetch(const std::string& appId, const TtlSyncCallbacks& callbacks, bool runStage0 = false,
+                                bool allowRetrySchedule = true);

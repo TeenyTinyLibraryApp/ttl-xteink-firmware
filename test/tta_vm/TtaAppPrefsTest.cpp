@@ -163,3 +163,25 @@ TEST(EngineHomeNumbers, MinutesStreakAndSevenDays) {
   ring[(100 + 64) % ring.size()].day = 36;  // a stale slot (another day) counts for nothing
   EXPECT_EQ(tta::engine::homeNumbers(ring.data(), ring.size(), 164).streakDays, 0);
 }
+
+TEST(AppPrefs, OneSyncFetchAppsIncludesAllEnabledFetchApps) {
+  const std::vector<apps::FetchAppCandidate> installed = {
+      {"news", true},
+      {"blogs", true},
+      {"habit", false},
+      {"lab", true},
+  };
+  // Defaults: both news and blogs (and lab) are included; non-fetch habit is excluded.
+  apps::AppPrefs prefs;
+  EXPECT_EQ(apps::oneSyncFetchApps(installed, prefs), (std::vector<std::string>{"news", "blogs", "lab"}));
+
+  // Disabling one app's In One Sync toggle excludes only that app; removing excludes it too.
+  apps::prefOf(prefs, "lab")->sync = false;
+  apps::forgetApp(prefs, "blogs", /*markRemoved=*/true);
+  EXPECT_EQ(apps::oneSyncFetchApps(installed, prefs), (std::vector<std::string>{"news"}));
+
+  // Re-enabling blogs (not removed) brings both news and blogs back in order.
+  apps::prefOf(prefs, "blogs")->removed = false;
+  apps::prefOf(prefs, "blogs")->sync = true;
+  EXPECT_EQ(apps::oneSyncFetchApps(installed, prefs), (std::vector<std::string>{"news", "blogs"}));
+}

@@ -41,8 +41,8 @@ bool ttlApplyScriptFont(GfxRenderer& renderer, const std::string& lang, const st
 }
 
 bool ttlRestoreTamilUiFont(GfxRenderer& renderer, const bool retry) {
-  if (retry) sdFontSystem.ensureLoaded(renderer, /*retryUnavailable=*/true);
   if (!ttlApplyScriptFont(renderer, "ta", "")) return false;
+  if (retry) sdFontSystem.ensureLoaded(renderer, /*retryUnavailable=*/true);
   // A UI font with no Tamil glyphs (no fallback loaded) measures Tamil text as nothing.
   return renderer.getTextWidth(UI_10_FONT_ID, "\xE0\xAE\xA4\xE0\xAE\xAE") > 0;  // "தம"
 }

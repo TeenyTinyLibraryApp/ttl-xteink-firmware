@@ -274,7 +274,9 @@ void HomeScreens::begin(GfxRenderer& renderer, std::vector<RecentBook>& books, c
   randomBook_ = !hasBook_ && pickRandomBook(renderer, random);
   if (randomBook_) books.insert(books.begin(), std::move(random));
   buildHomeRows(rows_);
-  prepareHomeFonts(renderer, rows_);
+  needsTamil_ = homeNeedsTamilFont(rows_, books);
+  tamilGuardTried_ = false;
+  prepareHomeFonts(renderer, rows_, books);
   stats_ = loadStats();
   tileCount_ = 0;
   const auto add = [this](const HomeMenuItem item, const char* label, const uint8_t* icon) {
@@ -478,6 +480,14 @@ HomeAction HomeScreens::handle(const MappedInputManager& input) {
     }
   }
   return action;
+}
+
+void HomeScreens::ensureFonts(GfxRenderer& renderer) {
+  if (!needsTamil_) return;
+  if (renderer.getTextWidth(UI_10_FONT_ID, "\xE0\xAE\xA4\xE0\xAE\xAE") > 0) return;
+  if (tamilGuardTried_) return;
+  tamilGuardTried_ = true;
+  ensureHomeTamilFont(renderer);
 }
 
 void HomeScreens::draw(const GfxRenderer& renderer, const Rect& content) const {

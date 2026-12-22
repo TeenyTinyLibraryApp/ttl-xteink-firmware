@@ -1097,3 +1097,15 @@ TEST(TtlDocMemory0193, SyncOtaAndUploadShareOneHeapGate) {
   const std::string app = repoFile("src/tta/TtaAppActivity.cpp");
   EXPECT_NE(app.find("vm_.setCallBudget(tta::kInitBudgetMs);"), std::string::npos);
 }
+
+TEST(TtlScriptFont, AnyNeedsTamilFontCoversBookCardAndWidgets) {
+  EXPECT_FALSE(ttl::ttlAnyNeedsTamilFont({}));
+  EXPECT_FALSE(ttl::ttlAnyNeedsTamilFont({"The Great Gatsby", "F. Scott Fitzgerald", "BBC World"}));
+  // Tamil in Continue Reading book title even when all widgets are English
+  EXPECT_TRUE(ttl::ttlAnyNeedsTamilFont(
+      {"BBC World", "English headline",
+       "\xE0\xAE\xAA\xE0\xAF\x8A\xE0\xAE\xA9\xE0\xAF\x8D\xE0\xAE\xA9\xE0\xAE\xBF\xE0\xAE\xAF\xE0\xAE\xBF\xE0\xAE\xA9"
+       "\xE0\xAF\x8D \xE0\xAE\x9A\xE0\xAF\x86\xE0\xAE\xB2\xE0\xAF\x8D\xE0\xAE\xB5\xE0\xAE\xA9\xE0\xAF\x8D"}));
+  // Tamil in author name only
+  EXPECT_TRUE(ttl::ttlAnyNeedsTamilFont({"Story", "\xE0\xAE\x95\xE0\xAE\xB2\xE0\xAF\x8D\xE0\xAE\x95\xE0\xAE\xBF"}));
+}

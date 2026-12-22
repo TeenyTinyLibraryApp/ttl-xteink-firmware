@@ -154,4 +154,15 @@ void forgetApp(AppPrefs& prefs, const std::string_view id, const bool markRemove
               prefs.end());
 }
 
+std::vector<std::string> oneSyncFetchApps(const std::vector<FetchAppCandidate>& installed, const AppPrefs& prefs) {
+  std::vector<std::string> out;
+  for (const FetchAppCandidate& app : installed) {
+    if (!app.canFetch || app.id.empty()) continue;
+    const AppPref* pref = findPref(prefs, app.id);
+    if (pref && (pref->removed || !pref->sync)) continue;
+    out.push_back(app.id);
+  }
+  return out;
+}
+
 }  // namespace apps

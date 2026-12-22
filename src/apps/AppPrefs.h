@@ -42,6 +42,13 @@ bool setBadge(AppPrefs& prefs, std::string_view id, int32_t value, bool persiste
 // Drops the app's row (uninstall) or turns it into a removed mark (device Remove).
 void forgetApp(AppPrefs& prefs, std::string_view id, bool markRemoved);
 
+struct FetchAppCandidate {
+  std::string id;
+  bool canFetch = false;
+};
+// Installed "net.fetch" apps enabled in One Sync (default on when absent from prefs; skipped when removed).
+std::vector<std::string> oneSyncFetchApps(const std::vector<FetchAppCandidate>& installed, const AppPrefs& prefs);
+
 // An app's Home widget file Out/_widget.txt (core 8): "<In/ file name>\t<source>\t<title>[\t<progress 0..100>]\n"
 // (News 2.3.0 / Blogs 1.3.0 add the progress of the part-read article they continue, 0 = a pick; 2.2.2 / 1.2.2 wrote
 // three fields; older apps wrote "<In/ file name>\t<title>\n", read with an empty source, so the box shows no source

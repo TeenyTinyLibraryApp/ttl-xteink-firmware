@@ -117,6 +117,7 @@ void HomeActivity::loopTtl() {
 void HomeActivity::renderTtl(const Rect& content) {
   const auto& metrics = UITheme::getInstance().getMetrics();
   const bool cardShown = screens_->bookCardShown();
+  screens_->ensureFonts(renderer);
   renderer.clearScreen();
   if (coverBufferStored && coverBufferInverted != display.isInverted()) {
     freeCoverBuffer();

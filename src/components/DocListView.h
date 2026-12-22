@@ -65,7 +65,7 @@ class DocListView {
   void setSourceIndex(int index);
   std::vector<ttl::TtlDocPage> currentPages() const;
   int focusedArticleIndex() const;
-  int articleRowHeight(const std::string& title, int textWidth) const;
+  void ensureTocLayout(int textWidth, int sectionH);
   void drawSourceTabs(int x, int y, int width, int height);
   void drawToc(int x, int y, int width, int height);
   void drawPageDots(int x, int y, int width, int height, int pageCount, int activePage);
@@ -80,6 +80,11 @@ class DocListView {
   // pagesSource_ is the source it was computed for (-1 = none yet).
   std::vector<ttl::TtlDocPage> pages_;
   int pagesSource_ = -1;
+  // Cached wrapped lines & row heights for toc_ at (layoutSource_, layoutWidth_), avoiding double-wrapping per frame.
+  std::vector<std::vector<std::string>> wrappedTitles_;
+  std::vector<int> rowHeights_;
+  int layoutSource_ = -1;
+  int layoutWidth_ = -1;
   std::vector<std::string> read_;
   int sourceIndex_ = 0;
   int focusRow_ = 0;

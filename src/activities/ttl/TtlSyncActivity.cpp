@@ -787,7 +787,7 @@ void TtlSyncActivity::render(RenderLock&& lock) {
   const int centerY = (pageHeight - lineHeight) / 2;
   const int side = metrics.contentSidePadding;
   renderer.clearScreen();
-  if (screen_ == Screen::Busy && fetchRun_ && !card_.empty()) {
+  if (screen_ == Screen::Busy && !card_.empty()) {
     // Fetch run, one card at a time: "x / y" in the top bar, the app's card below.
     char count[24] = "";
     if (bookTotal_ > 0) std::snprintf(count, sizeof(count), "%d / %d", index_, bookTotal_);

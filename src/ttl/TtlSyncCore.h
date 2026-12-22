@@ -181,6 +181,8 @@ std::string ttlPickScriptFontFamily(const std::vector<std::string>& families, co
                                     const std::string& sample);
 // True when any article (title, language or source) needs the Tamil font.
 bool ttlDocHasTamil(const std::vector<TtlDocIndexEntry>& entries);
+// True when any string in samples contains Tamil script.
+bool ttlAnyNeedsTamilFont(const std::vector<std::string>& samples);
 
 // ---- fetch runs (host API v4): memory guard, capped auto-resume ----
 // Fetch runs need less free heap than the shared TLS floor (40000): the X4 log showed news runs

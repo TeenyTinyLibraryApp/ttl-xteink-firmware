@@ -96,7 +96,11 @@ void DocListView::release() {
   std::vector<std::string>().swap(read_);
   std::vector<Band>().swap(tabBands_);
   std::vector<Band>().swap(rowBands_);
+  std::vector<std::vector<std::string>>().swap(wrappedTitles_);
+  std::vector<int>().swap(rowHeights_);
   pagesSource_ = -1;
+  layoutSource_ = -1;
+  layoutWidth_ = -1;
 }
 
 void DocListView::applyScriptFont() const {
@@ -117,6 +121,10 @@ void DocListView::rebuildToc() {
   toc_ = ttl::ttlBuildDocToc(entries_, source);
   pages_.clear();
   pagesSource_ = -1;
+  wrappedTitles_.clear();
+  rowHeights_.clear();
+  layoutSource_ = -1;
+  layoutWidth_ = -1;
   focusRow_ = firstArticleRow(toc_);
 }
 
@@ -141,12 +149,27 @@ int DocListView::focusedArticleIndex() const {
   return row.articleIndex;
 }
 
-int DocListView::articleRowHeight(const std::string& title, const int textWidth) const {
+void DocListView::ensureTocLayout(const int textWidth, const int sectionH) {
+  const size_t count = toc_.size();
+  if (layoutSource_ == sourceIndex_ && layoutWidth_ == textWidth && rowHeights_.size() == count &&
+      wrappedTitles_.size() == count) {
+    return;
+  }
   const int font = UI_12_FONT_ID;
   const int lineH = renderer.getLineHeight(font);
-  const auto lines = renderer.wrappedText(font, title.c_str(), std::max(8, textWidth), 3);
-  const int count = std::max(1, static_cast<int>(lines.size()));
-  return count * lineH + 20;
+  const int clampedW = std::max(8, textWidth);
+  wrappedTitles_.clear();
+  wrappedTitles_.resize(count);
+  rowHeights_.assign(count, sectionH);
+  for (size_t i = 0; i < count; ++i) {
+    const auto& row = toc_[i];
+    if (row.kind == ttl::TtlDocTocKind::Section) continue;
+    wrappedTitles_[i] = renderer.wrappedText(font, row.label.c_str(), clampedW, 3);
+    const int lines = std::max(1, static_cast<int>(wrappedTitles_[i].size()));
+    rowHeights_[i] = lines * lineH + 20;
+  }
+  layoutSource_ = sourceIndex_;
+  layoutWidth_ = textWidth;
 }
 
 void DocListView::setCursor(const int source, const int row) {
@@ -285,21 +308,16 @@ void DocListView::drawToc(const int x, const int y, const int width, const int h
   const int count = static_cast<int>(toc_.size());
   if (count <= 0) return;
 
-  std::vector<int> heights(static_cast<size_t>(count));
-  for (int i = 0; i < count; ++i) {
-    const auto& row = toc_[static_cast<size_t>(i)];
-    heights[static_cast<size_t>(i)] =
-        row.kind == ttl::TtlDocTocKind::Section ? sectionH : articleRowHeight(row.label, textW);
-  }
+  ensureTocLayout(textW, sectionH);
   if (focusRow_ < 0) focusRow_ = 0;
   if (focusRow_ >= count) focusRow_ = count - 1;
 
   // Discrete pages. When a source needs more than one, a dot row under the
   // tabs shows the page count and the active page, and costs the list some height.
-  auto pages = ttl::ttlPaginateDocRows(toc_, heights, height);
+  auto pages = ttl::ttlPaginateDocRows(toc_, rowHeights_, height);
   int listY = y;
   int listH = height;
-  if (pages.size() > 1) pages = ttl::ttlPaginateDocRows(toc_, heights, std::max(1, height - kPageDotsH));
+  if (pages.size() > 1) pages = ttl::ttlPaginateDocRows(toc_, rowHeights_, std::max(1, height - kPageDotsH));
   const int page = ttl::ttlDocPageForRow(pages, focusRow_);
   pages_ = pages;
   pagesSource_ = sourceIndex_;
@@ -315,7 +333,7 @@ void DocListView::drawToc(const int x, const int y, const int width, const int h
   const int firstRow = pages[static_cast<size_t>(page)].first;
   const int lastRow = firstRow + pages[static_cast<size_t>(page)].count;
   for (int i = firstRow; i < lastRow; ++i) {
-    const int rowH = heights[static_cast<size_t>(i)];
+    const int rowH = rowHeights_[static_cast<size_t>(i)];
     if (cy + rowH > listY + listH && i > firstRow) break;  // never half-clip a row
     const auto& row = toc_[static_cast<size_t>(i)];
     if (row.kind == ttl::TtlDocTocKind::Section) {
@@ -331,7 +349,7 @@ void DocListView::drawToc(const int x, const int y, const int width, const int h
     const int badgeCy = cy + rowH / 2;
     const bool completed = ttl::ttlDocIsRead(read_, row.filename);
     drawBadge(badgeCx, badgeCy, row.number, completed, focused && invert);
-    const auto lines = renderer.wrappedText(titleFont, row.label.c_str(), textW, 3);
+    const auto& lines = wrappedTitles_[static_cast<size_t>(i)];
     int ty = cy + 10;
     const bool textBlack = !(focused && invert);
     if (lines.empty()) {

@@ -58,6 +58,8 @@ class HomeScreens {
   // front and the card shows a Random tag. initial: the item Home was left from (its screen and row).
   void begin(GfxRenderer& renderer, std::vector<RecentBook>& books, bool plugins, HomeMenuItem initial);
   HomeAction handle(const MappedInputManager& input);
+  // Draw-time font guard (caller holds RenderLock): restores Tamil UI fallback if dropped.
+  void ensureFonts(GfxRenderer& renderer);
   // Everything below the theme's header; the current-book card is the theme's (drawn when bookCardShown()).
   void draw(const GfxRenderer& renderer, const Rect& content) const;
   // Opens a News / Blog box; false when the item is not one.
@@ -89,6 +91,8 @@ class HomeScreens {
   bool randomBook_ = false;
   bool ttlDot_ = false;
   bool appsDot_ = false;
+  bool needsTamil_ = false;
+  bool tamilGuardTried_ = false;
   HomeStats stats_;
   GfxRenderer* renderer_ = nullptr;
   std::unique_ptr<LibraryShelf> shelf_;  // only while the Library is open
