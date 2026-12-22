@@ -1,3 +1,4 @@
+// News 2.4.0 (sources home with "Sync now" at the bottom; the reader opens the next article itself).
 // News 2.3.0 (reading only: Newspapers home with unread counts, shared buttons and Home widget in sdk/feedhome.h).
 // News 2.0.0: Teeny Tiny Apps news reader (host API v4). Everything News-specific lives here: the
 // portal's news list (feed.tsv), the fair cap of 60 articles, which files to fetch (articles and
@@ -310,7 +311,6 @@ TTL_EXPORT(tta_on_fetch) int32_t tta_on_fetch(int32_t stage, int32_t status) {
 }
 
 // ---- screens: Newspapers home (rows, sdk/feedhome.h) and one newspaper (the firmware list view) ----
-static int32_t advance;  // 1: an article was finished since the last run, step to the next one once
 static int32_t stamped;  // 1: this run already stored the read-list size
 
 static int32_t readStamp(void) {
@@ -323,12 +323,10 @@ TTL_EXPORT(tta_init) void tta_init(void) {
   const int32_t feedSize = ttl_in_size(TTL_STR("feed.tsv"));
   // Rebuild when the feed changed, ixf is missing (store lost) or the list file is missing or empty.
   if (feedSize >= 0 && (ttl_store_get(TTL_STR("ixf"), -1) != feedSize || ttl_out_size(INDEX) <= 0)) writeIndex(1);
-  advance = readStamp() > ttl_store_get(TTL_STR("rs"), 0x7fffffff);  // first run: nothing to advance
   ttl_view_open(INDEX, ttl_store_get(TTL_STR("src"), 0), ttl_store_get(TTL_STR("row"), 0));
   if (ttl_store_get(TTL_STR("m"), FH_HOME) == FH_POSTS) {
     fhMode = FH_POSTS;
   } else {
-    advance = 0;  // the next-unread step belongs to the article list
     fhShowHome(TTL_STR("No news yet."));
   }
 }
@@ -341,12 +339,6 @@ TTL_EXPORT(tta_on_button) void tta_on_button(int32_t id, int32_t kind) {
 
 TTL_EXPORT(tta_on_draw) void tta_on_draw(void) {
   if (fhMode == FH_POSTS && ttl_view_get(TTL_VIEW_ARTICLES) <= 0) fhShowHome(TTL_STR("No news yet."));
-  if (advance && fhMode == FH_POSTS) {  // the list is loaded by now (the host serves view_open before drawing)
-    advance = 0;
-    ttl_view_nav(TTL_VIEW_NEXT_UNREAD, 1);
-    fhSaveCursor();
-  }
-  advance = 0;
   if (!stamped) {  // once, after the host pruned the list, so a shrink never counts as reading
     stamped = 1;
     ttl_store_set(TTL_STR("rs"), readStamp());
@@ -356,7 +348,7 @@ TTL_EXPORT(tta_on_draw) void tta_on_draw(void) {
     ttl_ui_header(TTL_STR("Newspaper"));
     ttl_view_show();
   } else {
-    ttl_ui_header(TTL_STR("Newspapers"));
+    ttl_ui_header(TTL_STR("News"));
     ttl_rows_show();
   }
   fhHints();

@@ -62,6 +62,13 @@ class TtaAppActivity final : public Activity, private tta::ListView {
   const char* serveListRequest();
   void showDocument();
   void drawRows(const ThemeMetrics& metrics, int width) const;
+  // Feed apps (News, Blogs): the sources Home with "Sync now" at the bottom, and Back to Home's News / Blogs page.
+  bool feedHome() const;
+  int feedSyncRow() const;
+  bool backToHomeFeed();
+  Rect feedSyncRect(const ThemeMetrics& metrics, int width) const;
+  void drawFeedHome(const ThemeMetrics& metrics, int width) const;
+  int feedRowAt(const ThemeMetrics& metrics, int width, int x, int y) const;
 
   // tta::ListView
   void openList(std::string_view index, int32_t source, int32_t row) override;

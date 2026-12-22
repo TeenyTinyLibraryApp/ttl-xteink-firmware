@@ -187,29 +187,26 @@ TEST(TtaView, NewsMovesOnOnlyAfterAnArticleWasFinished) {
   EXPECT_TRUE(view.navs.empty());
   EXPECT_EQ(gStore["rs"], 0);
 
-  gReadSize = 12;  // the firmware marked an article read at its end, then restarted the app
+  gReadSize = 12;  // the firmware marked an article read at its end
   tta::Vm again;
   ASSERT_TRUE(loadNewsView(again, state, kAppPermissions));
   ASSERT_TRUE(again.call(tta::Export::Init));
   ASSERT_TRUE(again.call(tta::Export::Draw));
-  ASSERT_TRUE(again.call(tta::Export::Draw));  // later frames do not move again
-  ASSERT_EQ(view.navs.size(), 1u);
-  EXPECT_EQ(view.navs[0], std::make_pair(static_cast<int>(tta::kViewNextUnread), 1));  // core 4
-  EXPECT_EQ(gStore["row"], view.row);
-  EXPECT_EQ(gStore["rs"], 12);
+  // 0.19.6: the reader opens the next unread article itself; the app keeps the list cursor.
+  EXPECT_TRUE(view.navs.empty());
 
   tta::Vm back;  // left an article with Back: the list did not grow, the cursor stays
   ASSERT_TRUE(loadNewsView(back, state, kAppPermissions));
   ASSERT_TRUE(back.call(tta::Export::Init));
   ASSERT_TRUE(back.call(tta::Export::Draw));
-  EXPECT_EQ(view.navs.size(), 1u);
+  EXPECT_TRUE(view.navs.empty());
 
   gReadSize = 4;  // the host pruned old entries: a shrink is not reading
   tta::Vm pruned;
   ASSERT_TRUE(loadNewsView(pruned, state, kAppPermissions));
   ASSERT_TRUE(pruned.call(tta::Export::Init));
   ASSERT_TRUE(pruned.call(tta::Export::Draw));
-  EXPECT_EQ(view.navs.size(), 1u);
+  EXPECT_TRUE(view.navs.empty());
   EXPECT_EQ(gStore["rs"], 4);
 }
 

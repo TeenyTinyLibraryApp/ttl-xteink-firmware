@@ -10,6 +10,7 @@
 
 #include "RecentBooksStore.h"
 #include "activities/RenderLock.h"
+#include "apps/NavPath.h"
 #include "fontIds.h"
 #include "ttl/TtlScriptFont.h"
 #include "ttl/TtlSyncLog.h"
@@ -99,6 +100,7 @@ const HomeRow* findRow(const HomeRows& rows, const HomeMenuItem item) {
 
 void openRow(const HomeRow& row, ActivityManager& manager) {
 #if TTA_ENABLED
+  apps::navClear();  // opened from the Reading screen: not a Home News/Blogs path
   const std::string path = tta::appPath(row.id, "In", row.doc);
   if (Storage.exists(path.c_str())) {
     manager.goToReader(path);  // the end marks it read, Back goes to the app
@@ -141,8 +143,9 @@ bool homeNeedsTamilFont(const HomeRows& rows, const std::vector<RecentBook>& boo
 }
 
 bool ensureHomeTamilFont(GfxRenderer& renderer) {
-  // Fast path: already loaded and resolving (zero SD I/O).
-  if (renderer.getTextWidth(UI_10_FONT_ID, "\xE0\xAE\xA4\xE0\xAE\xAE") > 0) return true;
+  // No "is Tamil measurable" fast path: the built-in UI font draws a missing Tamil letter as a
+  // replacement box with a width > 0, so that probe said "loaded" while Home drew boxes.
+  // ttlRestoreTamilUiFont is cheap when the fallback is already registered.
   if (ttl::ttlRestoreTamilUiFont(renderer)) return true;
   ttlAppendSyncLog("home font: Tamil missing, retrying " + ttlsync::heapHint());
   if (auto* fcm = renderer.getFontCacheManager()) fcm->releaseSdFontCaches();

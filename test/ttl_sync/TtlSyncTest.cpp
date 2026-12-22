@@ -806,7 +806,7 @@ TEST(TtlV048Wiring, SettingsMovedAndFoldersWired) {
   EXPECT_NE(library.find("FOLDERS_TAB"), std::string::npos);
   const std::string news = repoFile("src/components/DocListView.cpp");
   EXPECT_NE(news.find("ttlDocStepArticleInPage"), std::string::npos);
-  EXPECT_NE(news.find("ttlDocLongStep"), std::string::npos);
+  EXPECT_EQ(news.find("ttlDocLongStep"), std::string::npos);  // 0.19.6: one source at a time, paging stays in it
 }
 
 // ---- v0.4.9: no-throw streamed news index, Tamil fonts, newspaper headlines ----
@@ -962,7 +962,9 @@ TEST(TtlDocNextUnread, TheAppAsksForItAfterAFinishedArticle) {
   const std::string view = repoFile("src/components/DocListView.cpp");
   EXPECT_NE(view.find("ttl::ttlDocNextUnread(entries_, sources_, read_, sourceIndex_, focusRow_)"), std::string::npos);
   EXPECT_NE(repoFile("src/tta/TtaAppActivity.cpp").find("case tta::kViewNextUnread:"), std::string::npos);
-  EXPECT_NE(repoFile("tta-apps/news/news.c").find("ttl_view_nav(TTL_VIEW_NEXT_UNREAD, 1)"), std::string::npos);
+  // 0.19.6: the reader opens the next unread article of the same source itself.
+  EXPECT_NE(repoFile("src/activities/reader/ReaderActivity.cpp").find("apps::nextUnreadArticle(appId"),
+            std::string::npos);
   EXPECT_NE(repoFile("tta-apps/news/app.json").find("\"minCore\": 6"), std::string::npos);  // needs core 6
 }
 TEST(TtlOtaDiag091, FailedStepsLeaveOneSyncLogLine) {

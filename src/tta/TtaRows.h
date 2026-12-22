@@ -69,6 +69,7 @@ class Rows {
 
   int32_t focus() const { return focus_; }
   int32_t size() const { return count_; }
+  int32_t type(const int32_t index) const { return index >= 0 && index < count_ ? rows_[index].type : -1; }
 
   // What the menu row shows: "[x] Walk", "Pages  12/20", "Pages  [#####-----] 12/20".
   std::string label(const int32_t index) const {

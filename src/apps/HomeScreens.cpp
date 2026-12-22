@@ -5,7 +5,9 @@
 
 #include <Arduino.h>
 #include <GfxRenderer.h>
+#include <HalStorage.h>
 #include <I18n.h>
+#include <LibraryBuilder.h>
 #include <LibraryIndexFile.h>
 #include <Logging.h>
 #include <Memory.h>
@@ -13,18 +15,22 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstring>
 #include <string>
 
 #include "CrossPointSettings.h"
 #include "HapticFeedback.h"
 #include "MappedInputManager.h"
+#include "activities/RenderLock.h"
 #include "apps/AppIcon.h"
+#include "apps/FeedSources.h"
 #include "apps/HomeStatIcons.h"
 #include "apps/HomeWidgets.h"
-#include "apps/LibraryShelf.h"
+#include "apps/NavPath.h"
 #include "components/BigText.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
+#include "tta/TtaRegistry.h"
 #include "ttl/TtlSystemFiles.h"
 
 #if TTA_ENABLED
@@ -33,6 +39,7 @@
 
 namespace apps {
 namespace {
+bool openLibraryIndex(const GfxRenderer& renderer, library::LibraryIndexFile& index);
 
 constexpr int kSection = 12;  // between the book card, the boxes and the numbers
 constexpr int kRadius = 8;
@@ -46,6 +53,11 @@ constexpr int kMenuTop = 40;
 constexpr int kMenuRowH = 88;
 constexpr int kMenuRowGap = 12;
 constexpr int kWidgetGap = 8;  // between the News / Blog boxes (HomeWidgets)
+// News / Blogs pages: a title, then one source per row.
+constexpr int kFeedTitleFont = NOTOSANS_18_FONT_ID;
+constexpr int kFeedTop = 70;
+constexpr int kFeedRowH = 74;
+constexpr int kFeedNameFont = UI_12_FONT_ID;  // between the News / Blog boxes (HomeWidgets)
 
 int hintsTop(const GfxRenderer& renderer) {
   return renderer.getScreenHeight() - UITheme::getInstance().getMetrics().buttonHintsHeight;
@@ -84,12 +96,14 @@ bool pickRandomBook(const GfxRenderer& renderer, RecentBook& out) {
   return false;
 }
 
-// The Library claims short Power presses for its double press only when no global double-press action is set
-// and a single press means Select or nothing; any other user setting keeps Power exactly as configured.
-bool libraryPowerTaps() {
-  return CrossPointSettings::hasPowerDoubleClick() && SETTINGS.doublePwrBtn == CrossPointSettings::IGNORE &&
-         (SETTINGS.shortPwrBtn == CrossPointSettings::PWR_CONFIRM ||
-          SETTINGS.shortPwrBtn == CrossPointSettings::IGNORE);
+// Opens the library index, building it once when it is missing (with the theme's rebuilding popup).
+bool openLibraryIndex(const GfxRenderer& renderer, library::LibraryIndexFile& index) {
+  if (index.open(library::libraryIndexPath())) return true;
+  index.close();
+  GUI.drawPopup(renderer, tr(STR_LIBRARY_REBUILDING));
+  library::BuildStats stats;
+  return library::buildLibraryIndex("/", stats, SETTINGS.libraryUseMetadata != 0) &&
+         index.open(library::libraryIndexPath());
 }
 
 HomeStats loadStats() {
@@ -103,7 +117,7 @@ HomeStats loadStats() {
   return stats;
 }
 
-constexpr int kPages = 3;
+constexpr int kPages = kHomePages;
 
 int dotsLeft(const GfxRenderer& renderer) {
   return (renderer.getScreenWidth() - (kPages * kDot + (kPages - 1) * kDotGap)) / 2;
@@ -237,27 +251,93 @@ int swipeScreenStep(const MappedInputManager& input, const MappedInputManager::S
 
 }  // namespace
 
-HomePage pageAfterHold(const HomePage page, const bool right) {
-  if (right) return page == HomePage::Library ? HomePage::Reading : HomePage::Menu;
-  return page == HomePage::Menu ? HomePage::Reading : HomePage::Library;
+// First visible source row so that `focus` is on screen.
+int feedFirst(const int count, const int focus, const int visible) {
+  if (visible <= 0 || count <= visible) return 0;
+  return std::clamp(focus - visible + 1, 0, count - visible);
 }
 
-HomeScreens::HomeScreens() = default;
-HomeScreens::~HomeScreens() = default;
+int feedVisible(const Rect& area) { return std::max(1, (area.height - kFeedTop) / kFeedRowH); }
 
-const std::string& HomeScreens::shelfBookPath() const {
-  static const std::string kNone;
-  return shelf_ ? shelf_->bookPath() : kNone;
+// Unread pill: black pill with the white count; a grey 0 when nothing is unread.
+void drawUnreadPill(const GfxRenderer& renderer, const int right, const int cy, const int unread, const bool invert) {
+  char text[8];
+  std::snprintf(text, sizeof(text), "%u", static_cast<unsigned>(unread));
+  const int font = UI_10_FONT_ID;
+  const int textW = renderer.getTextWidth(font, text);
+  const int textH = renderer.getLineHeight(font);
+  if (unread == 0) {
+    drawGreyText(renderer, font, right - textW - 8, cy - textH / 2, text);
+    return;
+  }
+  const int h = 30;
+  const int w = std::max(h, textW + 18);
+  const int x = right - w;
+  renderer.fillRoundedRect(x, cy - h / 2, w, h, h / 2, invert ? Color::White : Color::Black);
+  renderer.drawText(font, x + (w - textW) / 2, cy - textH / 2, text, invert);
 }
 
-// The Library is built when it opens and freed when it closes, so the other screens keep its RAM.
+// A feed page: bold title over a rule, then the sources (name left, unread pill right) with dotted dividers.
+void drawFeed(const GfxRenderer& renderer, const Rect& area, const char* title, const std::vector<FeedSource>& sources,
+              const bool loaded, const int focus) {
+  const int titleH = renderer.getLineHeight(kFeedTitleFont);
+  renderer.drawText(kFeedTitleFont, area.x, area.y + 4, title, true, EpdFontFamily::BOLD);
+  renderer.fillRect(area.x, area.y + titleH + 12, area.width, 2, true);
+  if (sources.empty()) {
+    if (loaded) {
+      const char* empty = std::strcmp(title, "Blogs") == 0 ? "No blogs yet." : "No news yet.";
+      drawGreyText(renderer, UI_12_FONT_ID, area.x + 8, area.y + kFeedTop + 16, empty);
+    }
+    return;
+  }
+  const int count = static_cast<int>(sources.size());
+  const int visible = feedVisible(area);
+  const int first = feedFirst(count, focus, visible);
+  const bool invert = GUI.homeStyleSelectionInvertsText();
+  for (int i = first; i < count && i < first + visible; ++i) {
+    const FeedSource& source = sources[static_cast<size_t>(i)];
+    const int y = area.y + kFeedTop + (i - first) * kFeedRowH;
+    const bool focused = i == focus;
+    if (focused)
+      GUI.drawHomeStyleSelection(const_cast<GfxRenderer&>(renderer), Rect{area.x, y + 4, area.width, kFeedRowH - 8});
+    const bool black = !(focused && invert);
+    const int cy = y + kFeedRowH / 2;
+    const int nameH = renderer.getLineHeight(kFeedNameFont);
+    const std::string name = renderer.truncatedText(kFeedNameFont, source.name.c_str(), area.width - 16 - 64);
+    if (source.unread == 0 && !focused) {
+      drawGreyText(renderer, kFeedNameFont, area.x + 12, cy - nameH / 2, name.c_str());
+    } else {
+      renderer.drawText(kFeedNameFont, area.x + 12, cy - nameH / 2, name.c_str(), black, EpdFontFamily::BOLD);
+    }
+    drawUnreadPill(renderer, area.x + area.width - 12, cy, source.unread, focused && invert);
+    if (i + 1 < count) dottedLine(renderer, area.x + 8, y + kFeedRowH - 1, area.width - 16, true);
+  }
+}
+
+// A News / Blogs page reads its app's index once, when it opens (never per frame).
 void HomeScreens::showPage(const HomePage page) {
   page_ = page;
   focus_ = 0;
-  if (page != HomePage::Library) {
-    shelf_.reset();
-  } else if (!shelf_ && (shelf_ = makeUniqueNoThrow<LibraryShelf>())) {
-    shelf_->begin(*renderer_);
+  sourcesLoaded_ = false;
+  if (feedPage()) loadFeed();
+}
+
+void HomeScreens::loadFeed() {
+  sourcesApp_ = page_ == HomePage::Blogs ? "blogs" : "news";
+  sources_.clear();
+#if TTA_ENABLED
+  if (Storage.exists(tta::appPath(sourcesApp_, "System", "app.json").c_str())) loadFeedSources(sourcesApp_, sources_);
+#endif
+  sourcesLoaded_ = true;
+  if (needsTamil_ || !renderer_) return;
+  std::vector<std::string> names(sources_.size());
+  std::transform(sources_.begin(), sources_.end(), names.begin(), [](const FeedSource& source) { return source.name; });
+  if (ttl::ttlAnyNeedsTamilFont(names)) {
+    needsTamil_ = true;
+    {
+      RenderLock lock;
+      ensureHomeTamilFont(*renderer_);
+    }
   }
 }
 
@@ -291,7 +371,14 @@ void HomeScreens::begin(GfxRenderer& renderer, std::vector<RecentBook>& books, c
   ttlDot_ = ttl::ttlHasPendingUpdate('F');
   appsDot_ = ttl::ttlHasPendingUpdate('A');
   land(initial);
-  if (LibraryShelf::takeReturn()) showPage(HomePage::Library);  // back from a book opened on the shelves
+  // Back from a source's articles opened on the News / Blogs page: that page, on the same row.
+  if (const NavEntry* top = navTop();
+      top && (top->screen == NavScreen::HomeNews || top->screen == NavScreen::HomeBlogs)) {
+    NavEntry back;
+    navPop(back);
+    showPage(back.screen == NavScreen::HomeBlogs ? HomePage::Blogs : HomePage::News);
+    if (back.row < sources_.size()) focus_ = back.row;
+  }
 }
 
 // Back on the screen and row Home was left from; the first open starts on screen 1.
@@ -315,12 +402,25 @@ void HomeScreens::land(const HomeMenuItem initial) {
   if (count() == 0) page_ = HomePage::Menu;  // nothing to select on screen 1
 }
 
-int HomeScreens::count() const { return page_ == HomePage::Menu ? tileCount_ : widgetBase() + rows_.widgets; }
+int HomeScreens::count() const {
+  if (page_ == HomePage::Menu) return tileCount_;
+  if (feedPage()) return static_cast<int>(sources_.size());
+  return widgetBase() + rows_.widgets;
+}
 
 HomeMenuItem HomeScreens::itemAt(const int focus) const {
   if (page_ == HomePage::Menu) return focus < tileCount_ ? tiles_[focus].item : HomeMenuItem::NONE;
   const int widget = focus - widgetBase();
   return widget >= 0 && widget < rows_.widgets ? rows_.rows[widget].item : HomeMenuItem::NONE;
+}
+
+void HomeScreens::openSource(ActivityManager& manager) {
+  if (!feedPage() || focus_ >= sources_.size()) return;
+  navClear();
+  navPush(NavEntry{page_ == HomePage::Blogs ? NavScreen::HomeBlogs : NavScreen::HomeNews, navAppOf(sourcesApp_.c_str()),
+                   focus_, focus_});
+  openFeedSource(sourcesApp_, focus_);
+  manager.goToInstalledApp(sourcesApp_);
 }
 
 bool HomeScreens::openBox(const HomeMenuItem item, ActivityManager& manager) const {
@@ -352,30 +452,17 @@ bool HomeScreens::handleTouch(const MappedInputManager& input, HomeAction& actio
       }
       return true;
     }
-    if (page_ == HomePage::Library && shelf_) {
-      const int tab = LibraryShelf::tabAt(tx, ty, content);
-      if (tab >= 0) {
-        const ShelfAction shelf = shelf_->selectTab(tab, millis());
-        if (shelf.redraw) haptic_feedback::touchAction();
-        action.redraw = shelf.redraw;
-        return true;
-      }
-    }
   }
-  if (page_ == HomePage::Library) {
-    if (!shelf_) return false;
-    const bool down = input.wasScreenTouchDown(tx, ty);
-    if (!down && !input.wasScreenTapped(tx, ty)) return false;
-    const int limit = hintsTop(*renderer_) - kDotsZone;
-    hit = shelf_->bookAt(tx, ty, Rect{content.x, 0, content.width, limit});
-    if (hit < 0) return false;
-    const ShelfAction shelf = shelf_->selectBook(hit, !down);
-    action.redraw = shelf.redraw || shelf.open;
-    action.openShelfBook = shelf.open;
-    if (shelf.open) haptic_feedback::touchAction();
-    return true;
-  }
-  if (page_ == HomePage::Menu) {
+  if (feedPage()) {
+    int row = -1;
+    const auto touch = input.rowTouch(row, metrics.homeTopPadding + kFeedTop, kFeedRowH,
+                                      static_cast<int>(sources_.size()), x, x + width, kFeedRowH);
+    if (touch == RowTouch::None) return false;
+    const Rect area{x, metrics.homeTopPadding, width, hintsTop(*renderer_) - kDotsZone - metrics.homeTopPadding};
+    hit = row + feedFirst(static_cast<int>(sources_.size()), focus_, feedVisible(area));
+    if (hit >= static_cast<int>(sources_.size())) return false;
+    tap = touch == RowTouch::Tap;
+  } else if (page_ == HomePage::Menu) {
     int row = -1;
     const auto touch = input.rowTouch(row, metrics.homeTopPadding + kMenuTop, kMenuRowH + kMenuRowGap, tileCount_, x,
                                       x + width, kMenuRowH);
@@ -405,7 +492,9 @@ bool HomeScreens::handleTouch(const MappedInputManager& input, HomeAction& actio
   }
   if (!tap) return true;
   haptic_feedback::touchAction();
-  if (bookFocused()) {
+  if (feedPage()) {
+    action.openSource = true;
+  } else if (bookFocused()) {
     action.openBook = true;
   } else {
     action.open = itemAt(focus_);
@@ -441,25 +530,6 @@ HomeAction HomeScreens::handle(const MappedInputManager& input) {
     }
     if (handleTouch(input, action)) return action;
   }
-  if (page_ == HomePage::Library) {
-    if (!shelf_) return action;
-    const bool claim = libraryPowerTaps();
-    const bool powerTap = claim && input.wasShortPowerReleased();
-    const auto swipe = input.wasSwipe();
-    ShelfInput in;
-    in.rack = input.wasReleased(Button::Down) || swipe == MappedInputManager::SwipeDir::Up
-                  ? 1
-                  : (input.wasReleased(Button::Up) || swipe == MappedInputManager::SwipeDir::Down ? -1 : 0);
-    in.book = input.wasReleased(Button::Right) ? 1 : (input.wasReleased(Button::Left) ? -1 : 0);
-    in.confirm = input.wasReleased(Button::Confirm) && !powerTap;
-    in.powerTap = powerTap;
-    in.powerSelects = claim && SETTINGS.shortPwrBtn == CrossPointSettings::PWR_CONFIRM;
-    const ShelfAction shelf = shelf_->handle(in, millis());
-    action.redraw = shelf.redraw;
-    action.openShelfBook = shelf.open;
-    if (!shelf.open && input.wasReleased(Button::Back) && hasBook_) action.openBook = true;
-    return action;
-  }
   const auto swipe = input.wasSwipe();
   const int dir =
       input.wasReleased(Button::NavNext) || swipe == MappedInputManager::SwipeDir::Up
@@ -473,7 +543,9 @@ HomeAction HomeScreens::handle(const MappedInputManager& input) {
   if (input.wasReleased(Button::Back) && hasBook_) {
     action.openBook = true;  // Back resumes the book, as before (never the random one)
   } else if (input.wasReleased(Button::Confirm) && count() > 0) {
-    if (bookFocused()) {
+    if (feedPage()) {
+      action.openSource = true;
+    } else if (bookFocused()) {
       action.openBook = true;
     } else {
       action.open = itemAt(focus_);
@@ -483,9 +555,8 @@ HomeAction HomeScreens::handle(const MappedInputManager& input) {
 }
 
 void HomeScreens::ensureFonts(GfxRenderer& renderer) {
-  if (!needsTamil_) return;
-  if (renderer.getTextWidth(UI_10_FONT_ID, "\xE0\xAE\xA4\xE0\xAE\xAE") > 0) return;
-  if (tamilGuardTried_) return;
+  // Once per Home visit. No width probe: a missing Tamil letter draws as a box with width > 0.
+  if (!needsTamil_ || tamilGuardTried_) return;
   tamilGuardTried_ = true;
   ensureHomeTamilFont(renderer);
 }
@@ -496,8 +567,9 @@ void HomeScreens::draw(const GfxRenderer& renderer, const Rect& content) const {
   const int width = content.width - 2 * metrics.contentSidePadding;
   const int limit = hintsTop(renderer) - kDotsZone;
   int y = metrics.homeTopPadding;
-  if (page_ == HomePage::Library) {
-    if (shelf_) shelf_->draw(renderer, Rect{content.x, 0, content.width, limit});  // details stop above the dots
+  if (feedPage()) {
+    drawFeed(renderer, Rect{x, metrics.homeTopPadding, width, limit - metrics.homeTopPadding},
+             page_ == HomePage::Blogs ? "Blogs" : "News", sources_, sourcesLoaded_, focus_);
   } else if (page_ == HomePage::Reading) {
     if (randomBook_) drawRandomTag(renderer, x + width, y);
     y += metrics.homeCoverTileHeight + kSection;

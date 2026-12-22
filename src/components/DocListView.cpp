@@ -14,7 +14,7 @@
 namespace {
 
 constexpr int kBadgeSize = 22;
-constexpr int kSourceTabH = 30;
+constexpr int kRowPad = 16;  // above and below an article title (generous, uncrowded rows)
 constexpr int kPageDotsH = 18;
 constexpr int kPageDotRadius = 4;
 constexpr int kPageDotPitch = 16;
@@ -164,9 +164,9 @@ void DocListView::ensureTocLayout(const int textWidth, const int sectionH) {
   for (size_t i = 0; i < count; ++i) {
     const auto& row = toc_[i];
     if (row.kind == ttl::TtlDocTocKind::Section) continue;
-    wrappedTitles_[i] = renderer.wrappedText(font, row.label.c_str(), clampedW, 3);
+    wrappedTitles_[i] = renderer.wrappedText(font, row.label.c_str(), clampedW, 2);
     const int lines = std::max(1, static_cast<int>(wrappedTitles_[i].size()));
-    rowHeights_[i] = lines * lineH + 20;
+    rowHeights_[i] = lines * lineH + 2 * kRowPad;
   }
   layoutSource_ = sourceIndex_;
   layoutWidth_ = textWidth;
@@ -198,20 +198,13 @@ void DocListView::nextUnread() {
 }
 
 void DocListView::longStep(const int direction) {
-  if (sources_.empty()) return;
-  const auto pages = currentPages();
-  const int pageCount = std::max(1, static_cast<int>(pages.size()));
-  const int page = pages.empty() ? 0 : ttl::ttlDocPageForRow(pages, focusRow_);
-  const auto target = ttl::ttlDocLongStep(sourceIndex_, static_cast<int>(sources_.size()), page, pageCount, direction);
-  if (target.source != sourceIndex_) {
-    setSourceIndex(target.source);  // lands on the new source's first article (page 0)
-    return;
-  }
-  if (target.page != page) {
-    focusRow_ = ttl::ttlDocFirstArticleOnPage(toc_, pages, target.page);
-  } else {
-    focusRow_ = firstArticleRow(toc_);  // single source, single page: back to the top
-  }
+  if (toc_.empty()) return;
+  // One source at a time: Left / Right page within this source and stop at its ends.
+  const auto own = currentPages();
+  const int ownCount = std::max(1, static_cast<int>(own.size()));
+  const int ownPage = own.empty() ? 0 : ttl::ttlDocPageForRow(own, focusRow_);
+  const int target = std::clamp(ownPage + (direction > 0 ? 1 : -1), 0, ownCount - 1);
+  if (target != ownPage) focusRow_ = ttl::ttlDocFirstArticleOnPage(toc_, own, target);
 }
 
 void DocListView::hopSection(const int direction) {
@@ -248,53 +241,6 @@ void DocListView::drawBadge(const int cx, const int cy, const int number, const 
   const int textW = renderer.getTextWidth(font, buf);
   const int textH = renderer.getLineHeight(font);
   renderer.drawText(font, cx - textW / 2, cy - textH / 2, buf, ink);
-}
-
-void DocListView::drawSourceTabs(const int x, const int y, const int width, const int height) {
-  if (sources_.empty()) return;
-  const int font = UI_10_FONT_ID;
-  const int pad = 8;
-  const int gap = 6;
-  const int tabH = std::min(height - 2, renderer.getLineHeight(font) + 10);
-  const int tabY = y + std::max(0, (height - tabH) / 2);
-  std::vector<int> widths;
-  widths.reserve(sources_.size());
-  int total = 0;
-  for (const auto& source : sources_) {
-    const int w = renderer.getTextWidth(font, source.c_str()) + pad * 2;
-    widths.push_back(w);
-    total += w + gap;
-  }
-  if (!total) return;
-  int origin = x + 8;
-  if (total > width - 8 && sourceIndex_ > 0) {
-    int before = 0;
-    for (int i = 0; i < sourceIndex_; ++i) before += widths[static_cast<size_t>(i)] + gap;
-    origin -= std::max(0, before - (width / 4));
-  }
-  int cx = origin;
-  const bool invert = GUI.homeStyleSelectionInvertsText();
-  tabTop_ = static_cast<int16_t>(tabY);
-  tabBottom_ = static_cast<int16_t>(tabY + tabH);
-  for (int i = 0; i < static_cast<int>(sources_.size()); ++i) {
-    const int w = widths[static_cast<size_t>(i)];
-    if (cx + w < x || cx > x + width) {
-      cx += w + gap;
-      continue;
-    }
-    const bool selected = i == sourceIndex_;
-    const int drawW = std::min(w, x + width - cx);
-    tabBands_.push_back(Band{static_cast<int16_t>(cx), static_cast<int16_t>(cx + drawW), static_cast<int16_t>(i)});
-    if (selected) {
-      GUI.drawHomeStyleSelection(renderer, Rect{cx, tabY, drawW, tabH});
-    } else {
-      renderer.drawRect(cx, tabY, drawW, tabH, true);
-    }
-    const int textH = renderer.getLineHeight(font);
-    renderer.drawText(font, cx + pad, tabY + (tabH - textH) / 2, sources_[static_cast<size_t>(i)].c_str(),
-                      !(selected && invert));
-    cx += w + gap;
-  }
 }
 
 void DocListView::drawToc(const int x, const int y, const int width, const int height) {
@@ -350,15 +296,29 @@ void DocListView::drawToc(const int x, const int y, const int width, const int h
     const bool completed = ttl::ttlDocIsRead(read_, row.filename);
     drawBadge(badgeCx, badgeCy, row.number, completed, focused && invert);
     const auto& lines = wrappedTitles_[static_cast<size_t>(i)];
-    int ty = cy + 10;
+    const int lineCount = std::max(1, static_cast<int>(lines.size()));
+    int ty = cy + (rowH - lineCount * textH) / 2;
     const bool textBlack = !(focused && invert);
+    const bool muted = completed && !focused;
+    auto put = [&](const char* text) {
+      renderer.drawText(titleFont, textX, ty, text, textBlack);
+      if (muted) {  // read: grey (every other pixel cleared)
+        const int w = renderer.getTextWidth(titleFont, text);
+        for (int r = 0; r < textH; ++r) {
+          for (int c = (r & 1); c < w; c += 2) renderer.drawPixel(textX + c, ty + r, false);
+        }
+      }
+    };
     if (lines.empty()) {
-      renderer.drawText(titleFont, textX, ty, row.label.c_str(), textBlack);
+      put(row.label.c_str());
     } else {
       for (const auto& line : lines) {
-        renderer.drawText(titleFont, textX, ty, line.c_str(), textBlack);
+        put(line.c_str());
         ty += textH;
       }
+    }
+    if (i + 1 < lastRow) {
+      for (int dx = x + 12; dx < x + width - 12; dx += 2) renderer.drawPixel(dx, cy + rowH - 1, true);
     }
     cy += rowH;
   }
@@ -387,8 +347,8 @@ void DocListView::draw(const int x, const int y, const int width, const int heig
   if (empty()) return;
   left_ = static_cast<int16_t>(x);
   right_ = static_cast<int16_t>(x + width);
-  drawSourceTabs(x, y, width, kSourceTabH);
-  drawToc(x, y + kSourceTabH, width, std::max(1, height - kSourceTabH));
+  tabTop_ = tabBottom_ = static_cast<int16_t>(y);  // no source tabs: one source at a time
+  drawToc(x, y, width, std::max(1, height));
 }
 
 int DocListView::bandAt(const std::vector<Band>& bands, const int at) {

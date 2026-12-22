@@ -4,6 +4,7 @@
 #include "apps/AppsLauncherActivity.h"
 
 #include "activities/ActivityManager.h"
+#include "apps/NavPath.h"
 #include "components/UITheme.h"
 
 namespace fui = freeink::ui;
@@ -43,6 +44,7 @@ void AppsLauncherActivity::buildScreen(UiScreen& screen) {
 
 void AppsLauncherActivity::activateIndex(const int index) {
   if (index < 0 || index >= static_cast<int>(apps_.size())) return;
+  apps::navClear();  // opened from Apps: Back from the articles goes up to the app's own Home
   activityManager.goToInstalledApp(apps_[static_cast<size_t>(index)].id);
 }
 

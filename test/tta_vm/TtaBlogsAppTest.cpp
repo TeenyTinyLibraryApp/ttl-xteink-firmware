@@ -318,7 +318,7 @@ TEST(TtaBlogsApp, HomeShowsUnreadCountsReadingOnlyAndWritesTheWidget) {
   gIn[post('d')] = "x";
   BlogsApp app;
   app.call("tta_init");         // builds the missing index, then Home
-  ASSERT_EQ(gRows.size(), 2u);  // no "Fetch new posts"
+  ASSERT_EQ(gRows.size(), 3u);  // two blogs + the "Sync now" row at the bottom (0.19.6)
   EXPECT_EQ(gRows[0], "Simon");
   EXPECT_EQ(gRowCounts[0], 1);  // b unread, a read
   EXPECT_EQ(gRows[1], kRa);
@@ -380,7 +380,7 @@ TEST(TtaBlogsApp, StaleIndexRebuildsFromFetchResultsWithNoCardCheckPerPost) {
   for (std::string row; std::getline(index, row);) ++lines;
   EXPECT_EQ(lines, 50);  // ok and skip; the 24 failed posts are not on the card
   EXPECT_EQ(gStore["ixf"], static_cast<int32_t>(text.size()));
-  EXPECT_EQ(gRows.size(), 22u);
+  EXPECT_EQ(gRows.size(), 23u);  // 22 blogs + "Sync now"
   std::cout << "[ info ] tta_init SD calls with 74 posts: " << gFileCalls << "\n";
 }
 

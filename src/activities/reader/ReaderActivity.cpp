@@ -25,6 +25,8 @@
 #include "ttl/TtlSyncCore.h"
 #include "ttl/TtlSystemFiles.h"
 #if TTA_ENABLED
+#include "apps/FeedSources.h"
+#include "apps/NavPath.h"
 #include "tta/TtaDocs.h"
 #include "tta/TtaLimits.h"
 #include "tta/engine/Engine.h"
@@ -211,6 +213,16 @@ void ReaderActivity::returnToList(const bool finished) {
   const tta::DocRef doc = tta::docOfInPath(bookPath);
   const std::string appId(doc.appId);
   if (finished) tta::markDocRead(appId, doc.file);
+  // News / Blogs: at the end of an article, open the next unread article of the same source straight in the
+  // reader (no app reload). None left, or its file missing: back to the articles list.
+  if (finished && apps::isFeedApp(appId)) {
+    const apps::NextArticle next = apps::nextUnreadArticle(appId, std::string(doc.file));
+    if (next.found) {
+      apps::saveFeedCursor(appId, next.source, next.row);
+      activityManager.goToReader(tta::appPath(appId, "In", next.file));
+      return;
+    }
+  }
   activityManager.goToTtaApp(appId);
 #endif
 }

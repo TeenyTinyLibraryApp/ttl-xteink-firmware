@@ -501,13 +501,13 @@ TEST(TtaNewsApp, NewspapersHomeShowsUnreadCountsAndOpensOneNewspaper) {
   gStore["ixf"] = -1;
   app.init();  // no stored mode: Newspapers home
   app.call("tta_on_draw");
-  ASSERT_EQ(gRows.size(), 2u);  // no "Fetch new posts": fetching is One Sync's
+  ASSERT_EQ(gRows.size(), 3u);  // two newspapers + the "Sync now" row at the bottom (0.19.6)
   EXPECT_EQ(gRows[0], "BBC News");
   EXPECT_EQ(gRowCounts[0], 1);  // a2 unread
   EXPECT_EQ(gRows[1], "BBC Tamil");
   EXPECT_EQ(gRowCounts[1], 0);
   EXPECT_EQ(gBadge, 1);
-  EXPECT_EQ(gHeader, "Newspapers");
+  EXPECT_EQ(gHeader, "News");
   EXPECT_EQ(gHints, "Back\nOpen\nUp\nDown");
   EXPECT_EQ(gStore["m"], 0);
   EXPECT_EQ(gOut.count("_widget.txt"), 0u);  // only exit and fetch write the widget
@@ -534,7 +534,7 @@ TEST(TtaNewsApp, NewspapersHomeShowsUnreadCountsAndOpensOneNewspaper) {
 
   app.button(6);  // Back: up to Newspapers
   EXPECT_EQ(gStore["m"], 0);
-  EXPECT_EQ(gHeader, "Newspapers");
+  EXPECT_EQ(gHeader, "News");
   EXPECT_EQ(gExit, 0);
   app.button(6);  // Back on home: leave the app
   EXPECT_EQ(gExit, 1);
@@ -556,8 +556,9 @@ TEST(TtaNewsApp, NewspapersHomeWithoutNews) {
   NewsApp app;
   app.init();
   app.call("tta_on_draw");
-  ASSERT_EQ(gRows.size(), 1u);
+  ASSERT_EQ(gRows.size(), 2u);  // the empty text + "Sync now"
   EXPECT_EQ(gRows[0], "# No news yet.");
+  EXPECT_EQ(gRows[1], "Sync now");
   gFocus = 0;
   app.button(1);
   EXPECT_EQ(gRefresh, 0);

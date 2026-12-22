@@ -11,7 +11,7 @@
 
 #include "ttl/TtlSyncCore.h"
 
-// The Newspaper list: a source tab bar over a paged table of contents with read badges. One
+// The articles list of one source (no tabs): a paged table of contents with read badges. One
 // component for the built-in News page and for Teeny Tiny Apps (host API v2 "view_*"), so the two
 // can never drift. It owns the data and the focus cursor and draws into a rectangle; the owner
 // supplies the files (index path, read list) and the chrome (header, button hints). Not thread
@@ -40,6 +40,13 @@ class DocListView {
   void nextUnread();               // next unread article in list order (any source, wraps); stays when all are read
 
   int sourceIndex() const { return sourceIndex_; }
+  // The shown source's name (the articles list header); empty when there is none.
+  const std::string& sourceName() const {
+    static const std::string kNone;
+    return sourceIndex_ >= 0 && sourceIndex_ < static_cast<int>(sources_.size())
+               ? sources_[static_cast<size_t>(sourceIndex_)]
+               : kNone;
+  }
   int sourceCount() const { return static_cast<int>(sources_.size()); }
   int focusRow() const { return focusRow_; }
   int articleCount() const { return static_cast<int>(articles_.size()); }
@@ -66,7 +73,6 @@ class DocListView {
   std::vector<ttl::TtlDocPage> currentPages() const;
   int focusedArticleIndex() const;
   void ensureTocLayout(int textWidth, int sectionH);
-  void drawSourceTabs(int x, int y, int width, int height);
   void drawToc(int x, int y, int width, int height);
   void drawPageDots(int x, int y, int width, int height, int pageCount, int activePage);
   void drawBadge(int cx, int cy, int number, bool completed, bool invert);

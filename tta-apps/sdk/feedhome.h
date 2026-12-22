@@ -1,13 +1,14 @@
 // Shared screens and buttons for feed apps (Blogs, News). Reading only: fetching runs from One Sync or
 // Settings > Apps Settings, never from inside the app.
-// Home: one rows-view row per source of Out/_index.tsv (column 1, in first-seen = list-view tab order) with
-// its unread count. Confirm opens the focused source in the list view (mode POSTS).
-// Buttons (fhButton, same in every feed app; manifest "back": "app"): Back = up one level (POSTS -> Home,
-// Home -> exit), Confirm = open, Up/Down = one post (long = a page), Left/Right = page back/forward.
-// fhScanIndex(1) also writes the Home widget, Out/_widget.txt, "<file>\t<source>\t<title>[\t<percent>]": the post
-// to continue (Out/_open.txt, written by the firmware when the reader closes a post part-read, while it is unread),
-// else a random unread post, else (all read) a random post; an empty file when there are no posts.
-// Include after feed.h. Header-only; unused parts are dropped by the linker (--gc-sections).
+// Home: a last "Sync now" row (the firmware draws it as the bottom button and runs the fetch), one rows-view row per
+// source of Out/_index.tsv (column 1, in first-seen = list-view tab order) with its unread count. Confirm opens the
+// focused source in the list view (mode POSTS). Buttons (fhButton, same in every feed app; manifest "back": "app"):
+// Back = up one level (POSTS -> Home, Home -> exit), Confirm = open, Up/Down = one post (long = a page), Left/Right =
+// page back/forward. fhScanIndex(1) also writes the Home widget, Out/_widget.txt,
+// "<file>\t<source>\t<title>[\t<percent>]": the post to continue (Out/_open.txt, written by the firmware when the
+// reader closes a post part-read, while it is unread), else a random unread post, else (all read) a random post; an
+// empty file when there are no posts. Include after feed.h. Header-only; unused parts are dropped by the linker
+// (--gc-sections).
 #pragma once
 
 enum { FH_HOME = 0, FH_POSTS = 1, FH_MAX_SOURCES = 22, FH_MAX_READ = 200, FH_ROW_TEXT = 48 };
@@ -148,6 +149,8 @@ FEED_FN void fhShowHome(const char* empty, int32_t emptyLen) {
     const int32_t sn = fhField(1, &src);
     ttl_rows_add(TTL_ROW_COUNTER, fhGroupUnread[g], 0, src, fhFit(src, sn));
   }
+  ttl_rows_add(TTL_ROW_CHECK, 0, 0,
+               TTL_STR("Sync now"));  // selectable  // the bottom button (drawn and run by the firmware)
 }
 
 FEED_FN void fhSaveCursor(void) {

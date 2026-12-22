@@ -18,6 +18,8 @@
 
 #include "HapticFeedback.h"
 #include "activities/ActivityManager.h"
+#include "apps/FeedSources.h"
+#include "apps/NavPath.h"
 #include "components/BigText.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
@@ -182,6 +184,11 @@ void TtaAppActivity::locate(const tta::Surface surface, const int x, const int y
   }
   const tta::Rows* rows = host_.rows.get();
   if (surface != tta::Surface::Rows || !rows) return;
+  if (feedHome()) {
+    index = feedRowAt(UITheme::getInstance().getMetrics(), renderer.getScreenWidth(), x, y);
+    if (index >= 0) hit = tta::HitKind::Row;
+    return;
+  }
   const RowsWindow window = rowsWindow(UITheme::getInstance().getMetrics(), renderer.getScreenWidth());
   const int focus = static_cast<int>(rows->focus()) - window.first;
   for (int i = 0; i < window.visible; ++i) {
@@ -208,6 +215,25 @@ bool TtaAppActivity::handleTouch() {
   int y = -1;
   const tta::Gesture gesture = readGesture(x, y);
   if (gesture == tta::Gesture::None) return false;
+  if (gesture == tta::Gesture::Tap && y >= 0 &&
+      y < UITheme::getInstance().getMetrics().topPadding + UITheme::getInstance().getMetrics().headerHeight &&
+      x < renderer.getScreenWidth() / 4 && backToHomeFeed()) {
+    return true;  // header back arrow: back to Home's News / Blogs page
+  }
+  if (feedHome()) {
+    const auto& metrics = UITheme::getInstance().getMetrics();
+    const Rect button = feedSyncRect(metrics, renderer.getScreenWidth());
+    if (x >= button.x && x < button.x + button.width && y >= button.y && y < button.y + button.height) {
+      if (gesture == tta::Gesture::Tap) {
+        haptic_feedback::touchAction();
+        activityManager.goToAppFetch(appId_);
+      } else if (gesture == tta::Gesture::Down && host_.rows->focus() != feedSyncRow()) {
+        host_.rows->focusAt(feedSyncRow());
+        requestUpdate();
+      }
+      return true;
+    }
+  }
   tta::TouchStep step;
   {
     RenderLock lock(*this);
@@ -314,8 +340,26 @@ void TtaAppActivity::onExit() {
 
 void TtaAppActivity::prepareForSleep() { flushValues(host_); }
 
+// Feed apps (News, Blogs): the rows Home ends with the "Sync now" row (sdk/feedhome.h).
+bool TtaAppActivity::feedHome() const {
+  return apps::isFeedApp(appId_) && shownSurface() == tta::Surface::Rows && host_.rows && host_.rows->size() > 0 &&
+         host_.rows->label(host_.rows->size() - 1).find("Sync now") != std::string::npos;
+}
+
+int TtaAppActivity::feedSyncRow() const { return host_.rows ? host_.rows->size() - 1 : -1; }
+
+// The articles list of a source opened from Home's News / Blogs page: Back goes to that Home page.
+bool TtaAppActivity::backToHomeFeed() {
+  const apps::NavEntry* top = apps::navTop();
+  if (!top || (top->screen != apps::NavScreen::HomeNews && top->screen != apps::NavScreen::HomeBlogs)) return false;
+  if (apps::navAppOf(appId_.c_str()) != top->app || shownSurface() != tta::Surface::List) return false;
+  onGoHome();
+  return true;
+}
+
 void TtaAppActivity::loop() {
   const bool back = mappedInput.wasReleased(MappedInputManager::Button::Back);
+  if (back && backToHomeFeed()) return;
   if (back && mappedInput.getHeldTime() >= kLongPressMs) {  // long Back: Home, from any app screen
     onGoHome();
     return;
@@ -326,12 +370,21 @@ void TtaAppActivity::loop() {
     if (!host_.exitRequested) return;
   }
   if (mappedInput.wasHomeGesture() || back || host_.exitRequested) {
-    onGoHome(HomeMenuItem::APPS);  // Home 2's Apps row
+    const bool fromHomeFeed = [&] {
+      const apps::NavEntry* top = apps::navTop();
+      return top && (top->screen == apps::NavScreen::HomeNews || top->screen == apps::NavScreen::HomeBlogs);
+    }();
+    if (!fromHomeFeed) apps::navClear();
+    onGoHome(fromHomeFeed ? HomeMenuItem::NONE : HomeMenuItem::APPS);  // Home 2's Apps row
     return;
   }
   if (vm_.loaded() && (permissions_ & tta::kPermInput) != 0) {
     if (handleTouch()) return;
     if (const int32_t id = buttonId(mappedInput)) {
+      if (id == 1 && feedHome() && host_.rows->focus() == feedSyncRow()) {  // "Sync now"
+        activityManager.goToAppFetch(appId_);
+        return;
+      }
       runFrame(id, mappedInput.getHeldTime() >= kLongPressMs ? 1 : 0);  // ttl.h TTL_LONG / TTL_PRESS
     }
   }
@@ -358,9 +411,12 @@ void TtaAppActivity::render(RenderLock&&) {
     value.copy(text, value.size());
     text[value.size()] = '\0';
     switch (item.op) {
-      case tta::DrawOp::Header:
-        GUI.drawHeader(renderer, Rect{0, metrics.topPadding, width, metrics.headerHeight}, text);
-        break;
+      case tta::DrawOp::Header: {
+        const bool named =
+            apps::isFeedApp(appId_) && shownSurface() == tta::Surface::List && list_ && !list_->sourceName().empty();
+        GUI.drawHeader(renderer, Rect{0, metrics.topPadding, width, metrics.headerHeight},
+                       named ? list_->sourceName().c_str() : text);
+      } break;
       case tta::DrawOp::Text:
         renderer.drawText(UI_10_FONT_ID, item.x, item.y, text);
         break;
@@ -378,7 +434,11 @@ void TtaAppActivity::render(RenderLock&&) {
         break;
       }
       case tta::DrawOp::Rows:
-        drawRows(metrics, width);
+        if (feedHome()) {
+          drawFeedHome(metrics, width);
+        } else {
+          drawRows(metrics, width);
+        }
         break;
       case tta::DrawOp::Hints: {
         const char* parts[4] = {"", "", "", ""};
@@ -420,4 +480,132 @@ void TtaAppActivity::drawRows(const ThemeMetrics& metrics, const int width) cons
       renderer, window.area, window.visible,
       rows->focus() < 0 ? -1 : std::max(0, static_cast<int>(rows->focus())) - first,
       [rows, first](const int i) { return rows->label(first + i); }, [](int) { return UIIcon::None; });
+}
+
+namespace {
+constexpr int kFeedRowH = 74;
+constexpr int kFeedSyncH = 64;
+constexpr int kFeedSyncGap = 16;
+constexpr int kSyncIcon[16] = {
+    0x0000, 0x0000, 0x0F90, 0x1070, 0x2070, 0x2000, 0x2000, 0x2000,
+    0x2000, 0x2000, 0x2000, 0x7000, 0x7010, 0x13C0, 0x0000, 0x0000,
+};  // circular arrows, 16x16, 1 = ink
+
+void dottedRule(const GfxRenderer& renderer, const int x, const int y, const int length) {
+  for (int i = 0; i < length; i += 2) renderer.drawPixel(x + i, y, true);
+}
+
+void greyOut(const GfxRenderer& renderer, const int font, const int x, const int y, const char* text) {
+  const int w = renderer.getTextWidth(font, text);
+  const int h = renderer.getLineHeight(font);
+  for (int row = 0; row < h; ++row) {
+    for (int col = (row & 1); col < w; col += 2) renderer.drawPixel(x + col, y + row, false);
+  }
+}
+}  // namespace
+
+Rect TtaAppActivity::feedSyncRect(const ThemeMetrics& metrics, const int width) const {
+  const int bottom = renderer.getScreenHeight() - metrics.buttonHintsHeight - kFeedSyncGap;
+  return Rect{metrics.contentSidePadding, bottom - kFeedSyncH, width - 2 * metrics.contentSidePadding, kFeedSyncH};
+}
+
+namespace {
+struct FeedWindow {
+  int top;
+  int visible;
+  int first;
+  int sources;
+};
+
+FeedWindow feedWindow(const tta::Rows& rows, const ThemeMetrics& metrics, const GfxRenderer& renderer) {
+  const int top = metrics.topPadding + metrics.headerHeight;
+  const int syncTop = renderer.getScreenHeight() - metrics.buttonHintsHeight - kFeedSyncGap - kFeedSyncH;
+  const int visible = std::max(1, (syncTop - kFeedSyncGap - top) / kFeedRowH);
+  const int size = rows.size();
+  // Row 0 is a header ("No news yet.") when there are no sources.
+  const bool empty = size > 0 && rows.type(0) == tta::kRowHeader;
+  const int sources = empty ? 0 : std::max(0, size - 1);
+  const int focus = std::max(0, static_cast<int>(rows.focus()));
+  const int first = sources <= visible ? 0 : std::clamp(focus - visible + 1, 0, sources - visible);
+  return FeedWindow{top, visible, first, sources};
+}
+}  // namespace
+
+int TtaAppActivity::feedRowAt(const ThemeMetrics& metrics, const int width, const int x, const int y) const {
+  const tta::Rows* rows = host_.rows.get();
+  if (!rows || x < 0 || x >= width) return -1;
+  const FeedWindow w = feedWindow(*rows, metrics, renderer);
+  if (y < w.top) return -1;
+  const int i = (y - w.top) / kFeedRowH;
+  if (i >= w.visible || w.first + i >= w.sources) return -1;
+  return w.first + i;
+}
+
+void TtaAppActivity::drawFeedHome(const ThemeMetrics& metrics, const int width) const {
+  const tta::Rows* rows = host_.rows.get();
+  if (!rows) return;
+  const FeedWindow w = feedWindow(*rows, metrics, renderer);
+  const int x = metrics.contentSidePadding;
+  const int right = width - metrics.contentSidePadding;
+  const int focus = static_cast<int>(rows->focus());
+  const bool invert = GUI.homeStyleSelectionInvertsText();
+  constexpr int kNameFont = UI_12_FONT_ID;
+  constexpr int kCountFont = UI_10_FONT_ID;
+  if (w.sources == 0 && rows->size() > 0) {
+    const std::string empty = rows->label(0);
+    renderer.drawText(kNameFont, x + 8, w.top + 24, empty.c_str(), true);
+  }
+  for (int i = w.first; i < w.sources && i < w.first + w.visible; ++i) {
+    const int y = w.top + (i - w.first) * kFeedRowH;
+    const bool focused = i == focus;
+    if (focused) GUI.drawHomeStyleSelection(renderer, Rect{x, y + 4, right - x, kFeedRowH - 8});
+    const bool black = !(focused && invert);
+    const int cy = y + kFeedRowH / 2;
+    // Counter rows read "<name>  <unread>".
+    std::string label = rows->label(i);
+    std::string count = "0";
+    if (const size_t at = label.rfind("  "); at != std::string::npos) {
+      count = label.substr(at + 2);
+      label.resize(at);
+    }
+    const bool unread = count != "0";
+    const int nameH = renderer.getLineHeight(kNameFont);
+    const std::string name = renderer.truncatedText(kNameFont, label.c_str(), right - x - 16 - 64);
+    if (!unread && !focused) {
+      renderer.drawText(kNameFont, x + 12, cy - nameH / 2, name.c_str(), true);
+      greyOut(renderer, kNameFont, x + 12, cy - nameH / 2, name.c_str());
+    } else {
+      renderer.drawText(kNameFont, x + 12, cy - nameH / 2, name.c_str(), black, EpdFontFamily::BOLD);
+    }
+    const int countW = renderer.getTextWidth(kCountFont, count.c_str());
+    const int countH = renderer.getLineHeight(kCountFont);
+    if (!unread) {
+      renderer.drawText(kCountFont, right - 12 - countW - 8, cy - countH / 2, count.c_str(), true);
+      greyOut(renderer, kCountFont, right - 12 - countW - 8, cy - countH / 2, count.c_str());
+    } else {
+      constexpr int h = 30;
+      const int pillW = std::max(h, countW + 18);
+      const int px = right - 12 - pillW;
+      renderer.fillRoundedRect(px, cy - h / 2, pillW, h, h / 2, focused && invert ? Color::White : Color::Black);
+      renderer.drawText(kCountFont, px + (pillW - countW) / 2, cy - countH / 2, count.c_str(), focused && invert);
+    }
+    if (i + 1 < w.sources) dottedRule(renderer, x + 8, y + kFeedRowH - 1, right - x - 16);
+  }
+  // "Sync now" button at the bottom.
+  const Rect b = feedSyncRect(metrics, width);
+  const bool syncFocused = focus == feedSyncRow();
+  renderer.fillRoundedRect(b.x, b.y, b.width, b.height, 8, Color::White);
+  renderer.drawRoundedRect(b.x, b.y, b.width, b.height, syncFocused ? 3 : 2, 8, true);
+  if (syncFocused) renderer.drawRoundedRect(b.x + 4, b.y + 4, b.width - 8, b.height - 8, 1, 6, true);
+  const char* text = "Sync now";
+  const int textW = renderer.getTextWidth(kNameFont, text);
+  const int textH = renderer.getLineHeight(kNameFont);
+  const int iconX = b.x + (b.width - textW - 16 - 10) / 2;
+  const int iconY = b.y + (b.height - 16) / 2;
+  for (int r = 0; r < 16; ++r) {
+    for (int c = 0; c < 16; ++c) {
+      if ((kSyncIcon[r] >> (15 - c)) & 1) renderer.fillRect(iconX + c * 3 / 2, iconY + r * 3 / 2, 2, 2, true);
+    }
+  }
+  renderer.drawText(kNameFont, iconX + 16 * 3 / 2 + 10, b.y + (b.height - textH) / 2, text, true, EpdFontFamily::BOLD);
 }
