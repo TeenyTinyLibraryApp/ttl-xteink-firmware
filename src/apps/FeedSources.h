@@ -43,8 +43,15 @@ NextArticle nextUnreadInSource(const std::vector<ttl::TtlDocIndexEntry>& entries
 // Same, reading the app's index and read list and checking In/ files on the SD card.
 NextArticle nextUnreadArticle(const std::string& appId, const std::string& currentFile);
 
-// True for the feed apps that use the 3-screen layout (sources, articles, reader).
+// True for the feed apps that use the 3-screen layout (sources, articles, reader): News and Blogs by id
+// (installed builds without the flag keep working), or any app whose manifest says "feedApp": true.
 bool isFeedApp(const std::string& appId);
+
+// Pure rule behind isFeedApp (host-tested).
+bool feedAppFrom(const std::string& appId, bool manifestFeedApp);
+
+// Remembers a loaded manifest's flag (called when an app starts), so its screens need no card read.
+void noteFeedApp(const std::string& appId, bool manifestFeedApp);
 
 // Opens the app straight on one source's articles (writes its stored mode / source / row).
 void openFeedSource(const std::string& appId, int source);

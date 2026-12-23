@@ -94,6 +94,7 @@ bool parseManifest(const std::string_view json, Manifest& out) {
   manifest.hasModuleSha = moduleSha[0] != '\0';
   manifest.badgeCount = doc["badge"] == "count";
   manifest.backInApp = doc["back"] == "app";
+  manifest.feedApp = doc["feedApp"].is<bool>() && doc["feedApp"].as<bool>();
   if (manifest.hasModuleSha && !parseHexDigest(moduleSha, manifest.moduleSha)) return false;
   manifest.build = static_cast<uint32_t>(build);
   manifest.minCore = static_cast<uint16_t>(minCore);

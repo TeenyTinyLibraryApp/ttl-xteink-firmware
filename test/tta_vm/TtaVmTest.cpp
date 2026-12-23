@@ -251,6 +251,16 @@ TEST(TtaManifest, ParsesAndClamps) {
   EXPECT_FALSE(tta::parseManifest("not json", m));
 }
 
+TEST(TtaManifest, ReadsFeedAppFlag) {
+  tta::Manifest m;
+  ASSERT_TRUE(tta::parseManifest(R"({"schema":1,"id":"magazine","feedApp":true})", m));
+  EXPECT_TRUE(m.feedApp);
+  ASSERT_TRUE(tta::parseManifest(R"({"schema":1,"id":"news"})", m));
+  EXPECT_FALSE(m.feedApp);
+  ASSERT_TRUE(tta::parseManifest(R"({"schema":1,"id":"lab","feedApp":"yes"})", m));
+  EXPECT_FALSE(m.feedApp);
+}
+
 TEST(TtaManifest, ReadsAllMvpFields) {
   tta::Manifest m;
   ASSERT_TRUE(tta::parseManifest(R"({"schema":1,"id":"click","name":"Click","version":"1.0.0","build":3,

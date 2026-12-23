@@ -24,15 +24,15 @@ FetchContent_MakeAvailable(googletest)
 
 set(REPO_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/..")
 
-# Host tests see the same TTL_VERSION_NUMBER as the firmware build.
+#Host tests see the same TTL_VERSION_NUMBER as the firmware build.
 file(STRINGS "${REPO_ROOT}/platformio.ini" _ttl_ver REGEX "^version = ")
-# A version bump re-runs this configure step, so an existing build dir never tests the old version.
+#A version bump re - runs this configure step, so an existing build dir never tests the old version.
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${REPO_ROOT}/platformio.ini")
 list(GET _ttl_ver 0 _ttl_ver)
 string(REGEX REPLACE "^version = *" "" _ttl_ver "${_ttl_ver}")
 add_compile_definitions(TTL_VERSION_NUMBER="${_ttl_ver}")
 
-# lib/OtShaper, the Indic shaping engine, for tests that shape.
+#lib / OtShaper, the Indic shaping engine, for tests that shape.
 file(GLOB OT_SHAPER_SOURCES ${REPO_ROOT}/lib/OtShaper/*.cpp)
 set(OT_SHAPER_INCLUDE_DIR ${REPO_ROOT}/lib/OtShaper)
 
@@ -105,6 +105,7 @@ add_subdirectory(bmp_to_bmp)
 
 add_subdirectory(sd_card_font)
 add_subdirectory(sd_font_registry)
+add_subdirectory(ttl_ui_fallback)
 add_subdirectory(clipping_preview)
 add_subdirectory(glyph_bitmap)
 add_subdirectory(bmp_stream_writer)

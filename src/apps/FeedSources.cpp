@@ -5,6 +5,10 @@
 
 #include <algorithm>
 
+#if TTA_ENABLED
+#include "tta/TtaRegistry.h"
+#endif
+
 namespace apps {
 
 void feedSourcesFrom(const std::vector<ttl::TtlDocIndexEntry>& entries, const std::vector<std::string>& read,
@@ -52,6 +56,33 @@ NextArticle nextUnreadInSource(const std::vector<ttl::TtlDocIndexEntry>& entries
   return next;
 }
 
-bool isFeedApp(const std::string& appId) { return appId == "news" || appId == "blogs"; }
+bool feedAppFrom(const std::string& appId, const bool manifestFeedApp) {
+  return manifestFeedApp || appId == "news" || appId == "blogs";
+}
+
+namespace {
+// Last manifest flag looked up (the reader asks once per finished article, the app screens on draw).
+std::string notedId;
+bool notedFeed = false;
+bool noted = false;
+}  // namespace
+
+void noteFeedApp(const std::string& appId, const bool manifestFeedApp) {
+  notedId = appId;
+  notedFeed = manifestFeedApp;
+  noted = true;
+}
+
+bool isFeedApp(const std::string& appId) {
+  if (feedAppFrom(appId, false)) return true;
+  if (noted && notedId == appId) return notedFeed;
+  bool flag = false;
+#if TTA_ENABLED
+  tta::Manifest manifest;
+  flag = tta::readManifest(appId, manifest) && manifest.feedApp;
+#endif
+  noteFeedApp(appId, flag);
+  return flag;
+}
 
 }  // namespace apps

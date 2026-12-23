@@ -63,6 +63,23 @@ TEST(NavPath, AppNumbers) {
   EXPECT_FALSE(isFeedApp("lab"));
 }
 
+TEST(FeedApps, GenericFeedAppFlag) {
+  // News and Blogs stay feed apps without the manifest flag (already-installed builds).
+  EXPECT_TRUE(feedAppFrom("news", false));
+  EXPECT_TRUE(feedAppFrom("blogs", false));
+  // Any other app is a feed app only when its manifest says "feedApp": true.
+  EXPECT_TRUE(feedAppFrom("magazine", true));
+  EXPECT_FALSE(feedAppFrom("magazine", false));
+  EXPECT_FALSE(feedAppFrom("lab", false));
+  // Host build: no card, so an unflagged app reads as a non-feed app.
+  EXPECT_FALSE(isFeedApp("magazine"));
+  noteFeedApp("magazine", true);
+  EXPECT_TRUE(isFeedApp("magazine"));
+  noteFeedApp("lab", false);
+  EXPECT_FALSE(isFeedApp("magazine"));  // the note is for another app: looked up again
+  EXPECT_FALSE(isFeedApp("lab"));
+}
+
 TEST(HomePages, FourPagesLeftToRightWithoutWrap) {
   EXPECT_EQ(static_cast<int>(HomePage::Menu), 0);
   EXPECT_EQ(static_cast<int>(HomePage::Reading), 1);

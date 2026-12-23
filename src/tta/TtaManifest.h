@@ -40,6 +40,7 @@ struct Manifest {
   bool hasModuleSha = false;
   bool backInApp = false;      // "back": "app" (core 8): short Back goes to the app as TTL_BTN_BACK
   bool badgeCount = false;     // "badge": "count": the tile badge is an unread count kept until changed
+  bool feedApp = false;        // "feedApp": true: sources Home with Sync now, source header, next unread article
   uint8_t moduleSha[32] = {};  // optional "sha256": hash of the entry module
   VmLimits limits{};
 };

@@ -77,6 +77,7 @@ bool TtaAppActivity::start() {
     return false;
   }
   permissions_ = manifest.permissions;
+  apps::noteFeedApp(appId_, manifest.feedApp);
   vm_.setCallBudget(tta::kInitBudgetMs);
   const bool started = vm_.call(tta::Export::Init);
   vm_.setCallBudget(tta::kCallBudgetMs);

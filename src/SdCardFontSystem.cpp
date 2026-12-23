@@ -21,6 +21,7 @@
 #include "CrossPointSettings.h"
 #include "ReaderFontSizes.h"
 #include "fontIds.h"
+#include "ttl/TtlUiFallback.h"
 
 // Out-of-line ctor/dtor: TtfEpdFont is complete here, so unique_ptr<TtfEpdFont>
 // can be constructed/destroyed. (Declared in the header where it is only
@@ -418,13 +419,8 @@ void SdCardFontSystem::setupUiFallbacks(GfxRenderer& renderer) {
       0x2D30,  // Tifinagh
       0x0259,  // IPA Extensions (ə)
   };
-  bool hasFallbackScript = false;
-  for (const uint32_t cp : kFallbackProbes) {
-    if (readerIt->second.hasCodepoint(cp)) {
-      hasFallbackScript = true;
-      break;
-    }
-  }
+  bool hasFallbackScript = std::any_of(std::begin(kFallbackProbes), std::end(kFallbackProbes),
+                                       [&](const uint32_t cp) { return readerIt->second.hasCodepoint(cp); });
   // Every Indic script too.
   hasFallbackScript = hasFallbackScript ||
                       std::any_of(std::begin(indic::SCRIPTS), std::end(indic::SCRIPTS),
@@ -436,9 +432,12 @@ void SdCardFontSystem::setupUiFallbacks(GfxRenderer& renderer) {
 
   for (size_t i = 0; i < std::size(kUiFontSizes); ++i) {
     const auto& ui = kUiFontSizes[i];
+    // A .cpfont family may ship no file at this exact UI size (e.g. NotoSansTamil from 12 pt up):
+    // use its nearest size. loadFamilyExtraSize reuses an already-loaded font of that size (0 extra RAM).
+    const uint8_t pointSize = ttl::uiFallbackPointSize(*family, ui.pointSize);
     // Use the persisted CSS variant id so UI and reader text share one prewarm set.
-    const int id = variantFontId(manager_.getFontId(familyName), ui.pointSize);
-    const int sdFontId = manager_.loadFamilyExtraSize(*family, renderer, ui.pointSize, id);
+    const int id = variantFontId(manager_.getFontId(familyName), pointSize);
+    const int sdFontId = manager_.loadFamilyExtraSize(*family, renderer, pointSize, id);
     if (sdFontId != 0) {
       cpfontUiIds_[i] = sdFontId;
       renderer.setFallbackFont(ui.fontId, sdFontId);
@@ -478,8 +477,10 @@ void SdCardFontSystem::unloadCpfonts(GfxRenderer& renderer) {
 
 void SdCardFontSystem::clearCpfontUiFallbacks(GfxRenderer& renderer) {
   const int readerId = manager_.getFontId(manager_.currentFamilyName());
-  for (int& id : cpfontUiIds_) {
-    if (id != 0 && id != readerId) {
+  for (size_t i = 0; i < std::size(cpfontUiIds_); ++i) {
+    int& id = cpfontUiIds_[i];
+    // Several UI sizes can share one nearest-size font: unload each font id only once.
+    if (id != 0 && id != readerId && !ttl::cpfontUiIdSeenBefore(cpfontUiIds_, i)) {
       std::erase_if(cpfontVariants_, [id](const CpfontVariant& variant) { return variant.fontId == id; });
       manager_.unloadFont(renderer, id);
     }
@@ -623,21 +624,18 @@ bool SdCardFontSystem::loadVariant(const int fontId) {
   const auto* family = registry_.findFamily(familyName);
   if (!family) return false;
   const int readerFontId = manager_.getFontId(familyName);
-  for (const auto& file : family->files) {
-    if (variantFontId(readerFontId, file.pointSize) == fontId) {
-      return loadCpfontVariant(*family, file.pointSize, fontId);
-    }
-  }
-  return false;
+  const auto file = std::find_if(family->files.begin(), family->files.end(),
+                                 [&](const auto& f) { return variantFontId(readerFontId, f.pointSize) == fontId; });
+  return file != family->files.end() && loadCpfontVariant(*family, file->pointSize, fontId);
 }
 
 bool SdCardFontSystem::loadCpfontVariant(const SdCardFontFamilyInfo& family, const uint8_t pointSize,
                                          const int fontId) {
-  for (auto& variant : cpfontVariants_) {
-    if (variant.fontId == fontId) {
-      variant.lastUse = ++variantClock_;
-      return true;
-    }
+  const auto known = std::find_if(cpfontVariants_.begin(), cpfontVariants_.end(),
+                                  [&](const CpfontVariant& variant) { return variant.fontId == fontId; });
+  if (known != cpfontVariants_.end()) {
+    known->lastUse = ++variantClock_;
+    return true;
   }
   // UI fallback sizes stay resident and must not enter the variant eviction list.
   if (manager_.getFontId(family.name, pointSize) == fontId) return true;
@@ -930,7 +928,9 @@ void SdCardFontSystem::setupTtfUiFallbacks(GfxRenderer& renderer) {
   // variant of ttf_, sharing its FreeType faces without parsing font files or
   // allocating separate FT_Face objects in DRAM.
   static constexpr size_t kUiFallbackMinInternalHeap = 24 * 1024;
-  for (const auto& ui : kUiFontSizes) {
+  int uiFallbackIds[std::size(kUiFontSizes)] = {};
+  for (size_t i = 0; i < std::size(kUiFontSizes); ++i) {
+    const auto& ui = kUiFontSizes[i];
     if (heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM) == 0) {
       const size_t internalFree = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
       if (internalFree < kUiFallbackMinInternalHeap) {
@@ -953,8 +953,23 @@ void SdCardFontSystem::setupTtfUiFallbacks(GfxRenderer& renderer) {
     renderer.insertFont(id, f->family());
     renderer.registerTtfFont(id, f.get());
     renderer.setFallbackFont(ui.fontId, id);
+    uiFallbackIds[i] = id;
     ttfUiIds_.push_back(id);
     ttfUi_.push_back(std::move(f));
+  }
+  // A UI size skipped (low heap, out of memory, load failed) borrows another loaded UI fallback, else the
+  // reader face, so Tamil never shows as '?' diamonds in the 8 pt / 10 pt UI text.
+  for (size_t i = 0; i < std::size(kUiFontSizes); ++i) {
+    if (uiFallbackIds[i] != 0) continue;
+    int borrow = 0;
+    for (const int id : uiFallbackIds) {
+      if (id != 0) {
+        borrow = id;
+        break;
+      }
+    }
+    if (borrow == 0) borrow = ttfFontId_;
+    if (borrow != 0) renderer.setFallbackFont(kUiFontSizes[i].fontId, borrow);
   }
 }
 
