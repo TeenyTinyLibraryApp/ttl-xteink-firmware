@@ -12,6 +12,7 @@
 #include "apps/AppIconBits.h"
 #include "components/FetchCardView.h"
 #include "ttl/TtlOtaSession.h"
+#include "ttl/TtlSyncJob.h"
 #include "ttl/TtlSyncSession.h"
 
 // Full-page TTL Sync job runner: One Sync, firmware check, upload, pairing (started from Settings > Teeny Tiny
@@ -19,10 +20,11 @@
 // Replacing Home frees the reader heap before any TLS call.
 class TtlSyncActivity final : public UiListActivity {
  public:
-  static constexpr uint8_t kJobSync = 1;
-  static constexpr uint8_t kJobUpdate = 2;
-  static constexpr uint8_t kJobUpload = 3;
-  static constexpr uint8_t kJobPair = 4;
+  static constexpr uint8_t kJobSync = ttl::kSyncJobOneSync;
+  static constexpr uint8_t kJobUpdate = ttl::kSyncJobFirmwareCheck;
+  static constexpr uint8_t kJobUpload = ttl::kSyncJobUpload;
+  static constexpr uint8_t kJobPair = ttl::kSyncJobPair;
+  static constexpr uint8_t kJobAppUpdate = ttl::kSyncJobAppUpdate;  // apps leg only, no books or feeds
 
   explicit TtlSyncActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, std::string fetchApp = "",
                            bool fetchResume = false, uint8_t autoStart = 0);
@@ -36,7 +38,7 @@ class TtlSyncActivity final : public UiListActivity {
  private:
   enum class Screen { Busy, Result, Offer, Pair, PairExpired, Items };
   enum class BusyJob { Sync, Check, Install, Pair, Upload };
-  enum class NetJob { Sync, Fetch, Update, Pair, Upload };
+  enum class NetJob { Sync, Fetch, Update, Pair, Upload, AppUpdate };
 
   int listCount() const override;
   void buildScreen(UiScreen& screen) override;
@@ -56,6 +58,8 @@ class TtlSyncActivity final : public UiListActivity {
   }
 
   void startSync();
+  void startAppUpdate();
+  void runAppUpdate();
   void startUploadSystemFiles();
   void runUploadSystemFiles();
   void runSync(bool fetch);
@@ -118,6 +122,7 @@ class TtlSyncActivity final : public UiListActivity {
   bool fetchRun_ = false;
   std::string fetchApp_;  // app fetch run (Deliver Now); empty = the autoStart job
   bool fetchResume_ = false;
+  bool appUpdate_ = false;              // apps-only run: busy heading "Updating"
   uint8_t autoStart_ = 0;               // kJob*: run once on enter
   std::string fetchTitle_;              // the app's name
   std::string fetchHeading_;            // "<name> list" while the first queue runs

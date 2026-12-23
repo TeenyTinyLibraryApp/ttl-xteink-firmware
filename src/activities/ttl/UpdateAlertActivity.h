@@ -26,7 +26,7 @@ class UpdateAlertActivity final : public Activity {
                                                      const std::string& appId);
 
   static bool snoozed(const ttl::TtlUpdate& update);
-  // App offers: pins the build and opens TTL Sync on a sync, which installs it with the usual installer.
+  // App offers: pins the build and opens TTL Sync on an apps-only run, which installs it with the usual installer.
   static void startAppUpdate(const ttl::TtlUpdate& update);
 
   void onEnter() override;

@@ -54,7 +54,7 @@ bool UpdateAlertActivity::snoozed(const ttl::TtlUpdate& update) {
 
 void UpdateAlertActivity::startAppUpdate(const ttl::TtlUpdate& update) {
   ttl::ttlPinApp(update.id, update.build);
-  activityManager.goToTtlSync(TtlSyncActivity::kJobSync);
+  activityManager.goToTtlSync(TtlSyncActivity::kJobAppUpdate);
 }
 
 void UpdateAlertActivity::onEnter() {

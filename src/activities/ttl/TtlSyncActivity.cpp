@@ -31,6 +31,7 @@
 #include "tta/TtaAppHook.h"
 #include "tta/TtaFetchPlan.h"
 #include "tta/TtaRegistry.h"
+#include "ttl/TtlAppSync.h"
 #include "ttl/TtlScriptFont.h"
 #include "ttl/TtlSyncCore.h"
 #include "ttl/TtlSyncLog.h"
@@ -65,6 +66,9 @@ void TtlSyncActivity::onEnter() {
         return;
       case kJobPair:
         startPair();
+        return;
+      case kJobAppUpdate:
+        startAppUpdate();
         return;
       default:
         startSync();
@@ -209,7 +213,9 @@ void TtlSyncActivity::pollCancel() {
 }
 
 // Skip is offered while books or articles are syncing (not for update checks, installs, uploads).
-bool TtlSyncActivity::skipOffered() const { return screen_ == Screen::Busy && busyJob_ == BusyJob::Sync; }
+bool TtlSyncActivity::skipOffered() const {
+  return screen_ == Screen::Busy && busyJob_ == BusyJob::Sync && !appUpdate_;
+}
 
 TtlSyncActivity::Keys TtlSyncActivity::keys() const {
   switch (screen_) {
@@ -353,6 +359,9 @@ void TtlSyncActivity::runNetJob(const NetJob job) {
       return;
     case NetJob::Upload:
       runUploadSystemFiles();
+      return;
+    case NetJob::AppUpdate:
+      runAppUpdate();
       return;
   }
 }
@@ -524,6 +533,78 @@ void TtlSyncActivity::startSync() {
     return;
   }
   connectThen(NetJob::Sync);
+}
+
+// App update: only the apps leg, which installs the build the user pinned. One Sync would also sync books,
+// every feed app (News, Blogs, Magazine) and reading state, which the user did not ask for.
+void TtlSyncActivity::startAppUpdate() {
+  if (!TTL_STORE.hasToken()) {
+    showResult(false, false, "Pair with code");
+    return;
+  }
+  connectThen(NetJob::AppUpdate);
+}
+
+void TtlSyncActivity::runAppUpdate() {
+  {
+    RenderLock lock(*this);
+    screen_ = Screen::Busy;
+    busyJob_ = BusyJob::Sync;
+    appUpdate_ = true;
+    fetchRun_ = false;
+    card_ = {};
+    phase_ = TtlSyncPhase::Manifest;
+    index_ = 0;
+    bookTotal_ = 0;
+    statusTitle_.clear();
+    bytes_ = 0;
+    total_ = 0;
+    cancelRequested_ = false;
+    skipRequested_ = false;
+    goHomeRequested_ = false;
+    lastPaintMs_ = millis();
+  }
+  requestUpdateAndWait();
+
+  TtlSyncRunResult result;
+#if TTA_ENABLED
+  TtlSyncCallbacks callbacks;
+  callbacks.ctx = this;
+  callbacks.cancel = &cancelRequested_;
+  callbacks.releaseMemory = releaseFontCaches;
+  callbacks.onProgress = [](const size_t got, const size_t expected, void* ctx) {
+    auto* self = static_cast<TtlSyncActivity*>(ctx);
+    self->bytes_ = got;
+    self->total_ = expected;
+  };
+  callbacks.pump = [](void* ctx) {
+    auto* self = static_cast<TtlSyncActivity*>(ctx);
+    self->pollCancel();
+    if (millis() - self->lastPaintMs_ >= 5000) {
+      self->lastPaintMs_ = millis();
+      self->requestUpdate(true);
+    }
+  };
+  const TtlAppSyncResult apps = ttlRunAppSync(callbacks, TTL_STORE.token());
+  result.cancelled = apps.cancelled;
+  result.failed = apps.failed;
+  result.message = apps.message;
+  result.ok = apps.failed == 0 && !apps.cancelled;
+  if (apps.unauthorized) {
+    TTL_STORE.setToken("");
+    if (!TTL_STORE.saveToFile()) LOG_ERR("TTL", "Could not clear device token");
+    result.ok = false;
+    result.message = "Pair with code";
+  }
+  // cppcheck-suppress knownConditionTrueFalse
+  if (goHomeRequested_) {
+    onGoHome(HomeMenuItem::SETTINGS_MENU);
+    return;
+  }
+#else
+  result.message = "Not supported";
+#endif
+  showResult(result.ok, result.cancelled, result.message);
 }
 
 void TtlSyncActivity::startUploadSystemFiles() {
@@ -820,7 +901,11 @@ void TtlSyncActivity::render(RenderLock&& lock) {
     const char* heading = "Syncing";
     switch (busyJob_) {
       case BusyJob::Sync:
-        if (phase_ == TtlSyncPhase::Manifest) heading = fetchRun_ ? fetchHeading_.c_str() : "Book list";
+        if (appUpdate_) {
+          heading = "Updating";
+        } else if (phase_ == TtlSyncPhase::Manifest) {
+          heading = fetchRun_ ? fetchHeading_.c_str() : "Book list";
+        }
         break;
       case BusyJob::Check:
         heading = "Checking";

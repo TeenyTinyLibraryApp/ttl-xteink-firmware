@@ -1,0 +1,5 @@
+add_executable(TtlSyncJobTest TtlSyncJobTest.cpp)
+target_include_directories(TtlSyncJobTest PRIVATE ${REPO_ROOT}/src)
+target_compile_definitions(TtlSyncJobTest PRIVATE REPO_ROOT="${REPO_ROOT}")
+target_link_libraries(TtlSyncJobTest PRIVATE crosspoint_test_common GTest::gtest_main)
+gtest_discover_tests(TtlSyncJobTest)
