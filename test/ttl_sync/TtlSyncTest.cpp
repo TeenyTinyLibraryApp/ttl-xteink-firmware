@@ -1111,3 +1111,58 @@ TEST(TtlScriptFont, AnyNeedsTamilFontCoversBookCardAndWidgets) {
   // Tamil in author name only
   EXPECT_TRUE(ttl::ttlAnyNeedsTamilFont({"Story", "\xE0\xAE\x95\xE0\xAE\xB2\xE0\xAF\x8D\xE0\xAE\x95\xE0\xAE\xBF"}));
 }
+
+// ---- v0.19.9: 23 Dec 2026 X4 crash while receiving /api/sync/manifest, and system-file upload http=0 ----
+
+// The manifest body is spooled to SD during TLS and read back once at its exact size after TLS closes, so the
+// payload string never doubles in RAM next to the TLS buffers (bad_alloc -> abort on the fragmented X4 heap).
+TEST(TtlManifest0199, ManifestBodyIsSpooledToSdNotGrownInRam) {
+  const std::string net = repoFile("src/ttl/TtlSyncNet.cpp");
+  const size_t fn = net.find("ManifestFetch fetchManifest(");
+  ASSERT_NE(fn, std::string::npos);
+  const std::string body = net.substr(fn);
+  EXPECT_EQ(body.find("payload.append("), std::string::npos);
+  EXPECT_NE(body.find("Storage.openFileForWrite(\"TTL\", kManifestSpoolPath, spool)"), std::string::npos);
+  EXPECT_NE(body.find("spool.write(data, len) != len"), std::string::npos);
+  const size_t close = body.find("spool.close();");
+  const size_t load = body.find("Storage.readFileToString(\"TTL\", kManifestSpoolPath, maxBytes, payload)");
+  ASSERT_NE(close, std::string::npos);
+  ASSERT_NE(load, std::string::npos);
+  EXPECT_LT(close, load);  // read back only after the download (and its TLS session) is done
+  EXPECT_NE(body.find("if (status == 401)"), std::string::npos);
+  EXPECT_NE(body.find("written + len > maxBytes"), std::string::npos);
+  // The read-back probes the largest free block before allocating, so a fragmented heap fails softly.
+  const std::string hal = repoFile("lib/hal/HalStorage.cpp");
+  const size_t rfs = hal.find("bool HalStorage::readFileToString(");
+  ASSERT_NE(rfs, std::string::npos);
+  EXPECT_NE(hal.substr(rfs, 900).find("heap_caps_get_largest_free_block(MALLOC_CAP_8BIT) < size + 512"),
+            std::string::npos);
+}
+
+// A 38-book manifest like Raja's (~13 KB) still parses after the spool round trip.
+TEST(TtlManifest0199, ThirtyEightBookManifestParses) {
+  std::string json = "[";
+  for (int i = 0; i < 38; ++i) {
+    if (i) json += ",";
+    json += "{\"id\":\"id-" + std::to_string(i) + "\",\"title\":\"Book " + std::to_string(i) +
+            "\",\"author\":\"Author\",\"filename\":\"book-" + std::to_string(i) +
+            ".epub\",\"file_size\":115310,\"download_url\":\"https://teenytinylibrary.app/api/sync/download/x\"}";
+  }
+  json += "]";
+  std::vector<ttl::TtlBook> books;
+  std::string error;
+  ASSERT_TRUE(ttl::ttlParseManifest(json, books, error)) << error;
+  EXPECT_EQ(books.size(), 38u);
+  EXPECT_EQ(books.capacity(), 38u);
+}
+
+// Upload failures with http=0 now say whether DNS, Wi-Fi or the connection failed, and how long the try took.
+TEST(TtlUpload0199, UploadFailureLogsTheNetworkStep) {
+  const std::string activity = repoFile("src/activities/ttl/TtlSyncActivity.cpp");
+  EXPECT_NE(activity.find("std::string uploadFailureDetail(const std::string& url, const uint32_t elapsedMs)"),
+            std::string::npos);
+  EXPECT_NE(activity.find("net=dns-failed"), std::string::npos);
+  EXPECT_NE(activity.find("net=wifi-down"), std::string::npos);
+  EXPECT_NE(activity.find("net=connect/tls-failed"), std::string::npos);
+  EXPECT_NE(activity.find("(status == 0 ? uploadFailureDetail(url, elapsedMs) : \"\")"), std::string::npos);
+}

@@ -4,6 +4,7 @@
 #include "ttl/TtlSyncNet.h"
 
 #include <Arduino.h>
+#include <HalStorage.h>
 
 #include <algorithm>
 #include <cstdio>
@@ -11,6 +12,7 @@
 #include "network/HttpDownloader.h"
 #include "ttl/TtlSyncCore.h"
 #include "ttl/TtlSyncLog.h"
+#include "ttl/TtlSystemFiles.h"
 
 namespace ttlsync {
 
@@ -112,11 +114,31 @@ bool blockFits(const HeapGate& gate, const size_t bytes, const std::string& labe
   return false;
 }
 
+namespace {
+// Scratch file for a JSON list body. The body is spooled to the SD card while the TLS session is open, then read
+// back in one exact allocation after the session is closed (23 Dec 2026 X4 crash, see fetchManifest).
+constexpr const char* kManifestSpoolPath = "/TTL/System/In/manifest.tmp";
+}  // namespace
+
 ManifestFetch fetchManifest(const std::string& url, const std::string& token, std::string& payload, int& status,
                             size_t maxBytes) {
+  // 23 Dec 2026: the X4 aborted (std::string growth -> operator new -> bad_alloc, exceptions off) while the
+  // /api/sync/manifest body (38 books, ~13 KB) was appended chunk by chunk into payload. Doubling growth briefly
+  // needs the old and the new block together, and the largest free block at that sync's start was only 31 KB with
+  // the TLS buffers live. Spooling the body to SD keeps the heap flat during TLS; afterwards the payload is one
+  // resize to the exact size, probed first so a fragmented heap fails softly instead of aborting.
   payload.clear();
   status = 0;
   bool overflow = false;
+  bool writeFailed = false;
+  size_t written = 0;
+  ttl::ttlEnsureSystemFolders();
+  Storage.remove(kManifestSpoolPath);
+  HalFile spool;
+  if (!Storage.openFileForWrite("TTL", kManifestSpoolPath, spool)) {
+    logLine("manifest spool open failed");
+    return ManifestFetch::Failed;
+  }
   HttpDownloader::FetchOptions options;
   options.bearer = token;
   options.accept = "application/json";
@@ -126,18 +148,33 @@ ManifestFetch fetchManifest(const std::string& url, const std::string& token, st
   const bool httpOk = HttpDownloader::fetchUrl(
       url,
       [&](const uint8_t* data, size_t len) {
-        if (payload.size() + len > maxBytes) {
+        if (written + len > maxBytes) {
           overflow = true;
           return false;
         }
-        payload.append(reinterpret_cast<const char*>(data), len);
+        if (spool.write(data, len) != len) {
+          writeFailed = true;
+          return false;
+        }
+        written += len;
         return true;
       },
       options);
-  if (overflow) return ManifestFetch::Failed;
-  if (status == 401) return ManifestFetch::Unauthorized;
-  if (!httpOk) return ManifestFetch::Failed;
-  return ManifestFetch::Ok;
+  spool.close();
+  ManifestFetch result = ManifestFetch::Ok;
+  if (overflow || writeFailed) {
+    result = ManifestFetch::Failed;
+  } else if (status == 401) {
+    result = ManifestFetch::Unauthorized;
+  } else if (!httpOk) {
+    result = ManifestFetch::Failed;
+  } else if (written == 0 || !Storage.readFileToString("TTL", kManifestSpoolPath, maxBytes, payload)) {
+    logLine("manifest read failed bytes=" + std::to_string(written) + " " + heapHint());
+    result = ManifestFetch::Failed;
+  }
+  Storage.remove(kManifestSpoolPath);
+  if (result != ManifestFetch::Ok) payload.clear();
+  return result;
 }
 
 }  // namespace ttlsync

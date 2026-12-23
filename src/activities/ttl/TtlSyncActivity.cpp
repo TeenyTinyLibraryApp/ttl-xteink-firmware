@@ -607,6 +607,45 @@ void TtlSyncActivity::runAppUpdate() {
   showResult(result.ok, result.cancelled, result.message);
 }
 
+namespace {
+// Why a request ended with status 0 (no HTTP reply): DNS, the Wi-Fi link, or the TCP/TLS connection. Status 0 alone
+// hid the cause of the 23 Dec 2026 X4 system-file upload failures (each try ~18-19 s, the lwIP DNS timeout), so the
+// sync log now records the failing step, how long it took, and the Wi-Fi state.
+std::string uploadFailureDetail(const std::string& url, const uint32_t elapsedMs) {
+  std::string host = url;
+  const size_t scheme = host.find("://");
+  if (scheme != std::string::npos) host.erase(0, scheme + 3);
+  host.resize(std::min(host.size(), host.find_first_of("/:?")));
+  char buf[128];
+  const int wifi = static_cast<int>(WiFi.status());
+  const std::string ip = WiFi.localIP().toString().c_str();
+  IPAddress resolved;
+  const uint32_t dnsStart = millis();
+#if defined(SIMULATOR)
+  // The simulator's WiFi stub has no DNS lookup.
+  (void)host;
+  const std::string dnsServer = "-";
+  const bool dnsOk = wifi == WL_CONNECTED;
+#else
+  const std::string dnsServer = WiFi.dnsIP().toString().c_str();
+  const bool dnsOk = wifi == WL_CONNECTED && WiFi.hostByName(host.c_str(), resolved) == 1;
+#endif
+  const uint32_t dnsMs = millis() - dnsStart;
+  if (wifi != WL_CONNECTED) {
+    std::snprintf(buf, sizeof(buf), " %lu ms net=wifi-down wifi=%d", static_cast<unsigned long>(elapsedMs), wifi);
+  } else if (!dnsOk) {
+    std::snprintf(buf, sizeof(buf), " %lu ms net=dns-failed dns=%lu ms ip=%s dnssrv=%s rssi=%d",
+                  static_cast<unsigned long>(elapsedMs), static_cast<unsigned long>(dnsMs), ip.c_str(),
+                  dnsServer.c_str(), static_cast<int>(WiFi.RSSI()));
+  } else {
+    std::snprintf(buf, sizeof(buf), " %lu ms net=connect/tls-failed dns=%lu ms rssi=%d",
+                  static_cast<unsigned long>(elapsedMs), static_cast<unsigned long>(dnsMs),
+                  static_cast<int>(WiFi.RSSI()));
+  }
+  return buf;
+}
+}  // namespace
+
 void TtlSyncActivity::startUploadSystemFiles() {
   if (!TTL_STORE.hasToken()) {
     showResult(false, false, "Pair with code");
@@ -661,10 +700,13 @@ void TtlSyncActivity::runUploadSystemFiles() {
     bool ok = false;
     for (int attempt = 1; attempt <= 2 && !ok; ++attempt) {
       if (attempt == 2 && (status != 0 || !ttlsync::waitForHeapWith(gate, ttlsync::heapReady))) break;
+      const uint32_t startedMs = millis();
       ok = HttpDownloader::postBody(url, body, "text/plain; charset=utf-8", headers, response, &status);
       if (!ok) {
+        const uint32_t elapsedMs = millis() - startedMs;
         ttlsync::logLine("upload " + std::string(file.filename) + " failed try=" + std::to_string(attempt) +
-                         " http=" + std::to_string(status) + " " + ttlsync::heapHint());
+                         " http=" + std::to_string(status) + " " + ttlsync::heapHint() +
+                         (status == 0 ? uploadFailureDetail(url, elapsedMs) : ""));
       }
     }
     if (!ok) {
