@@ -21,6 +21,10 @@ static int32_t fhReadCount;
 static uint32_t fhSeed;      // widget pick: a different unread post on each scan
 static char fhOpenName[64];  // Out/_open.txt: the post the reader closed part-read, and how far (1..99 %)
 static int32_t fhOpenLen, fhOpenPct;
+static int32_t fhCont;       // 1: Home shows the Continue Reading row (last article the reader closed)
+static int32_t fhContSource, fhContRow, fhContPct;
+static char fhLastName[64];
+static int32_t fhLastLen, fhLastPct;
 
 // Field k of the index line just read; its length (0 when missing).
 FEED_FN int32_t fhField(int32_t k, const char** s) {
@@ -135,11 +139,142 @@ FEED_FN void fhScanIndex(int32_t widget) {
   }
 }
 
+
+// Last article the reader closed, Out/_open.txt "<file>\t<percent>", including a finished one (0 or 100).
+FEED_FN void fhReadLast(void) {
+  fhLastLen = fhLastPct = 0;
+  readOpen(TTL_STR("_open.txt"), 1);
+  if (nextLine() <= 0) return;
+  const char *name, *pct;
+  const int32_t nn = fhField(0, &name), pn = fhField(1, &pct);
+  if (nn <= 0 || nn > (int32_t)sizeof(fhLastName)) return;
+  int32_t percent = 0;
+  for (int32_t i = 0; i < pn && pct[i] >= '0' && pct[i] <= '9' && percent < 100; ++i)
+    percent = percent * 10 + (pct[i] - '0');
+  for (int32_t i = 0; i < nn; ++i) fhLastName[i] = name[i];
+  fhLastLen = nn;
+  fhLastPct = percent;
+}
+
+// Toc row of fhLastName inside its source, matching DocListView::setCursor (section headings when 2+ sections).
+FEED_FN void fhFindContinue(void) {
+  fhCont = 0;
+  fhContSource = fhContRow = fhContPct = 0;
+  if (fhLastLen <= 0) return;
+  int32_t groups = 0;
+  uint32_t hashes[FH_MAX_SOURCES];
+  int32_t targetGroup = -1, targetSeen = -1;
+  char targetSection[48];
+  int32_t targetSectionLen = 0;
+  readOpen(TTL_STR("_index.tsv"), 1);
+  int32_t len;
+  while ((len = nextLine()) >= 0) {
+    if (len <= 0 || line[0] == '#') continue;
+    const char *name, *src, *section;
+    const int32_t nn = fhField(0, &name), sn = fhField(1, &src), secn = fhField(2, &section);
+    if (nn <= 0) continue;
+    const uint32_t h = fnv(src, sn);
+    int32_t g = 0;
+    while (g < groups && hashes[g] != h) ++g;
+    if (g == groups) {
+      if (groups == FH_MAX_SOURCES) continue;
+      hashes[groups++] = h;
+    }
+    if (same(name, nn, fhLastName, fhLastLen)) {
+      targetGroup = g;
+      targetSectionLen = secn < (int32_t)sizeof(targetSection) ? secn : (int32_t)sizeof(targetSection);
+      for (int32_t i = 0; i < targetSectionLen; ++i) targetSection[i] = section[i];
+    }
+  }
+  if (targetGroup < 0) return;
+
+  uint32_t sections[16];
+  int32_t sectionCount = 0;
+  int32_t seen = 0;
+  readOpen(TTL_STR("_index.tsv"), 1);
+  while ((len = nextLine()) >= 0) {
+    if (len <= 0 || line[0] == '#') continue;
+    const char *name, *src, *section;
+    const int32_t nn = fhField(0, &name), sn = fhField(1, &src), secn = fhField(2, &section);
+    if (nn <= 0) continue;
+    const uint32_t h = fnv(src, sn);
+    int32_t g = 0;
+    while (g < groups && hashes[g] != h) ++g;
+    if (g != targetGroup) continue;
+    const uint32_t sh = fnv(section, secn);
+    int32_t k = 0;
+    while (k < sectionCount && sections[k] != sh) ++k;
+    if (k == sectionCount && sectionCount < 16) sections[sectionCount++] = sh;
+    if (same(name, nn, fhLastName, fhLastLen)) targetSeen = seen;
+    ++seen;
+  }
+  if (targetSeen < 0) return;
+  int32_t row = targetSeen;
+  if (sectionCount >= 2) {
+    // Headings regroup articles by section, in first-seen section order.
+    row = 0;
+    for (int32_t s = 0; s < sectionCount; ++s) {
+      ++row;  // heading
+      readOpen(TTL_STR("_index.tsv"), 1);
+      while ((len = nextLine()) >= 0) {
+        if (len <= 0 || line[0] == '#') continue;
+        const char *name, *src, *section;
+        const int32_t nn = fhField(0, &name), sn = fhField(1, &src), secn = fhField(2, &section);
+        if (nn <= 0) continue;
+        int32_t g = 0;
+        const uint32_t h = fnv(src, sn);
+        while (g < groups && hashes[g] != h) ++g;
+        if (g != targetGroup || fnv(section, secn) != sections[s]) continue;
+        if (same(name, nn, fhLastName, fhLastLen)) {
+          fhContSource = targetGroup;
+          fhContRow = row;
+          fhContPct = fhLastPct;
+          fhCont = 1;
+          return;
+        }
+        ++row;
+      }
+    }
+    return;
+  }
+  fhContSource = targetGroup;
+  fhContRow = row;
+  fhContPct = fhLastPct;
+  fhCont = 1;
+}
+
+FEED_FN void fhOpenContinue(void) {
+  fhMode = FH_POSTS;
+  ttl_store_set(TTL_STR("m"), FH_POSTS);
+  ttl_store_set(TTL_STR("src"), fhContSource);
+  ttl_store_set(TTL_STR("row"), fhContRow);
+  ttl_view_open(TTL_STR("_index.tsv"), fhContSource, fhContRow);
+  ttl_view_doc();
+}
+
 FEED_FN void fhShowHome(const char* empty, int32_t emptyLen) {
   fhMode = FH_HOME;
   ttl_store_set(TTL_STR("m"), FH_HOME);
   fhScanIndex(0);
+  fhReadLast();
+  fhFindContinue();
   ttl_rows_clear();
+  if (fhCont) {
+    readOpen(TTL_STR("_index.tsv"), 1);
+    int32_t len;
+    const char* title = "";
+    int32_t tn = 0;
+    while ((len = nextLine()) >= 0) {
+      if (len <= 0 || line[0] == '#') continue;
+      const char* name;
+      const int32_t nn = fhField(0, &name);
+      if (nn > 0 && same(name, nn, fhLastName, fhLastLen)) {
+        tn = fhField(3, &title);
+        break;
+      }
+    }
+    ttl_rows_add(TTL_ROW_PROGRESS, fhContPct, 100, title, fhFit(title, tn));
+  }
   if (fhGroups == 0) ttl_rows_add(TTL_ROW_HEADER, 0, 0, empty, emptyLen);
   for (int32_t g = 0; g < fhGroups; ++g) {
     readOpen(TTL_STR("_index.tsv"), 1);
@@ -168,7 +303,12 @@ FEED_FN void fhButton(int32_t id, int32_t isLong, const char* empty, int32_t emp
   if (fhMode == FH_HOME) {  // the firmware moves the rows focus
     const int32_t focus = ttl_rows_get(TTL_ROWS_FOCUS);
     if (id == TTL_BTN_BACK) ttl_exit();
-    if (id == TTL_BTN_CONFIRM && focus >= 0 && focus < fhGroups) fhOpenPosts(focus, 0);
+    if (id == TTL_BTN_CONFIRM && fhCont && focus == 0) {
+      fhOpenContinue();
+      return;
+    }
+    const int32_t source = fhCont ? focus - 1 : focus;
+    if (id == TTL_BTN_CONFIRM && source >= 0 && source < fhGroups) fhOpenPosts(source, 0);
     return;
   }
   switch (id) {

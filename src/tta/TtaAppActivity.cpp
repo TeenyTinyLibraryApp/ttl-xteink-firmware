@@ -516,19 +516,74 @@ struct FeedWindow {
   int visible;
   int first;
   int sources;
+  int cont;
+  int listTop;
 };
+
+bool feedHasContinue(const tta::Rows& rows) {
+  return rows.size() > 1 && rows.type(0) == tta::kRowProgress;
+}
 
 FeedWindow feedWindow(const tta::Rows& rows, const ThemeMetrics& metrics, const GfxRenderer& renderer) {
   const int top = metrics.topPadding + metrics.headerHeight;
   const int syncTop = renderer.getScreenHeight() - metrics.buttonHintsHeight - kFeedSyncGap - kFeedSyncH;
-  const int visible = std::max(1, (syncTop - kFeedSyncGap - top) / kFeedRowH);
+  const int cont = feedHasContinue(rows) ? 1 : 0;
+  constexpr int kCardH = 168;
+  constexpr int kSourcesLabelH = 28;
+  const int listTop = cont ? top + 8 + kCardH + kSourcesLabelH : top;
+  const int visible = std::max(1, (syncTop - kFeedSyncGap - listTop) / kFeedRowH);
   const int size = rows.size();
-  // Row 0 is a header ("No news yet.") when there are no sources.
   const bool empty = size > 0 && rows.type(0) == tta::kRowHeader;
-  const int sources = empty ? 0 : std::max(0, size - 1);
+  const int sources = empty ? 0 : std::max(0, size - 1 - cont);
   const int focus = std::max(0, static_cast<int>(rows.focus()));
-  const int first = sources <= visible ? 0 : std::clamp(focus - visible + 1, 0, sources - visible);
-  return FeedWindow{top, visible, first, sources};
+  const int focusSource = std::max(0, focus - cont);
+  const int first = sources <= visible ? 0 : std::clamp(focusSource - visible + 1, 0, sources - visible);
+  return FeedWindow{top, visible, first, sources, cont, listTop};
+}
+
+void feedContinueMeta(const std::string& appId, std::string& title, std::string& source) {
+  title.clear();
+  source.clear();
+  std::unique_ptr<uint8_t[]> data;
+  uint32_t size = 0;
+  if (!tta::readFile(tta::appPath(appId, "Out", "_open.txt"), 96, data, size, true)) return;
+  std::string open(reinterpret_cast<const char*>(data.get()), size);
+  const size_t tab = open.find('\t');
+  std::string file = open.substr(0, tab == std::string::npos ? open.size() : tab);
+  while (!file.empty() && (file.back() == '\n' || file.back() == '\r')) file.pop_back();
+  if (file.empty()) return;
+  if (!tta::readFile(tta::appPath(appId, "Out", "_index.tsv"), 48 * 1024, data, size, true)) return;
+  const std::string_view index(reinterpret_cast<const char*>(data.get()), size);
+  size_t pos = 0;
+  while (pos < index.size()) {
+    size_t end = index.find('\n', pos);
+    if (end == std::string_view::npos) end = index.size();
+    std::string_view line = index.substr(pos, end - pos);
+    pos = end + 1;
+    if (!line.empty() && line.back() == '\r') line.remove_suffix(1);
+    if (line.empty() || line.front() == '#') continue;
+    const size_t t1 = line.find('\t');
+    if (t1 == std::string_view::npos || line.substr(0, t1) != file) continue;
+    const size_t t2 = line.find('\t', t1 + 1);
+    if (t2 == std::string_view::npos) return;
+    source.assign(line.substr(t1 + 1, t2 - t1 - 1));
+    const size_t t3 = line.find('\t', t2 + 1);
+    if (t3 == std::string_view::npos) return;
+    const size_t t4 = line.find('\t', t3 + 1);
+    const size_t titleEnd = t4 == std::string_view::npos ? line.size() : t4;
+    title.assign(line.substr(t3 + 1, titleEnd - t3 - 1));
+    return;
+  }
+}
+
+int feedPercent(const std::string& label) {
+  const size_t slash = label.rfind('/');
+  if (slash == std::string::npos || slash == 0) return 0;
+  size_t i = slash;
+  while (i > 0 && label[i - 1] >= '0' && label[i - 1] <= '9') --i;
+  int value = 0;
+  for (; i < slash; ++i) value = value * 10 + (label[i] - '0');
+  return std::clamp(value, 0, 100);
 }
 }  // namespace
 
@@ -536,10 +591,11 @@ int TtaAppActivity::feedRowAt(const ThemeMetrics& metrics, const int width, cons
   const tta::Rows* rows = host_.rows.get();
   if (!rows || x < 0 || x >= width) return -1;
   const FeedWindow w = feedWindow(*rows, metrics, renderer);
-  if (y < w.top) return -1;
-  const int i = (y - w.top) / kFeedRowH;
+  if (w.cont && y >= w.top && y < w.top + 8 + 168) return 0;
+  if (y < w.listTop) return -1;
+  const int i = (y - w.listTop) / kFeedRowH;
   if (i >= w.visible || w.first + i >= w.sources) return -1;
-  return w.first + i;
+  return w.cont + w.first + i;
 }
 
 void TtaAppActivity::drawFeedHome(const ThemeMetrics& metrics, const int width) const {
@@ -552,18 +608,58 @@ void TtaAppActivity::drawFeedHome(const ThemeMetrics& metrics, const int width) 
   const bool invert = GUI.homeStyleSelectionInvertsText();
   constexpr int kNameFont = UI_12_FONT_ID;
   constexpr int kCountFont = UI_10_FONT_ID;
-  if (w.sources == 0 && rows->size() > 0) {
+  if (w.cont) {
+    constexpr int kCardH = 168;
+    const int cardY = w.top + 8;
+    const bool cardFocused = focus == 0;
+    if (cardFocused) GUI.drawHomeStyleSelection(renderer, Rect{x, cardY, right - x, kCardH});
+    renderer.drawRoundedRect(x, cardY, right - x, kCardH, 2, 12, true);
+    renderer.drawText(SMALL_FONT_ID, x + 16, cardY + 12, "CONTINUE READING", true);
+    std::string title, source;
+    feedContinueMeta(appId_, title, source);
+    if (title.empty()) {
+      title = rows->label(0);
+      const size_t cut = title.rfind("  [");
+      if (cut != std::string::npos) title.resize(cut);
+    }
+    const int textW = right - x - 32;
+    const auto lines = renderer.wrappedText(UI_12_FONT_ID, title.c_str(), textW, 2, EpdFontFamily::BOLD);
+    const int titleH = renderer.getLineHeight(UI_12_FONT_ID);
+    int ty = cardY + 40;
+    for (const auto& line : lines) {
+      renderer.drawText(UI_12_FONT_ID, x + 16, ty, line.c_str(), true, EpdFontFamily::BOLD);
+      ty += titleH;
+    }
+    if (!source.empty()) {
+      const std::string src = renderer.truncatedText(UI_10_FONT_ID, source.c_str(), textW);
+      renderer.drawText(UI_10_FONT_ID, x + 16, ty + 2, src.c_str(), true);
+    }
+    const int pct = feedPercent(rows->label(0));
+    char pctText[8];
+    std::snprintf(pctText, sizeof(pctText), "%d%%", pct);
+    const int pctW = renderer.getTextWidth(UI_10_FONT_ID, pctText, EpdFontFamily::BOLD);
+    const int barY = cardY + kCardH - 28;
+    const int barX = x + 16;
+    const int barW = right - x - 32 - pctW - 12;
+    renderer.drawRoundedRect(barX, barY, barW, 12, 1, 6, true);
+    const int fill = std::max(0, (barW - 4) * pct / 100);
+    if (fill > 0) renderer.fillRoundedRect(barX + 2, barY + 2, fill, 8, 4, Color::Black);
+    renderer.drawText(UI_10_FONT_ID, right - 16 - pctW, barY - 4, pctText, true, EpdFontFamily::BOLD);
+    const char* group = appId_ == "blogs" ? "BLOGS" : appId_ == "magazine" ? "ISSUES" : "SOURCES";
+    renderer.drawText(SMALL_FONT_ID, x + 4, cardY + kCardH + 8, group, true);
+  }
+  if (w.sources == 0 && rows->size() > 0 && !w.cont) {
     const std::string empty = rows->label(0);
     renderer.drawText(kNameFont, x + 8, w.top + 24, empty.c_str(), true);
   }
   for (int i = w.first; i < w.sources && i < w.first + w.visible; ++i) {
-    const int y = w.top + (i - w.first) * kFeedRowH;
-    const bool focused = i == focus;
+    const int y = w.listTop + (i - w.first) * kFeedRowH;
+    const bool focused = w.cont + i == focus;
     if (focused) GUI.drawHomeStyleSelection(renderer, Rect{x, y + 4, right - x, kFeedRowH - 8});
     const bool black = !(focused && invert);
     const int cy = y + kFeedRowH / 2;
     // Counter rows read "<name>  <unread>".
-    std::string label = rows->label(i);
+    std::string label = rows->label(w.cont + i);
     std::string count = "0";
     if (const size_t at = label.rfind("  "); at != std::string::npos) {
       count = label.substr(at + 2);
