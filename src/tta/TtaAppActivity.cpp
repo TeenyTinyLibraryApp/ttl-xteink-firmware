@@ -520,9 +520,7 @@ struct FeedWindow {
   int listTop;
 };
 
-bool feedHasContinue(const tta::Rows& rows) {
-  return rows.size() > 1 && rows.type(0) == tta::kRowProgress;
-}
+bool feedHasContinue(const tta::Rows& rows) { return rows.size() > 1 && rows.type(0) == tta::kRowProgress; }
 
 FeedWindow feedWindow(const tta::Rows& rows, const ThemeMetrics& metrics, const GfxRenderer& renderer) {
   const int top = metrics.topPadding + metrics.headerHeight;

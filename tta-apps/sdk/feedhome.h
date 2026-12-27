@@ -21,7 +21,7 @@ static int32_t fhReadCount;
 static uint32_t fhSeed;      // widget pick: a different unread post on each scan
 static char fhOpenName[64];  // Out/_open.txt: the post the reader closed part-read, and how far (1..99 %)
 static int32_t fhOpenLen, fhOpenPct;
-static int32_t fhCont;       // 1: Home shows the Continue Reading row (last article the reader closed)
+static int32_t fhCont;  // 1: Home shows the Continue Reading row (last article the reader closed)
 static int32_t fhContSource, fhContRow, fhContPct;
 static char fhLastName[64];
 static int32_t fhLastLen, fhLastPct;
@@ -138,7 +138,6 @@ FEED_FN void fhScanIndex(int32_t widget) {
     fhWriteWidget(pick >= 0 ? pick : any, 0);
   }
 }
-
 
 // Last article the reader closed, Out/_open.txt "<file>\t<percent>", including a finished one (0 or 100).
 FEED_FN void fhReadLast(void) {
