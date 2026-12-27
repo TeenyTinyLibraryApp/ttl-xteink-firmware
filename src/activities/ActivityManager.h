@@ -26,7 +26,10 @@ enum class HomeMenuItem {
   PLUGINS,
   OPDS_BROWSER,
   FILE_TRANSFER,
-  TTL,       // Teeny Tiny Library tile (sync screen)
+  TTL,   // Teeny Tiny Library button (TTL Home screen)
+  NEWS,  // 0.20.0 Home entries
+  BLOGS,
+  MAGAZINE,
   APPS,      // Home 2's Apps row (apps/AppsLauncherActivity)
   WIDGET_1,  // Home widgets: one unread article of an app (apps/AppRegistry)
   WIDGET_2,
@@ -107,6 +110,7 @@ class ActivityManager {
   void goToBrowser();
   void goToPlugins();
   void goToTtlSync(uint8_t job);  // TtlSyncActivity::kJob*
+  void goToTtlHome();             // 0.20.0 TTL Home screen
   void goToAppsLauncher();        // Home 2 > Apps: the installed apps, read-only
 #if TTA_ENABLED
   void goToTtaApp(std::string appId);  // back from a document the app opened, or News from Home

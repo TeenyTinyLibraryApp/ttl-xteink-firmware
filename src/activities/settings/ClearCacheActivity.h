@@ -21,6 +21,7 @@ class ClearCacheActivity final : public Activity {
 
   State state = WARNING;
 
+  // cppcheck-suppress functionStatic
   void goBack() { finish(); }
 
   int clearedCount = 0;

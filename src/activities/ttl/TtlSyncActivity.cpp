@@ -22,6 +22,7 @@
 #include "MappedInputManager.h"
 #include "SilentRestart.h"
 #include "activities/network/WifiSelectionActivity.h"
+#include "activities/ttl/TtlHomeActivity.h"
 #include "apps/AppIcon.h"
 #include "components/BigText.h"
 #include "components/TouchActionBar.h"
@@ -793,6 +794,7 @@ void TtlSyncActivity::runSync(const bool fetch) {
     delay(30);
     silentRestartToApp();
   }
+  if (result.ok && !fetch) ttlNoteSyncDone();  // 0.20.0 TTL Home: last sync time
   if (!result.cancelled && !result.items.empty()) {
     // A book sync lists the books it just saved (fetch runs list none).
     showItems("New books", std::move(result.items));

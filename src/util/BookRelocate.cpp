@@ -9,7 +9,6 @@
 #include "ClippingStore.h"
 #include "CrossPointState.h"
 #include "RecentBooksStore.h"
-#include "sync/SyncEngine.h"
 #include "util/BookmarkUtil.h"
 
 std::string epubCachePathFor(const std::string& path) {
@@ -62,7 +61,6 @@ bool relocateBookWithState(const std::string& srcPath, const std::string& dstPat
   }
 
   RECENT_BOOKS.updatePath(srcPath, dstPath, oldCachePath, cacheMoved ? newCachePath : oldCachePath);
-  syncEngine::sleepBookMoved(srcPath, dstPath);
   if (APP_STATE.openEpubPath == srcPath) {
     APP_STATE.openEpubPath = dstPath;
     APP_STATE.saveToFile();

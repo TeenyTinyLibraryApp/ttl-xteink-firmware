@@ -27,7 +27,6 @@
 #endif
 #include "boot_sleep/BootActivity.h"
 #include "boot_sleep/SleepActivity.h"
-#include "browser/OpdsBookBrowserActivity.h"
 #include "components/HeaderBackTapTarget.h"
 #include "components/UiAppHelpers.h"
 #include "home/CrashActivity.h"
@@ -36,11 +35,10 @@
 #include "library/LibraryListActivity.h"
 #include "network/CrossPointWebServerActivity.h"
 #include "network/UsbDriveActivity.h"
-#include "plugins/PluginCatalogActivity.h"
 #include "reader/ReaderActivity.h"
 #include "reader/RemoteTurnGate.h"
-#include "settings/OpdsServerListActivity.h"
 #include "settings/SettingsListActivity.h"
+#include "ttl/TtlHomeActivity.h"
 #include "ttl/TtlSyncActivity.h"
 #include "ttl/TtlSystemFiles.h"
 #include "ttl/UpdateAlertActivity.h"
@@ -340,17 +338,20 @@ void ActivityManager::goToLibrary() {
 }
 
 void ActivityManager::goToBrowser() {
-  const auto& servers = OPDS_STORE.getServers();
-  // Skip the server picker when there's only one server configured
-  if (servers.size() == 1) {
-    replaceActivity(std::make_unique<OpdsBookBrowserActivity>(renderer, mappedInput, servers[0]));
-  } else {
-    replaceActivity(std::make_unique<OpdsServerListActivity>(renderer, mappedInput, true));
-  }
+  goHome();  // TTL 0.20.0: OPDS browser removed
 }
 
 void ActivityManager::goToPlugins() {
-  replaceActivity(std::make_unique<PluginCatalogActivity>(renderer, mappedInput, /*rootMode=*/true));
+  goHome();  // TTL 0.20.0: SD plugins removed
+}
+
+void ActivityManager::goToTtlHome() {
+  auto activity = makeUniqueNoThrow<TtlHomeActivity>(renderer, mappedInput);
+  if (!activity) {
+    LOG_ERR("ACT", "OOM: TTL home");
+    return;
+  }
+  replaceActivity(std::move(activity));
 }
 
 void ActivityManager::goToTtlSync(const uint8_t autoStart) {

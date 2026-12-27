@@ -18,7 +18,6 @@
 #include "ReaderUtils.h"
 #include "RecentBooksStore.h"
 #include "SdCardFontSystem.h"
-#include "XtcReaderActivity.h"
 #include "activities/RenderLock.h"
 #include "sync/ReadingSessionLog.h"
 #include "ttl/TtlScriptFont.h"
@@ -46,9 +45,8 @@ std::unique_ptr<ReaderActivity> ReaderActivity::create(GfxRenderer& renderer, Ma
                                                        std::string path, const bool allowFastInitialRefresh) {
   // ActivityManager requires heap ownership; each branch allocates exactly one screen-lifetime object.
   std::unique_ptr<ReaderActivity> activity;
-  if (FsHelpers::hasXtcExtension(path)) {
-    activity = makeUniqueNoThrow<XtcReaderActivity>(renderer, mappedInput, std::move(path), allowFastInitialRefresh);
-  } else {
+  // TTL 0.20.0: the XTC reader is removed; an .xtc file opens nothing.
+  if (!FsHelpers::hasXtcExtension(path)) {
     activity = makeUniqueNoThrow<EpubReaderActivity>(renderer, mappedInput, std::move(path), allowFastInitialRefresh);
   }
 
@@ -171,9 +169,7 @@ void ReaderActivity::flushReaderSession() {
   const bool subscribed = pluginevents::anySubscriber(pluginevents::Event::ReaderSession);
   const bool binaryMatch = KOREADER_STORE.getMatchMethod() == DocumentMatchMethod::BINARY;
   const std::string document = (subscribed || binaryMatch) ? KOReaderDocumentId::calculate(bookPath) : std::string();
-  readingSessionLog::append(binaryMatch ? document : KOReaderDocumentId::calculateFromFilename(bookPath), bookPath,
-                            getBookTitle(), readerSession.startTime(), readerSession.durationSeconds(),
-                            readerSession.startProgressBp(), readerSession.endProgressBp());
+  // TTL 0.20.0: KOReader reading-session log removed
 
   const bool validDocument =
       document.size() == 32 && std::all_of(document.begin(), document.end(), [](const unsigned char c) {

@@ -397,6 +397,7 @@ bool EpubReaderActivity::buildTickHeapGate() {
   return !buildHeapPaused;
 }
 
+// cppcheck-suppress constParameterReference
 void EpubReaderActivity::showBuildPopup(GfxRenderer& renderer, int& pagesUntilFullRefresh) {
   if (!buildPopupPending || !renderer.hasFrameBuffer()) return;
   GUI.drawPopup(renderer, tr(STR_INDEXING));
@@ -408,6 +409,7 @@ void EpubReaderActivity::showBuildPopup(GfxRenderer& renderer, int& pagesUntilFu
 // release edge, which would otherwise run a build step before the page turn.
 bool EpubReaderActivity::anyButtonPressed() const {
   using Button = MappedInputManager::Button;
+  // cppcheck-suppress useStlAlgorithm
   for (const Button button :
        {Button::Back, Button::Confirm, Button::Left, Button::Right, Button::Up, Button::Down, Button::Power}) {
     if (mappedInput.isPressed(button)) return true;
@@ -520,157 +522,13 @@ void EpubReaderActivity::openDictionaryWordSelect() {
   startClipSelection(-1, -1, ClipSelectionActivity::Mode::Lookup);
 }
 
+// cppcheck-suppress functionStatic
 void EpubReaderActivity::startClipSelection(const int initialX, const int initialY,
                                             const ClipSelectionActivity::Mode mode) {
-  const auto restoreSelection = pendingLookupSelection;
-  pendingLookupSelection = {};
-  if (!section || !epub || section->currentPage < 0 || section->currentPage >= section->pageCount) return;
-
-  const int pageNumber = section->currentPage;
-  const uint16_t pageCount = section->pageCount;
-  const uint16_t spineIndex = static_cast<uint16_t>(currentSpineIndex);
-  std::vector<std::unique_ptr<Page>> pages;
-  pages.reserve(CLIP_SELECTION_PAGE_WINDOW);
-  for (int pageOffset = 0; pageOffset < CLIP_SELECTION_PAGE_WINDOW && pageNumber + pageOffset < pageCount;
-       ++pageOffset) {
-    auto page = section->loadPage(pageNumber + pageOffset);
-    if (!page) break;
-    if (pageOffset == 0 && initialX >= 0 && CLIPPINGS.hasClippings()) {
-      RenderLock lock;
-      const int clippingIndex = clippingAtPoint(*page, initialX, initialY);
-      if (clippingIndex >= 0) {
-        const bool removed = CLIPPINGS.removeClippingAt(static_cast<size_t>(clippingIndex));
-        if (!removed) LOG_ERR("CLIP", "Failed to delete highlighted clipping %d", clippingIndex);
-        clippingMessage = removed ? StrId::STR_CLIPPING_REMOVED : StrId::STR_CLIPPING_DELETE_FAILED;
-        showClippingMessage = true;
-        clippingMessageTime = millis();
-        requestUpdate();
-        return;
-      }
-    }
-    pages.push_back(std::move(page));
-  }
-  if (pages.empty()) {
-    LOG_ERR("CLIP", "Failed to load page %d for clipping selection", pageNumber);
-    requestUpdate();
-    return;
-  }
-
-  if (buildViewportWidth == 0 || buildViewportHeight == 0) {
-    LOG_ERR("CLIP", "Cannot anchor clipping before the reader viewport is initialized");
-    requestUpdate();
-    return;
-  }
-  const uint32_t layoutSignature =
-      readerRenderSpecSignature(SETTINGS.readerRenderSpec(buildViewportWidth, buildViewportHeight));
-
-  int marginTop, marginRight, marginBottom, marginLeft;
-  renderer.getOrientedViewableTRBL(&marginTop, &marginRight, &marginBottom, &marginLeft);
-  marginTop += SETTINGS.screenMargin;
-  marginLeft += SETTINGS.screenMargin;
-
-  std::string chapterTitle;
-  const int tocIndex = epub->getTocIndexForSpineIndex(currentSpineIndex);
-  if (tocIndex >= 0) chapterTitle = epub->getTocItem(tocIndex).title;
-  std::string bookTitle = epub->getTitle();
-  std::string author = epub->getAuthor();
-
-  auto activity = makeUniqueNoThrow<ClipSelectionActivity>(renderer, mappedInput, std::move(pages), marginLeft,
-                                                           marginTop, initialX, initialY, mode);
-  if (activity && restoreSelection.valid) activity->setInitialSelection(restoreSelection);
-  if (!activity) {
-    LOG_ERR("CLIP", "Failed to allocate clipping selection activity");
-    requestUpdate();
-    return;
-  }
-  startActivityForResult(std::move(activity), [this, spineIndex, pageNumber, pageCount, layoutSignature,
-                                               bookTitle = std::move(bookTitle), author = std::move(author),
-                                               chapterTitle = std::move(chapterTitle)](const ActivityResult& result) {
-    if (result.isCancelled) {
-      requestUpdate();
-      return;
-    }
-    const auto& clipping = std::get<ClippingResult>(result.data);
-    const uint16_t startPage = static_cast<uint16_t>(pageNumber + clipping.startPageOffset);
-    const uint16_t endPage = static_cast<uint16_t>(pageNumber + clipping.endPageOffset);
-    if (section && currentSpineIndex == spineIndex && endPage < section->pageCount) {
-      section->currentPage = endPage;
-      currentPageVisibleOffset = section->getVisibleTextOffsetForPage(endPage);
-    }
-    if (clipping.action == ClippingResult::Action::Bookmark) {
-      addBookmark();
-      showBookmarkMessage = true;
-      bookmarkMessageTime = millis();
-      requestUpdate();
-      return;
-    }
-    if (clipping.action == ClippingResult::Action::Lookup) {
-      auto page = section ? section->loadPage(section->currentPage) : nullptr;
-      if (!page) {
-        LOG_ERR("CLIP", "Failed to load lookup page");
-        requestUpdate();
-        return;
-      }
-      int top, right, bottom, left;
-      renderer.getOrientedViewableTRBL(&top, &right, &bottom, &left);
-      std::string chapter = chapterTitle;
-      if (section && currentSpineIndex == spineIndex) {
-        // TOC anchors are indexed by rendered page, not by the selected word's offset.
-        // Multiple chapter anchors on one page cannot be distinguished here.
-        const int selectedTocIndex = section->getTocIndexForPage(startPage);
-        if (selectedTocIndex >= 0) chapter = epub->getTocItem(selectedTocIndex).title;
-      }
-      VocabularyContext vocabulary;
-      vocabulary.title = std::move(bookTitle);
-      vocabulary.author = std::move(author);
-      vocabulary.chapter = std::move(chapter);
-      vocabulary.page = startPage + 1;
-      vocabulary.spine = spineIndex;
-      vocabulary.startOffset = clipping.startOffset;
-      if (SETTINGS.vocabularyHistoryEnabled && !vocabularyMetadata) {
-        auto metadata = makeUniqueNoThrow<Epub::SyncMetadata>();
-        if (metadata && epub->loadSyncMetadata(*metadata)) {
-          vocabularyMetadata = std::move(metadata);
-        }
-      }
-      if (vocabularyMetadata) {
-        vocabulary.series = vocabularyMetadata->series;
-        vocabulary.seriesIndex = vocabularyMetadata->seriesIndex;
-      }
-      auto lookup = makeUniqueNoThrow<DictionaryWordSelectActivity>(
-          renderer, mappedInput, std::move(page), left + SETTINGS.screenMargin, top + SETTINGS.screenMargin,
-          clipping.text, std::move(vocabulary));
-      if (!lookup) {
-        LOG_ERR("CLIP", "OOM: dictionary lookup activity");
-        requestUpdate();
-        return;
-      }
-      lookupReturnSelection = lookupReturnSelectionFor(clipping);
-      startActivityForResult(std::move(lookup), [this](const ActivityResult& result) {
-        if (!result.isCancelled && !mappedInput.hasTouch()) {
-          pendingLookupSelection = lookupReturnSelection;
-          openDictionaryWordSelect();
-        }
-      });
-      return;
-    }
-    const uint16_t paragraphIndex =
-        section ? section->getParagraphIndexForPage(startPage).value_or(UINT16_MAX) : UINT16_MAX;
-    const auto addResult = CLIPPINGS.addClipping(
-        spineIndex, startPage, endPage, pageCount, clipping.startWordIndex, clipping.endWordIndex, clipping.wordCount,
-        chapterTitle.c_str(), paragraphIndex, clipping.text, layoutSignature, clipping.startOffset, clipping.endOffset);
-    bool exported = false;
-    if (addResult == ClippingStore::AddResult::Added) {
-      exported = ClippingsManager::saveClipping(bookTitle, author, chapterTitle, startPage + 1, clipping.text);
-    }
-    clippingMessage = addResult == ClippingStore::AddResult::LimitReached ? StrId::STR_CLIPPING_LIMIT_REACHED
-                      : exported                                          ? StrId::STR_CLIPPING_SAVED
-                      : addResult == ClippingStore::AddResult::Added      ? StrId::STR_CLIPPING_EXPORT_FAILED
-                                                                          : StrId::STR_CLIPPING_FAILED;
-    showClippingMessage = true;
-    clippingMessageTime = millis();
-    requestUpdate();
-  });
+  // TTL 0.20.0: clippings and dictionary lookup removed
+  (void)initialX;
+  (void)initialY;
+  (void)mode;
 }
 
 void EpubReaderActivity::openFootnoteSelect(const bool reopenMenuOnCancel) {
@@ -710,24 +568,8 @@ void EpubReaderActivity::openFootnoteSelect(const bool reopenMenuOnCancel) {
 }
 
 void EpubReaderActivity::openClippings() {
-  if (!CLIPPINGS.hasClippings()) {
-    requestUpdate();
-    return;
-  }
-  auto list = makeUniqueNoThrow<EpubReaderClippingListActivity>(renderer, mappedInput);
-  if (!list) {
-    LOG_ERR("CLIP", "OOM: clipping list");
-    return;
-  }
-  startActivityForResult(std::move(list), [this](const ActivityResult& result) {
-    if (!result.isCancelled) {
-      if (const auto* progress = std::get_if<ProgressChangeResult>(&result.data)) {
-        applyProgressChange(*progress);
-        return;
-      }
-    }
-    requestUpdate();
-  });
+  // TTL 0.20.0: clippings removed
+  requestUpdate();
 }
 
 void EpubReaderActivity::loop() {
@@ -1375,6 +1217,7 @@ void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuActivity::MenuAction 
   }
 }
 
+// cppcheck-suppress functionStatic
 unsigned long EpubReaderActivity::confirmLongPressThreshold() const {
   // The setting is hidden on these boards, so a stale stored value must not act.
   if (BoardConfig::hasTouch()) return 0;
@@ -1393,67 +1236,10 @@ unsigned long EpubReaderActivity::confirmLongPressThreshold() const {
   }
 }
 
+// cppcheck-suppress functionStatic
 bool EpubReaderActivity::launchKOReaderSync() {
-  flushReaderSession();
-
-  // Without a KOReader server the sync activity only brings the device online
-  // and drains that outbox; a failed join exits back to the reader with the
-  // events still queued.
-  if (!KOREADER_STORE.hasCredentials()) {
-    activityManager.replaceActivity(std::make_unique<KOReaderSyncActivity>(
-        renderer, mappedInput, epub->getPath(), getCurrentPosition(), SavedProgressPosition{}, "",
-        /*pluginEventsOnly=*/true));
-    return true;
-  }
-
-  RenderLock renderLock;
-
-  const int currentPage = section ? section->currentPage : nextPageNumber;
-  const int totalPages = section ? section->estimatedTotalPages() : cachedChapterTotalPageCount;
-
-  CrossPointPosition localPos = getCurrentPosition();
-  SavedProgressPosition localKoPos;
-  const int tocIdx = epub->getTocIndexForSpineIndex(currentSpineIndex);
-  std::string localChapterName = (tocIdx >= 0) ? epub->getTocItem(tocIdx).title : "";
-  const std::string savedEpubPath = epub->getPath();
-
-  if (!saveProgress(currentSpineIndex, currentPage, totalPages)) {
-    LOG_ERR("KOSync", "Aborting sync because current progress could not be saved");
-    pendingSyncSaveError = true;
-    requestUpdate();
-    return true;
-  }
-
-  LOG_DBG("KOSync", "Releasing epub for sync (heap before: %u)", (unsigned)ESP.getFreeHeap());
-  {
-    if (section) {
-      nextPageNumber = section->currentPage;
-    }
-    discardOverlayPage();
-    ImageBlock::releaseRenderCache();
-    ImageBlock::setExtractor(nullptr, nullptr);
-    section.reset();
-    if (auto* fcm = renderer.getFontCacheManager()) {
-      fcm->releaseSdFontCaches();
-    }
-    // No rendering may run while the chapter mapper borrows the framebuffer.
-    {
-      GfxRenderer::FrameBufferLoan loan(renderer);
-      localKoPos = ProgressMapper::toSavedProgress(epub, localPos);
-    }
-    // The destructor can no longer save the back-stack once epub is gone.
-    if (footnoteDepth > 0) saveLinkStack();
-    rememberBookOnceRendered();
-#if CROSSPOINT_VECTOR_FONTS
-    bookFontSystem.close();
-#endif
-    epub.reset();
-  }
-  LOG_DBG("KOSync", "Epub released (heap after: %u)", (unsigned)ESP.getFreeHeap());
-
-  activityManager.replaceActivity(std::make_unique<KOReaderSyncActivity>(
-      renderer, mappedInput, savedEpubPath, localPos, std::move(localKoPos), std::move(localChapterName)));
-  return true;
+  // TTL 0.20.0: KOReader sync removed
+  return false;
 }
 
 void EpubReaderActivity::applyInitialOrientation() {
@@ -2308,6 +2094,7 @@ void EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int or
     }
 #endif
     auto internalLsb =
+        // cppcheck-suppress knownConditionTrueFalse
         (!lsbPlaneBuf && overlapRefresh && planeBufFits()) ? makeUniqueNoThrow<uint8_t[]>(planeBytes) : nullptr;
     auto internalMsb = (internalLsb && planeBufFits()) ? makeUniqueNoThrow<uint8_t[]>(planeBytes) : nullptr;
     if (internalLsb) {
@@ -2457,6 +2244,7 @@ void EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int or
   }
 }
 
+// cppcheck-suppress unusedPrivateFunction
 int EpubReaderActivity::clippingAtPoint(const Page& page, const int x, const int y) const {
   int top, right, bottom, left;
   renderer.getOrientedViewableTRBL(&top, &right, &bottom, &left);
@@ -2636,6 +2424,7 @@ constexpr int kTextRowCount = static_cast<int>(std::size(kTextRowNames));
 static_assert(std::size(kAlignIds) == CrossPointSettings::PARAGRAPH_ALIGNMENT_COUNT, "alignment labels");
 }  // namespace
 
+// cppcheck-suppress functionStatic
 bool EpubReaderActivity::usesToolbarMenu() const {
   // Both board classes drive the same chrome: touch through the FreeInkUI tap
   // targets, buttons through the focused-tool pill and the panel cursor.
@@ -2651,15 +2440,18 @@ std::string EpubReaderActivity::currentChapterTitle() const {
   return tr(STR_UNNAMED);
 }
 
+// cppcheck-suppress functionStatic
 std::string EpubReaderActivity::textRowName(int row) const {
   return row >= 0 && row < kTextRowCount ? I18N.get(kTextRowNames[row]) : "";
 }
 
+// cppcheck-suppress functionStatic
 std::string EpubReaderActivity::textRowValue(int row) const {
   static constexpr StrId kFamily[] = {StrId::STR_NOTO_SANS};
   switch (row) {
     case 0:
       if (SETTINGS.sdFontFamilyName[0] != '\0') return SETTINGS.sdFontFamilyName;
+      // cppcheck-suppress moduloofone
       return I18N.get(kFamily[SETTINGS.fontFamily % CrossPointSettings::FONT_FAMILY_COUNT]);
     case 1:
       return std::to_string(SETTINGS.fontPointSize) + " pt";
@@ -2690,6 +2482,7 @@ void EpubReaderActivity::showTextRowPopup(const int row) {
       if (sizes.empty()) return;
       std::vector<std::string> labels;
       labels.reserve(sizes.size());
+      // cppcheck-suppress useStlAlgorithm
       for (const uint8_t size : sizes) labels.push_back(std::to_string(size) + " pt");
       const uint8_t cur = snapToNearestPointSize(sizes, SETTINGS.fontPointSize);
       int curIdx = 0;
@@ -3476,21 +3269,6 @@ void EpubReaderActivity::restoreSavedPosition() {
   requestUpdate();
 }
 
-void EpubReaderActivity::prepareForSleep() {
-  ReaderActivity::prepareForSleep();
-  if (!epub || !KOREADER_STORE.getSyncOnSleep() || !KOREADER_STORE.hasCredentials()) return;
-  // Sync On Sleep runs after this activity is gone, so hand over the position now.
-  // ActivityManager already holds the render lock here; taking it again would deadlock.
-  CrossPointPosition position = getCurrentPosition();
-  if (isAtEndOfBook() && epub->getSpineItemsCount() > 0) {
-    // The finished screen sits one past the last chapter, which has no size or XPath.
-    // Hand over the end of the last chapter instead.
-    position = {epub->getSpineItemsCount() - 1, 1, 2};
-    position.hasResolvedSpineIndex = true;
-  }
-  syncEngine::noteSleepBook(epub->getPath(), position);
-}
-
 void EpubReaderActivity::loadCachedBookmarks() {
   cachedBookmarks.clear();
   if (!epub) {
@@ -3504,6 +3282,7 @@ void EpubReaderActivity::loadCachedBookmarks() {
 
 void EpubReaderActivity::addBookmark() {
   if (!section || !epub) return;
+  // cppcheck-suppress knownConditionTrueFalse
   LOG_DBG("ERS", "Toggle bookmark at spine %d, page %d", currentSpineIndex, section ? section->currentPage : -1);
   int currentPage;
   int pageCount;

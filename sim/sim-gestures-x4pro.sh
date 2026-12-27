@@ -42,21 +42,21 @@ PY
 # page dots y=784 at x=213/231/249/267 (Menu/Reading/News/Blogs);
 # Apps list rows y=138/200/262 (Blogs/Lab/News); header back (30,60); News home rows y=138/200;
 # article list tabs y=108 (BBC x=60, Reuters x=170), rows y=148+50*i.
-BOOT="0:WAIT:No open book"
-MENU="$BOOT;800:SWIPE:200,400,460,400;0:WAIT:Browse Files"
-NEWS="$MENU;800:TAP:240,440;0:WAIT:Apps . Blogs;800:TAP:240,262;0:WAIT:Sync now"
+BOOT="0:WAIT:CONTINUE READING"
+# 0.20.0 single Home: 3 + 3 + 1 squares. News ~ (100,320), Browse Files ~ (240,520), TTL ~ (240,700).
+NEWS="$BOOT;800:TAP:100,320;0:WAIT:Sync now"
 LIST="$NEWS;800:TAP:240,138;0:WAIT:BBC headline number 01"
 
 declare -A SCRIPT DESC TIMEOUT SETTINGS CHECK
 add() { DESC[$1]=$2; SCRIPT[$1]=$3; TIMEOUT[$1]=${4:-6000}; }
-add home_swipes "Home: swipe left -> News -> Blogs, swipe right -> News -> Reading -> Menu" \
-  "$BOOT;800:SWIPE:400,400,60,400;0:WAIT:SCREEN: .*News \| BBC News;800:SWIPE:400,400,60,400;0:WAIT:SCREEN: .*Blogs \| Tamil Blog;800:SWIPE:180,400,440,400;0:WAIT:SCREEN: .*News \| BBC News;800:SWIPE:180,400,440,400;0:WAIT:No open book;800:SWIPE:180,400,440,400;0:WAIT:Browse Files;800:QUIT"
-add home_dots "Home: tap page dots Menu / News / Blogs / Reading" \
-  "$BOOT;800:TAP:213,784;0:WAIT:Browse Files;800:TAP:249,784;0:WAIT:SCREEN: .*News \| BBC News;800:TAP:267,784;0:WAIT:SCREEN: .*Blogs \| Tamil Blog;800:TAP:231,784;0:WAIT:No open book;800:QUIT"
-add home_source_back "Home News: tap a source opens its articles; header back returns to Home News" \
-  "$BOOT;800:TAP:249,784;0:WAIT:SCREEN: .*News \| BBC News;800:TAP:240,230;0:WAIT:Reuters headline number 01;800:TAP:30,60;0:WAIT:SCREEN: .*News \| BBC News \| 30;800:QUIT"
-add menu_tap_header_back "Menu row tap opens Apps; header back tap returns Home" \
-  "$MENU;800:TAP:240,440;0:WAIT:Apps . Blogs;800:TAP:30,60;0:WAIT:Entering activity: Home;800:QUIT"
+add home_grid "Home: tap News, Blogs and Magazine squares open those apps" \
+  "$BOOT;800:TAP:100,320;0:WAIT:Entering activity: TtaApp;800:HOME;0:WAIT:Entering activity: Home;800:TAP:240,320;0:WAIT:Entering activity: TtaApp;800:HOME;0:WAIT:CONTINUE READING;800:TAP:380,320;0:WAIT:SCREEN: .*Magazine;800:QUIT"
+add home_ttl "Home: tap TTL opens TTL Home; header back returns Home" \
+  "$BOOT;800:TAP:240,700;0:WAIT:Entering activity: TtlHome;0:WAIT:One Sync;800:TAP:30,60;0:WAIT:Entering activity: Home;800:QUIT"
+add home_ttl_rollback "TTL Home: tap Rollback Firmware opens the rollback screen" \
+  "$BOOT;800:TAP:240,700;0:WAIT:Entering activity: TtlHome;800:TAP:240,690;0:WAIT:Entering activity: TtlRollback;800:QUIT"
+add home_browse "Home: tap Browse Files opens the file browser" \
+  "$BOOT;800:TAP:240,520;0:WAIT:Entering activity: FileBrowser;800:QUIT"
 add news_rows_back "News App Home: tap source row opens its articles, header back returns to App Home" \
   "$NEWS;800:TAP:240,200;0:WAIT:Reuters headline number 01;800:TAP:30,60;0:WAIT:Sync now;800:TAP:30,60;0:WAIT:Entering activity: Home;800:QUIT"
 add news_swipes_open "News list: swipe up/down pages, tap row opens it; side keys turn pages" \
@@ -66,9 +66,9 @@ add news_hold "News list: a held row = long Confirm on it (opens row 2, like hol
 add home_key "Home key: tap -> Home, double tap -> frontlight, long press -> no crash" \
   "$NEWS;800:HOME;0:WAIT:Entering activity: Home;800:HOME:900;2500:HOME;2650:HOME;0:WAIT:Frontlight toggled on;800:QUIT"
 add power_short_no_lag "Power short = Confirm with no double-click delay (<450 ms)" \
-  "0:WAIT:No open book;800:SWIPE:200,400,460,400;800:WAIT:Browse Files;800:POWER;800:WAIT:Entering activity: (?!Home);1600:QUIT" 450
+  "$BOOT;800:POWER;800:WAIT:Entering activity: (?!Home);1600:QUIT" 450
 add power_double_ignored "Power double click: two Confirms, no frontlight / sleep (default Off on X4 Pro)" \
-  "$MENU;800:POWER;950:POWER;0:WAIT:Entering activity: (?!Home);2500:QUIT"
+  "$BOOT;800:POWER;950:POWER;2500:QUIT"
 CHECK[power_double_ignored]='! grep -qE "Frontlight: on|deep sleep" "$log"'
 add power_long_sleep "Power long press sleeps" "$BOOT;800:POWER:1500;0:WAIT:Entering deep sleep;3000:QUIT"
 add pwr_double_migration "Settings: X4 Pro migrates a saved double-click action to Off once" "$BOOT;1500:QUIT"
@@ -77,7 +77,7 @@ CHECK[pwr_double_migration]='python3 -c "import json,sys; d=json.load(open(sys.a
 add pwr_double_kept "Settings: a double-click choice made after the migration is kept" "$BOOT;1500:QUIT"
 SETTINGS[pwr_double_kept]='{"doublePwrBtn": 10, "doublePwrBtnX4ProOff": true}'
 CHECK[pwr_double_kept]='python3 -c "import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if d.get(\"doublePwrBtn\")==10 else 1)" "$run/.crosspoint/settings.json"'
-ORDER="home_swipes home_dots home_source_back menu_tap_header_back news_rows_back news_swipes_open news_hold home_key power_short_no_lag power_double_ignored power_long_sleep pwr_double_migration pwr_double_kept"
+ORDER="home_grid home_ttl home_ttl_rollback home_browse news_rows_back news_swipes_open news_hold home_key power_short_no_lag power_double_ignored power_long_sleep pwr_double_migration pwr_double_kept"
 
 fail=0
 for name in ${@:-$ORDER}; do

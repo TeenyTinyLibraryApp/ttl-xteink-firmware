@@ -94,6 +94,18 @@ void HomeActivity::openItem(const HomeMenuItem item) {
     case HomeMenuItem::APPS:
       activityManager.goToAppsLauncher();
       break;
+    case HomeMenuItem::NEWS:
+      activityManager.goToInstalledApp("news");
+      break;
+    case HomeMenuItem::BLOGS:
+      activityManager.goToInstalledApp("blogs");
+      break;
+    case HomeMenuItem::MAGAZINE:
+      activityManager.goToInstalledApp("magazine");
+      break;
+    case HomeMenuItem::TTL:
+      activityManager.goToTtlHome();
+      break;
     default:
       if (screens_) screens_->openBox(item, activityManager);
       break;
@@ -116,31 +128,19 @@ void HomeActivity::loopTtl() {
 
 void HomeActivity::renderTtl(const Rect& content) {
   const auto& metrics = UITheme::getInstance().getMetrics();
-  const bool cardShown = screens_->bookCardShown();
   screens_->ensureFonts(renderer);
+  screens_->setProgress(continueReadingProgress);
   renderer.clearScreen();
-  if (coverBufferStored && coverBufferInverted != display.isInverted()) {
-    freeCoverBuffer();
-    coverRendered = false;
-  }
-  bool bufferRestored = cardShown && coverRendered && coverBufferStored && restoreCoverBuffer();
+  // Status bar only (clock, Wi-Fi, battery); the Continue Reading card is drawn by HomeScreens.
   GUI.drawHeader(renderer,
                  Rect{0, metrics.topPadding, renderer.getScreenWidth(), metrics.homeTopPadding - metrics.topPadding},
                  nullptr, nullptr, false);
-  if (cardShown) {
-    coverRectX = content.x;
-    coverRectY = metrics.homeTopPadding;
-    coverRectW = content.width;
-    coverRectH = metrics.homeCoverTileHeight;
-    GUI.drawRecentBookCover(renderer,
-                            Rect{content.x, metrics.homeTopPadding, content.width, metrics.homeCoverTileHeight},
-                            recentBooks, screens_->bookFocused() ? 0 : -1, coverRendered, coverBufferStored,
-                            bufferRestored, std::bind(&HomeActivity::storeCoverBuffer, this), continueReadingProgress);
-  }
   screens_->draw(renderer, content);
-  const auto labels =
-      mappedInput.mapLabels(hasContinueReading ? tr(STR_RESUME) : "", tr(STR_SELECT), tr(STR_DIR_UP), tr(STR_DIR_DOWN));
-  GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
+  if (!mappedInput.hasTouch()) {
+    const auto labels = mappedInput.mapLabels(hasContinueReading ? tr(STR_RESUME) : "", tr(STR_SELECT), tr(STR_DIR_UP),
+                                              tr(STR_DIR_DOWN));
+    GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
+  }
   renderer.displayBuffer(cleanInitialRefresh && !firstRenderDone ? HalDisplay::HALF_REFRESH : HalDisplay::FAST_REFRESH);
   firstRenderDone = true;
   if (!recentsLoaded && !recentsLoading) {
@@ -379,13 +379,17 @@ void HomeActivity::onEnter() {
                        : slot == HomeMenuItem::OPDS_BROWSER ? CoverGridHomeUi::SlotTab::OPDS
                                                             : CoverGridHomeUi::SlotTab::NONE,
                        hasContinueReading);
-  } else if (hasContinueReading &&
-             (SETTINGS.uiTheme == CrossPointSettings::LYRA || SETTINGS.uiTheme == CrossPointSettings::COVER_GRID)) {
+  } else if (hasContinueReading) {
     continueReadingProgress = loadBookProgress(recentBooks.front().path);
   }
 
   if (!coverGridUi && (screens_ = makeUniqueNoThrow<apps::HomeScreens>())) {
     screens_->begin(renderer, recentBooks, hasPlugins, initialMenuItem);
+    // begin() may add a random library book when nothing was opened yet.
+    if (!recentBooks.empty() && continueReadingProgress < 0) {
+      continueReadingProgress = loadBookProgress(recentBooks.front().path);
+    }
+    if (!recentBooks.empty() && continueReadingProgress < 0) continueReadingProgress = 0;
   }
   const auto base = static_cast<int>(recentBooks.size());
   selectorIndex = initialMenuItem == HomeMenuItem::NONE ? 0 : base + menuItemToIndex(initialMenuItem, slotItem());

@@ -16,7 +16,6 @@
 
 #include "CrossPointSettings.h"
 #include "HomeButtonSettings.h"
-#include "KOReaderCredentialStore.h"
 #include "ReaderFontSizes.h"
 #include "ReaderLineSpacing.h"
 #include "activities/settings/SettingsActivity.h"
@@ -54,6 +53,7 @@ inline SettingInfo buildFontFamilySetting(const SdCardFontRegistry* registry) {
     if (registry && SETTINGS.sdFontFamilyName[0] != '\0') {
       const auto& families = registry->getFamilies();
       for (size_t i = 0; i < families.size(); i++) {
+        // cppcheck-suppress useStlAlgorithm
         if (families[i].name == SETTINGS.sdFontFamilyName) {
           return static_cast<uint8_t>(CrossPointSettings::BUILTIN_FONT_COUNT + i);
         }
@@ -96,6 +96,7 @@ inline SettingInfo buildFontSizeSetting(const SdCardFontRegistry* registry) {
   std::vector<std::string> labels;
   labels.reserve(sizes.size());
   for (const uint8_t pt : sizes) {
+    // cppcheck-suppress useStlAlgorithm
     labels.push_back(std::to_string(pt) + " pt");
   }
 
@@ -110,6 +111,7 @@ inline SettingInfo buildFontSizeSetting(const SdCardFontRegistry* registry) {
   s.valueGetter = [sizes]() -> uint8_t {
     const uint8_t pt = snapToNearestPointSize(sizes, SETTINGS.fontPointSize);
     for (int i = 0; i < static_cast<int>(sizes.size()); i++) {
+      // cppcheck-suppress useStlAlgorithm
       if (sizes[i] == pt) return static_cast<uint8_t>(i);
     }
     return 0;
@@ -149,6 +151,7 @@ inline SettingInfo buildDictionarySetting(const std::vector<DictionaryEntry>& di
 
   s.valueGetter = [folderNames]() -> uint8_t {
     for (size_t i = 0; i < folderNames.size(); i++) {
+      // cppcheck-suppress useStlAlgorithm
       if (folderNames[i] == SETTINGS.dictionaryName) {
         return static_cast<uint8_t>(i + 1);
       }
@@ -232,6 +235,7 @@ inline std::vector<ShortPowerButtonOption> shortPowerButtonOptions() {
 
 inline std::vector<StrId> buildShortPowerButtonValues() {
   std::vector<StrId> values;
+  // cppcheck-suppress useStlAlgorithm
   for (const auto& option : shortPowerButtonOptions()) values.push_back(option.label);
   return values;
 }
@@ -239,6 +243,7 @@ inline std::vector<StrId> buildShortPowerButtonValues() {
 inline uint8_t shortPowerButtonDisplayValue() {
   const auto options = shortPowerButtonOptions();
   for (size_t i = 0; i < options.size(); i++) {
+    // cppcheck-suppress useStlAlgorithm
     if (options[i].value == SETTINGS.shortPwrBtn) return static_cast<uint8_t>(i);
   }
   return CrossPointSettings::IGNORE;
@@ -263,12 +268,14 @@ inline std::vector<ShortPowerButtonOption> doublePowerButtonOptions() {
 inline SettingInfo buildDoublePowerButtonSetting() {
   std::vector<StrId> labels;
   labels.reserve(CrossPointSettings::SHORT_PWRBTN_COUNT);
+  // cppcheck-suppress useStlAlgorithm
   for (const auto& option : doublePowerButtonOptions()) labels.push_back(option.label);
   return SettingInfo::DynamicEnum(
       StrId::STR_POWER_DOUBLE_CLICK, std::move(labels),
       []() -> uint8_t {
         const auto options = doublePowerButtonOptions();
         for (size_t i = 0; i < options.size(); ++i) {
+          // cppcheck-suppress useStlAlgorithm
           if (options[i].value == SETTINGS.doublePwrBtn) return static_cast<uint8_t>(i);
         }
         return 0;

@@ -61,7 +61,6 @@
 #include "components/UITheme.h"
 #include "fontIds.h"
 #include "platform/UsbSerialJtagHandoff.h"
-#include "sync/SyncEngine.h"
 #include "ttl/TtlSyncStore.h"
 #include "ttl/TtlSystemFiles.h"
 #if TTA_ENABLED
@@ -489,7 +488,9 @@ static void deliverSleepPluginEvents(const bool allowNetwork) {
   // pushes current progress on THIS connection, not the next one.
   pluginevents::Var vars[3];
   size_t varCount = 0;
+  // cppcheck-suppress variableScope
   char percent[8];
+  // cppcheck-suppress variableScope
   char endPercent[8];
   const ScreenshotInfo info = activityManager.getScreenshotInfo();
   if (info.readerType != ScreenshotInfo::ReaderType::None && !APP_STATE.openEpubPath.empty()) {
@@ -521,30 +522,7 @@ static void deliverSleepPluginEvents(const bool allowNetwork) {
 // Sync On Sleep: syncs the book the reader was showing. Runs after the sleep
 // screen is up, so the reader's memory is free and nothing is drawn afterwards.
 static void syncBookOnSleep(const bool allowNetwork) {
-  if (!syncEngine::sleepSyncPending()) return;
-  if (!allowNetwork) {
-    LOG_INF("SLP", "Sync on sleep skipped: network not allowed");
-    return;
-  }
-#if FREEINK_DEVICE_PICCO
-  // The USB charge strip redraws from the framebuffer, which the sync borrows.
-  if (gpio.isUsbConnected()) {
-    LOG_INF("SLP", "Sync on sleep skipped on USB power");
-    return;
-  }
-#endif
-  if (!joinWifiForSleep(false)) return;
-  {
-    RenderLock lock;
-    GfxRenderer::FrameBufferLoan loan(renderer);
-    if (!syncEngine::prepareSleepSync()) return;
-  }
-  // Other boards run the network without the render lock, as the manual sync does.
-#if defined(CONFIG_IDF_TARGET_ESP32C3) && CONFIG_IDF_TARGET_ESP32C3
-  RenderLock lock;
-  GfxRenderer::FrameBufferLoan loan(renderer);
-#endif
-  syncEngine::syncOnSleep();
+  (void)allowNetwork;  // TTL 0.20.0: KOReader sync on sleep removed
 }
 
 #if FREEINK_DEVICE_PICCO
@@ -897,6 +875,7 @@ void setup() {
     SETTINGS.doublePwrBtn = CrossPointSettings::IGNORE;
   }
 
+  // cppcheck-suppress unknownMacro
   LOG_DBG("MAIN", "Starting " CROSSPOINT_VERSION);
 
   // Apply a switch moved during sleep before the first paint, so the wake

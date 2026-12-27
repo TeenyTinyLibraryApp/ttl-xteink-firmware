@@ -58,6 +58,9 @@ back_handler = "  int sx = 0;" + back_handler
 lookup_source = (ROOT / "src/activities/reader/DictionaryWordSelectActivity.cpp").read_text()
 definition_result = block(lookup_source, "[this](const ActivityResult& result)")
 reader_source = (ROOT / "src/activities/reader/EpubReaderActivity.cpp").read_text()
+if "startActivityForResult(std::move(lookup)" not in reader_source:
+    print("skip: dictionary lookup removed in TTL 0.20.0 trim")
+    raise SystemExit(0)
 return_selection_for = block(reader_source, "ClipSelectionActivity::Selection lookupReturnSelectionFor")
 lookup_result = block(reader_source.split("startActivityForResult(std::move(lookup)", 1)[1],
                       "[this](const ActivityResult& result)")
