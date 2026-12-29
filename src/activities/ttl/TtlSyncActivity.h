@@ -85,6 +85,8 @@ class TtlSyncActivity final : public UiListActivity {
   void connectThen(NetJob job);
   void runNetJob(NetJob job);
   void showResult(bool ok, bool cancelled, const std::string& message);
+  // Back / OK from a fetch started by an app's Sync now returns to that app, not device Home.
+  void leaveSync();
   void showNotice(const char* heading, const std::string& message);
   TtlOtaCallbacks otaCallbacks();
   bool wifiConnected() const;
@@ -130,6 +132,7 @@ class TtlSyncActivity final : public UiListActivity {
   uint8_t fetchIconBits_[apps::kIconBytes] = {};
   TtlFetchCard card_;  // what a fetch run is downloading
   bool openReaderOnExit_ = false;
+  bool leaveToHome_ = false;  // Home gesture asked for device Home; do not bounce back to the app
   std::string itemsHeading_;
   std::vector<TtlSyncItem> items_;
   std::vector<freeink::ui::ListItem> itemRows_;

@@ -19,8 +19,11 @@ class TtlHomeActivity final : public Activity {
 
  private:
   static constexpr int kActions = 4;
-  int focus_ = 0;
+  // Focus 0 is the device / pairing card; 1..kActions are the action rows.
+  static constexpr int kSlots = kActions + 1;
+  int focus_ = 1;
   void activate(int index);
+  void openPairing();
   void drawStatusCard(int x, int y, int w, int h) const;
 };
 

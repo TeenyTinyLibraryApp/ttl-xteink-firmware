@@ -58,6 +58,7 @@
 #include "activities/settings/TextSettingsActivity.h"
 #include "clippings/ClippingText.h"
 #include "clippings/ClippingsManager.h"
+#include "components/HeaderBackTapTarget.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
 #include "sync/SyncEngine.h"
@@ -2409,6 +2410,16 @@ void EpubReaderActivity::renderStatusBar() const {
 
   GUI.drawStatusBar(renderer, bookProgress, currentPage, pageCount, title, 0, textYOffset, true, currentPageBookmarked,
                     section ? section->isBuilding() : false);
+#if TTA_ENABLED
+  // Article reader on touch boards: a small back arrow returns to the article list.
+  if (opensFromList() && mappedInput.hasTouch() && overlay == Overlay::None) {
+    constexpr int kBackX = 8;
+    constexpr int kBackY = 8;
+    renderer.drawLine(kBackX + 14, kBackY + 2, kBackX + 4, kBackY + 12, 2, true);
+    renderer.drawLine(kBackX + 4, kBackY + 12, kBackX + 14, kBackY + 22, 2, true);
+    HeaderBackTapTarget::set(kBackX, kBackY, 28, 28);
+  }
+#endif
 }
 
 // ---------------------------------------------------------------------------

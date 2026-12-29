@@ -952,9 +952,15 @@ bool LibraryListActivity::handleButtons() {
     return true;
   }
 
+  if (tabsFocused() && !degraded && mappedInput.wasLongPressed(MappedInputManager::Button::Left, LONG_PRESS_MS)) {
+    openSearch();
+    return true;
+  }
+
   if (mappedInput.wasReleased(MappedInputManager::Button::Confirm)) {
     if (tabsFocused()) {
-      stepTab(1);
+      // Select on the sort tabs moves into the book list instead of changing tab.
+      if (count > 0) moveRingTo(1);
       return true;
     }
     if (count > 0) activateIndex(selectedEntry());
@@ -964,43 +970,54 @@ bool LibraryListActivity::handleButtons() {
   return false;
 }
 
+namespace {
+uint32_t lastPageHoldMs = 0;
+}  // namespace
+
 void LibraryListActivity::navigateButtons() {
+  using Button = MappedInputManager::Button;
   const int count = listCount();
-  if (mappedInput.wasPressed(MappedInputManager::Button::NavNext) ||
-      mappedInput.wasPressed(MappedInputManager::Button::NavPrevious)) {
-    navigationStartedOnTabs = tabsFocused();
+  // Left / Right switch sort tabs. Up / Down move through the tab strip and the list.
+  if (mappedInput.wasReleased(Button::Left)) {
+    stepTab(-1);
+    return;
   }
-  buttonNavigator.onNextPress([this, count] {
-    if (count > 0) moveRingTo(ringPos() == count ? 1 : ringPos() + 1);
-  });
-  buttonNavigator.onPreviousPress([this, count] {
-    if ((!navigationStartedOnTabs || degraded) && count > 0) {
-      moveRingTo(ringPos() <= 1 ? count : ringPos() - 1);
-    }
-  });
-  // Search is an activation: defer it so holding Previous can still step tabs.
-  buttonNavigator.onPreviousRelease([this] {
-    if (navigationStartedOnTabs && tabsFocused() && !degraded) openSearch();
-  });
-  // A held button steps tabs while the strip has focus (the base behaviour
-  // Settings keeps) and page-jumps once the selection is down in the rows,
-  // where fast travel through a long shelf is what a hold means.
-  buttonNavigator.onNextContinuous([this, count] {
-    if (navigationStartedOnTabs) {
-      activeNav().selected = 0;
-      stepTab(1);
+  if (mappedInput.wasReleased(Button::Right)) {
+    stepTab(1);
+    return;
+  }
+  if (mappedInput.wasPressed(Button::Down)) {
+    if (tabsFocused()) {
+      if (count > 0) moveRingTo(1);
     } else if (count > 0) {
-      moveRingTo(ButtonNavigator::nextPageIndex(selectedEntry(), count, activeNav().pageRows()) + 1);
+      moveRingTo(ringPos() == count ? 1 : ringPos() + 1);
     }
-  });
-  buttonNavigator.onPreviousContinuous([this, count] {
-    if (navigationStartedOnTabs) {
-      activeNav().selected = 0;
-      stepTab(-1);
-    } else if (count > 0) {
-      moveRingTo(ButtonNavigator::previousPageIndex(selectedEntry(), count, activeNav().pageRows()) + 1);
+    return;
+  }
+  if (mappedInput.wasPressed(Button::Up)) {
+    if (count > 0) {
+      if (tabsFocused()) {
+        moveRingTo(count);  // wrap to the last book
+      } else {
+        moveRingTo(ringPos() <= 1 ? 0 : ringPos() - 1);
+      }
     }
-  });
+    return;
+  }
+  // Held Up / Down page through the list, one page per repeat interval.
+  if (!tabsFocused() && count > 0 && mappedInput.getHeldTime() >= LONG_PRESS_MS) {
+    const bool down = mappedInput.isPressed(Button::Down);
+    const bool up = mappedInput.isPressed(Button::Up);
+    if (down || up) {
+      const uint32_t now = millis();
+      if (now - lastPageHoldMs >= 500) {
+        lastPageHoldMs = now;
+        const int page = down ? ButtonNavigator::nextPageIndex(selectedEntry(), count, activeNav().pageRows())
+                              : ButtonNavigator::previousPageIndex(selectedEntry(), count, activeNav().pageRows());
+        moveRingTo(page + 1);
+      }
+    }
+  }
 }
 
 void LibraryListActivity::buildRows(UiScreen& screen) {
@@ -1228,7 +1245,7 @@ void LibraryListActivity::drawHoldHelp() const {
   if (mappedInput.hasTouch() || groupsCollapsed || foldersMode()) return;
   const char* help = nullptr;
   if (tabsFocused() && !degraded)
-    help = tr(STR_LIBRARY_HOLD_SORT);
+    help = "Hold Select: reverse sort. Hold Left: Search";
   else if (!tabsFocused() && isRecentSort(sortOrder) && listCount() > 0)
     help = tr(STR_LIBRARY_HOLD_OPTIONS);  // recent rows: hold opens the row menu
   else if (!tabsFocused() && deleteEligible() && listCount() > 0)
@@ -1261,7 +1278,8 @@ void LibraryListActivity::drawFooter() {
   const char* backLabel = backGoesHome ? tr(STR_HOME) : tr(STR_BACK);
   const char* confirmLabel = groupsCollapsed ? tr(STR_SELECT) : tr(STR_OPEN);
   const bool canSearch = tabsFocused() && !degraded;
-  const auto labels = mappedInput.mapLabels(backLabel, tabsFocused() ? tr(STR_TOGGLE) : confirmLabel,
-                                            canSearch ? tr(STR_SEARCH) : tr(STR_DIR_UP), tr(STR_DIR_DOWN));
+  const auto labels = mappedInput.mapLabels(backLabel, tabsFocused() ? tr(STR_SELECT) : confirmLabel, tr(STR_DIR_LEFT),
+                                            tr(STR_DIR_RIGHT));
+  (void)canSearch;
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
 }

@@ -72,8 +72,14 @@ void ttlNoteSyncDone() {
 
 void TtlHomeActivity::onEnter() {
   Activity::onEnter();
-  focus_ = 0;
+  focus_ = 1;  // One Sync, as before; Up/Down can also reach the device card
   requestUpdate();
+}
+
+void TtlHomeActivity::openPairing() {
+  if (auto sync = makeUniqueNoThrow<TtlSyncActivity>(renderer, mappedInput, "", false, TtlSyncActivity::kJobPair)) {
+    startActivityForResult(std::move(sync), [this](const ActivityResult&) { requestUpdate(); });
+  }
 }
 
 void TtlHomeActivity::activate(const int index) {
@@ -106,9 +112,17 @@ void TtlHomeActivity::loop() {
         activityManager.goHome(HomeMenuItem::TTL);
         return;
       }
+      const int side = metrics.contentSidePadding;
+      const int width = renderer.getScreenWidth();
+      if (tx >= side && tx < width - side && ty >= kCardTop && ty < kCardTop + kCardHeight) {
+        focus_ = 0;
+        haptic_feedback::touchAction();
+        openPairing();
+        return;
+      }
       for (int i = 0; i < kActions; ++i) {
-        if (actionRect(renderer.getScreenWidth(), metrics.contentSidePadding, i).contains(tx, ty)) {
-          focus_ = i;
+        if (actionRect(width, side, i).contains(tx, ty)) {
+          focus_ = i + 1;
           haptic_feedback::touchAction();
           activate(i);
           return;
@@ -122,11 +136,17 @@ void TtlHomeActivity::loop() {
           ? 1
           : (mappedInput.wasReleased(Button::NavPrevious) || swipe == MappedInputManager::SwipeDir::Down ? -1 : 0);
   if (dir != 0) {
-    focus_ = apps::homeStepFocus(focus_, kActions, dir);
+    focus_ = apps::homeStepFocus(focus_, kSlots, dir);
     requestUpdate();
     return;
   }
-  if (mappedInput.wasReleased(Button::Confirm)) activate(focus_);
+  if (mappedInput.wasReleased(Button::Confirm)) {
+    if (focus_ == 0) {
+      openPairing();
+    } else {
+      activate(focus_ - 1);
+    }
+  }
 }
 
 void TtlHomeActivity::drawStatusCard(const int x, const int y, const int w, const int h) const {
@@ -172,6 +192,9 @@ void TtlHomeActivity::render(RenderLock&&) {
   renderer.clearScreen();
   GUI.drawHeader(renderer, Rect{0, metrics.topPadding, width, metrics.headerHeight}, "Teeny Tiny Library", nullptr,
                  true);
+  if (focus_ == 0 && !mappedInput.hasTouch()) {
+    GUI.drawHomeStyleSelection(renderer, Rect{side, kCardTop, width - 2 * side, kCardHeight});
+  }
   drawStatusCard(side, kCardTop, width - 2 * side, kCardHeight);
 
   static constexpr const char* kTitles[kActions] = {"One Sync", "Check Firmware Update", "Check App Updates",
@@ -181,14 +204,14 @@ void TtlHomeActivity::render(RenderLock&&) {
                                 "Switch to a previous version"};
   for (int i = 0; i < kActions; ++i) {
     const apps::HomeRect r = actionRect(width, side, i);
-    if (i == focus_ && !mappedInput.hasTouch()) {
+    if (i + 1 == focus_ && !mappedInput.hasTouch()) {
       GUI.drawHomeStyleSelection(renderer, Rect{r.x, r.y, r.w, r.h});
     }
     renderer.drawRoundedRect(r.x, r.y, r.w, r.h, 2, 12, true);
     const uint8_t* icons[kActions] = {apps::builtinIcon("Wifi"), apps::builtinIcon("Book"),
                                       apps::builtinIcon("Library"), apps::kTtlIcon};
     apps::drawBoxedIcon(renderer, r.x + 14, r.y + (r.h - apps::kIconBox) / 2, icons[i],
-                        i == focus_ && !mappedInput.hasTouch());
+                        i + 1 == focus_ && !mappedInput.hasTouch());
     renderer.drawText(UI_12_FONT_ID, r.x + 78, r.y + 20, kTitles[i], true, EpdFontFamily::BOLD);
     renderer.drawText(UI_10_FONT_ID, r.x + 78, r.y + 58, subs[i], true);
   }

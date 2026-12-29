@@ -127,6 +127,8 @@ void TtlSyncActivity::onExit() {
     // Opening a book from the result list reboots straight into the reader on a clean heap.
     if (openReaderOnExit_) {
       silentRestartToReader();
+    } else if (!fetchApp_.empty() && !leaveToHome_) {
+      silentRestartToApp();
     } else {
       silentRestart();
     }
@@ -242,6 +244,14 @@ void TtlSyncActivity::drawKeys() {
   touch_action_bar::draw(renderer, mappedInput, k.back, k.confirm);
 }
 
+void TtlSyncActivity::leaveSync() {
+  if (!fetchApp_.empty() && !leaveToHome_) {
+    activityManager.goToInstalledApp(fetchApp_);
+    return;
+  }
+  finish();
+}
+
 bool TtlSyncActivity::handleCustomInput() {
   using Tap = touch_action_bar::Tap;
   const Keys k = keys();
@@ -251,13 +261,13 @@ bool TtlSyncActivity::handleCustomInput() {
   switch (screen_) {
     case Screen::Items:
       if (back) {
-        finish();
+        leaveSync();
         return true;
       }
       return false;
     case Screen::Pair:
       if (back) {
-        finish();
+        leaveSync();
         return true;
       }
       if (static_cast<int32_t>(static_cast<uint32_t>(millis()) - pairDeadlineMs_) >= 0) {
@@ -271,7 +281,7 @@ bool TtlSyncActivity::handleCustomInput() {
         startPair();
         return true;
       }
-      if (back) finish();
+      if (back) leaveSync();
       return true;
     case Screen::Busy:
       if (tap == Tap::Back || mappedInput.wasPressed(MappedInputManager::Button::Back) ||
@@ -284,10 +294,10 @@ bool TtlSyncActivity::handleCustomInput() {
         startInstall();
         return true;
       }
-      if (back) finish();
+      if (back) leaveSync();
       return true;
     case Screen::Result:
-      if (back || confirm) finish();
+      if (back || confirm) leaveSync();
       return true;
   }
   return true;
@@ -599,6 +609,7 @@ void TtlSyncActivity::runAppUpdate() {
   }
   // cppcheck-suppress knownConditionTrueFalse
   if (goHomeRequested_) {
+    leaveToHome_ = true;
     onGoHome(HomeMenuItem::SETTINGS_MENU);
     return;
   }
@@ -785,6 +796,7 @@ void TtlSyncActivity::runSync(const bool fetch) {
   // not follow that function pointer, so it treats the flag as still false.
   // cppcheck-suppress knownConditionTrueFalse
   if (goHomeRequested_) {
+    leaveToHome_ = true;
     onGoHome(HomeMenuItem::SETTINGS_MENU);
     return;
   }
@@ -839,6 +851,7 @@ void TtlSyncActivity::checkForUpdate() {
   // not follow that function pointer, so it treats the flag as still false.
   // cppcheck-suppress knownConditionTrueFalse
   if (goHomeRequested_) {
+    leaveToHome_ = true;
     onGoHome(HomeMenuItem::SETTINGS_MENU);
     return;
   }
@@ -884,6 +897,7 @@ void TtlSyncActivity::startInstall() {
   const TtlOtaInstallResult result = ttlInstallFirmwareUpdate(manifest, otaCallbacks());
   // cppcheck-suppress knownConditionTrueFalse
   if (goHomeRequested_) {
+    leaveToHome_ = true;
     onGoHome(HomeMenuItem::SETTINGS_MENU);
     return;
   }

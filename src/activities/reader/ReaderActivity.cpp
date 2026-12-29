@@ -228,9 +228,11 @@ bool ReaderActivity::handleBackNavigation() {
   // (short or long) returns there instead of dropping to Home or the file browser. News also
   // selects the next article. Like the other Back paths, the reading surface ignores the left-edge
   // Back swipe.
-  if (opensFromList() && mappedInput.homeButtonAction() != HomeButtonAction::FileBrowser &&
-      !mappedInput.wasBackGesture()) {
+  if (opensFromList() && mappedInput.homeButtonAction() != HomeButtonAction::FileBrowser) {
+    // X4 Pro has no Back key: the header back arrow and the left-edge back swipe
+    // return to the article list, the same place short Back goes on the X4.
     const bool backTriggered =
+        mappedInput.wasBackGesture() ||
         mappedInput.wasLongPressed(MappedInputManager::Button::Back, ReaderUtils::GO_BACK_OR_HOME_MS) ||
         mappedInput.wasReleased(MappedInputManager::Button::Back);
     if (!backTriggered) return false;
