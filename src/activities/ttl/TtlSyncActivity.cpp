@@ -986,7 +986,7 @@ void TtlSyncActivity::render(RenderLock&& lock) {
   }
   drawChrome();
   if (!mappedInput.hasTouch() && busyJob_ == BusyJob::Sync && (screen_ == Screen::Busy || screen_ == Screen::Result)) {
-    const int step = screen_ == Screen::Result ? 3 : (phase_ == TtlSyncPhase::Download ? 2 : 1);
+    const int step = screen_ == Screen::Result ? (resultOk_ ? 3 : 0) : (phase_ == TtlSyncPhase::Download ? 2 : 1);
     renderer.fillRect(0, 0, pageWidth, ttl::ui::kHeaderBottom, false);
     ttl::ui::drawStatusStrip(renderer);
     ttl::ui::drawHeader(renderer, screen_ == Screen::Result ? "Sync" : "Syncing", "One Sync");

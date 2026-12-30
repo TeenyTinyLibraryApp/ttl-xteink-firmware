@@ -1,3 +1,4 @@
+#include <string_view>
 #include "SettingsActivity.h"
 
 #include <BlePageTurner.h>
@@ -726,6 +727,24 @@ void SettingsActivity::render(RenderLock&& lock) {
     row.value = rowItems_[static_cast<size_t>(idx)].value;
     row.chevron = row.value == nullptr;
     row.selected = idx == sel;
+    // Redesign: every settings row gets an icon in a matching square box.
+    const std::string_view label = row.title ? row.title : "";
+    const char* iconName = "Settings";
+    if (label.find("Font") != std::string_view::npos || label.find("Text") != std::string_view::npos)
+      iconName = "Book";
+    else if (label.find("Orientation") != std::string_view::npos || label.find("Status") != std::string_view::npos)
+      iconName = "Recent";
+    else if (label.find("Image") != std::string_view::npos)
+      iconName = "Folder";
+    else if (label.find("Menu") != std::string_view::npos)
+      iconName = "Bookmark";
+    else if (label.find("Clear") != std::string_view::npos || label.find("Cache") != std::string_view::npos)
+      iconName = "Refresh";
+    else if (label.find("Wi") != std::string_view::npos)
+      iconName = "Wifi";
+    else if (label.find("Librar") != std::string_view::npos)
+      iconName = "Library";
+    row.icon = apps::builtinIcon(iconName);
     ttl::ui::drawRow(renderer, x, y, w, rowH, row);
     y += rowH;
   }
