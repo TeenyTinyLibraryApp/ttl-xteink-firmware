@@ -928,8 +928,16 @@ void TtlSyncActivity::render(RenderLock&& lock) {
         ttl::ui::drawHeader(renderer, headerTitle() ? headerTitle() : "New books", "Sync complete");
         const int x = ttl::ui::kSide;
         const int w = renderer.getScreenWidth() - 2 * x;
-        int y = ttl::ui::kHeaderBottom + 10;
+        ttl::ui::drawSteps(renderer, x, ttl::ui::kHeaderBottom + 8, w, 3, true);
+        int y = ttl::ui::kHeaderBottom + 8 + 66;
         y += ttl::ui::drawSectionLabel(renderer, x, y, "ADDED TO LIBRARY");
+        {
+          char cnt[24];
+          std::snprintf(cnt, sizeof(cnt), "%d %s", static_cast<int>(items_.size()), items_.size() == 1 ? "BOOK" : "BOOKS");
+          const int cw = renderer.getTextWidth(SMALL_FONT_ID, cnt, EpdFontFamily::BOLD);
+          renderer.drawText(SMALL_FONT_ID, x + w - cw, y - renderer.getLineHeight(SMALL_FONT_ID) - 6, cnt, true,
+                            EpdFontFamily::BOLD);
+        }
         const int sel = activeNav().selected.load();
         const int rowH = ttl::ui::kRowHeight;
         const int bottom = ttl::ui::contentBottom(renderer);
