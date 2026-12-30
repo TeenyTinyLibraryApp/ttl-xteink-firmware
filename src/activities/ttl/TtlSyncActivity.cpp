@@ -33,6 +33,7 @@
 #include "tta/TtaFetchPlan.h"
 #include "tta/TtaRegistry.h"
 #include "ttl/TtlAppSync.h"
+#include "ttl/TtlRedesignUi.h"
 #include "ttl/TtlScriptFont.h"
 #include "ttl/TtlSyncCore.h"
 #include "ttl/TtlSyncLog.h"
@@ -921,6 +922,36 @@ void TtlSyncActivity::render(RenderLock&& lock) {
   switch (screen_) {
     case Screen::Items:
       UiListActivity::render(std::move(lock));
+      if (!mappedInput.hasTouch()) {
+        renderer.clearScreen();
+        ttl::ui::drawStatusStrip(renderer);
+        ttl::ui::drawHeader(renderer, headerTitle() ? headerTitle() : "New books", "Sync complete");
+        const int x = ttl::ui::kSide;
+        const int w = renderer.getScreenWidth() - 2 * x;
+        int y = ttl::ui::kHeaderBottom + 10;
+        y += ttl::ui::drawSectionLabel(renderer, x, y, "ADDED TO LIBRARY");
+        const int sel = activeNav().selected.load();
+        const int rowH = ttl::ui::kRowHeight;
+        const int bottom = ttl::ui::contentBottom(renderer);
+        const int fit = std::max(1, (bottom - y) / rowH);
+        int top = activeNav().top;
+        if (sel < top) top = sel;
+        if (sel >= top + fit) top = sel - fit + 1;
+        if (top < 0) top = 0;
+        const uint8_t* bookIcon = apps::builtinIcon("Book");
+        for (int i = 0; i < fit && top + i < static_cast<int>(items_.size()); ++i) {
+          const int entry = top + i;
+          ttl::ui::Row row;
+          row.title = items_[entry].title.c_str();
+          row.subtitle = items_[entry].subtitle.empty() ? nullptr : items_[entry].subtitle.c_str();
+          row.icon = bookIcon;
+          row.selected = entry == sel;
+          ttl::ui::drawRow(renderer, x, y, w, rowH, row);
+          y += rowH;
+        }
+        ttl::ui::drawHintBar(renderer, {"Back"}, {"Open"}, {"Up"}, {"Down"});
+        renderer.displayBuffer(HalDisplay::FAST_REFRESH);
+      }
       return;
     case Screen::Busy:
     case Screen::Offer:
@@ -954,6 +985,20 @@ void TtlSyncActivity::render(RenderLock&& lock) {
     return;
   }
   drawChrome();
+  if (!mappedInput.hasTouch() && busyJob_ == BusyJob::Sync && (screen_ == Screen::Busy || screen_ == Screen::Result)) {
+    const int step = screen_ == Screen::Result ? 3 : (phase_ == TtlSyncPhase::Download ? 2 : 1);
+    renderer.fillRect(0, 0, pageWidth, ttl::ui::kHeaderBottom, false);
+    ttl::ui::drawStatusStrip(renderer);
+    ttl::ui::drawHeader(renderer, screen_ == Screen::Result ? "Sync" : "Syncing", "One Sync");
+    ttl::ui::drawSteps(renderer, 20, ttl::ui::kHeaderBottom + 8, pageWidth - 40, step,
+                       screen_ == Screen::Result && resultOk_);
+  } else if (!mappedInput.hasTouch() &&
+             (screen_ == Screen::Busy || screen_ == Screen::Result || screen_ == Screen::Offer)) {
+    renderer.fillRect(0, 0, pageWidth, ttl::ui::kHeaderBottom, false);
+    ttl::ui::drawStatusStrip(renderer);
+    ttl::ui::drawHeader(renderer, busyJob_ == BusyJob::Check || busyJob_ == BusyJob::Install ? "Firmware update"
+                                                                                             : "Teeny Tiny Library");
+  }
 
   if (screen_ == Screen::Busy) {
     const char* heading = "Syncing";
@@ -1044,6 +1089,12 @@ void TtlSyncActivity::render(RenderLock&& lock) {
     }
     drawKeys();
   } else if (screen_ == Screen::Pair) {
+    if (!mappedInput.hasTouch()) {
+      renderer.fillRect(0, 0, pageWidth, ttl::ui::kHeaderBottom, false);
+      ttl::ui::drawStatusStrip(renderer);
+      ttl::ui::drawHeader(renderer, "Pair with code");
+      ttl::ui::drawSectionLabel(renderer, side, ttl::ui::kHeaderBottom + 28, "YOUR PAIRING CODE");
+    }
     drawBigText(renderer, pairCode_, centerY - lineHeight);
     const int hintTop = touch_action_bar::top(renderer);
     int y = centerY + lineHeight;

@@ -17,9 +17,11 @@
 #include "RecentBooksStore.h"
 #include "activities/util/ConfirmationActivity.h"
 #include "activities/util/KeyboardEntryActivity.h"
+#include "apps/AppIcon.h"
 #include "components/UITheme.h"
 #include "components/UiAppHelpers.h"
 #include "fontIds.h"
+#include "ttl/TtlRedesignUi.h"
 #include "ttl/TtlSyncCore.h"
 #include "util/BookCacheUtils.h"
 #include "util/BookmarkUtil.h"
@@ -604,6 +606,34 @@ bool FileBrowserActivity::handleButtons() {
 void FileBrowserActivity::render(RenderLock&& lock) {
   if (optionPopup.processRender(renderer, mappedInput)) return;
   UiListActivity::render(std::move(lock));
+  if (mappedInput.hasTouch()) return;
+  renderer.clearScreen();
+  ttl::ui::drawStatusStrip(renderer);
+  ttl::ui::drawHeader(renderer, "Browse Files", basepath.c_str());
+  const int x = ttl::ui::kSide;
+  const int w = renderer.getScreenWidth() - 2 * x;
+  int y = ttl::ui::kHeaderBottom + 10;
+  const int rowH = ttl::ui::kShortRowHeight;
+  const int fit = std::max(1, (ttl::ui::contentBottom(renderer) - y) / rowH);
+  const int sel = nav.selected;
+  int top = nav.top;
+  if (sel < top) top = sel;
+  if (sel >= top + fit) top = sel - fit + 1;
+  if (top < 0) top = 0;
+  for (int i = 0; i < fit && top + i < static_cast<int>(files.size()); ++i) {
+    const int idx = top + i;
+    formatFileName(files[static_cast<size_t>(idx)], rowNameBuf, sizeof(rowNameBuf));
+    const bool folder = !files[static_cast<size_t>(idx)].empty() && files[static_cast<size_t>(idx)].back() == '/';
+    ttl::ui::Row row;
+    row.title = rowNameBuf;
+    row.icon = apps::builtinIcon(folder ? "Folder" : "Book");
+    row.chevron = folder;
+    row.selected = idx == sel;
+    ttl::ui::drawRow(renderer, x, y, w, rowH, row);
+    y += rowH;
+  }
+  drawFooter();
+  renderer.displayBuffer(HalDisplay::FAST_REFRESH);
 }
 
 std::string getFileExtension(const std::string& filename) {

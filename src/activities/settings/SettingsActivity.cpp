@@ -35,10 +35,12 @@
 #include "TextSettingsActivity.h"
 #include "activities/network/WifiSelectionActivity.h"
 #include "activities/util/IntervalSelectionActivity.h"
+#include "apps/AppIcon.h"
 #include "components/UITheme.h"
 #include "components/UIThemeTokens.h"
 #include "components/UiAppHelpers.h"
 #include "fontIds.h"
+#include "ttl/TtlRedesignUi.h"
 #include "ttl/TtlSyncCore.h"
 #include "util/PluginEvents.h"
 
@@ -703,4 +705,30 @@ void SettingsActivity::render(RenderLock&& lock) {
   }
   if (optionPopup.processRender(renderer, mappedInput)) return;
   UiListActivity::render(std::move(lock));
+  if (mappedInput.hasTouch() || rowItems_.empty()) return;
+  renderer.clearScreen();
+  ttl::ui::drawStatusStrip(renderer);
+  ttl::ui::drawHeader(renderer, headerTitle());
+  const int x = ttl::ui::kSide;
+  const int w = renderer.getScreenWidth() - 2 * x;
+  int y = ttl::ui::kHeaderBottom + 10;
+  const int rowH = ttl::ui::kRowHeight;
+  const int fit = std::max(1, (ttl::ui::contentBottom(renderer) - y) / rowH);
+  const int sel = nav.selected;
+  int top = nav.top;
+  if (sel < top) top = sel;
+  if (sel >= top + fit) top = sel - fit + 1;
+  if (top < 0) top = 0;
+  for (int i = 0; i < fit && top + i < static_cast<int>(rowItems_.size()); ++i) {
+    const int idx = top + i;
+    ttl::ui::Row row;
+    row.title = rowItems_[static_cast<size_t>(idx)].label;
+    row.value = rowItems_[static_cast<size_t>(idx)].value;
+    row.chevron = row.value == nullptr;
+    row.selected = idx == sel;
+    ttl::ui::drawRow(renderer, x, y, w, rowH, row);
+    y += rowH;
+  }
+  drawFooter();
+  renderer.displayBuffer(HalDisplay::FAST_REFRESH);
 }

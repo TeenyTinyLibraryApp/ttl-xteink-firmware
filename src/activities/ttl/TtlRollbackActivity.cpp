@@ -1,7 +1,6 @@
+#include "ttl/TtlRedesignUi.h"
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Teeny Tiny Library contributors
-
-#include "TtlRollbackActivity.h"
 
 #include <GfxRenderer.h>
 #include <HalStorage.h>
@@ -15,6 +14,7 @@
 
 #include "HapticFeedback.h"
 #include "MappedInputManager.h"
+#include "TtlRollbackActivity.h"
 #include "activities/ActivityManager.h"
 #include "activities/network/WifiSelectionActivity.h"
 #include "activities/util/ConfirmationActivity.h"
@@ -278,8 +278,13 @@ void TtlRollbackActivity::render(RenderLock&&) {
   const int width = renderer.getScreenWidth();
   const int side = metrics.contentSidePadding;
   renderer.clearScreen();
-  GUI.drawHeader(renderer, Rect{0, metrics.topPadding, width, metrics.headerHeight}, "Rollback Firmware", nullptr,
-                 true);
+  if (mappedInput.hasTouch()) {
+    GUI.drawHeader(renderer, Rect{0, metrics.topPadding, width, metrics.headerHeight}, "Rollback Firmware", nullptr,
+                   true);
+  } else {
+    ttl::ui::drawStatusStrip(renderer);
+    ttl::ui::drawHeader(renderer, "Rollback firmware");
+  }
   const std::string current = std::string("Current: v") + ttl::kVersionNumber;
   renderer.drawText(UI_10_FONT_ID, side + 4, 112, current.c_str(), true);
   renderer.drawText(UI_10_FONT_ID, side + 4, 140, "Pick a version to install", true);
@@ -324,8 +329,18 @@ void TtlRollbackActivity::render(RenderLock&&) {
       for (int i = first; i < total && i < first + visible; ++i) {
         const auto& v = versions_[static_cast<size_t>(i)];
         const apps::HomeRect r = rowRect(width, side, i, first);
-        if (static_cast<int>(i) == focus_ && !mappedInput.hasTouch()) {
-          GUI.drawHomeStyleSelection(renderer, Rect{r.x, r.y, r.w, r.h});
+        if (!mappedInput.hasTouch()) {
+          ttl::ui::Row row;
+          const std::string title = "v" + v.version + (v.version == "0.2.0" ? "  (safe fallback)" : "");
+          std::string sub = v.label;
+          if (!v.date.empty()) sub += (sub.empty() ? "" : "  ") + v.date;
+          const std::string size = v.size > 0 ? ttl::ttlFormatFirmwareSize(v.size) : std::string();
+          row.title = title.c_str();
+          row.subtitle = sub.empty() ? nullptr : sub.c_str();
+          row.value = size.empty() ? nullptr : size.c_str();
+          row.selected = static_cast<int>(i) == focus_;
+          ttl::ui::drawRow(renderer, r.x, r.y, r.w, r.h, row);
+          continue;
         }
         renderer.drawRoundedRect(r.x, r.y, r.w, r.h, 2, 12, true);
         const std::string title = "v" + v.version;

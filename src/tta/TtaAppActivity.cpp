@@ -18,6 +18,7 @@
 
 #include "HapticFeedback.h"
 #include "activities/ActivityManager.h"
+#include "apps/AppIcon.h"
 #include "apps/FeedSources.h"
 #include "apps/NavPath.h"
 #include "components/BigText.h"
@@ -29,6 +30,7 @@
 #include "tta/TtaLimits.h"
 #include "tta/TtaRegistry.h"
 #include "tta/engine/Engine.h"
+#include "ttl/TtlRedesignUi.h"
 #include "ttl/TtlSyncCore.h"
 #include "ttl/TtlSyncLog.h"
 #include "ttl/TtlSystemFiles.h"
@@ -687,9 +689,20 @@ void TtaAppActivity::drawFeedHome(const ThemeMetrics& metrics, const int width) 
   for (int i = w.first; i < w.sources && i < w.first + w.visible; ++i) {
     const int y = w.listTop + (i - w.first) * kFeedRowH;
     const bool focused = w.cont + i == focus;
-    if (focused) GUI.drawHomeStyleSelection(renderer, Rect{x, y + 4, right - x, kFeedRowH - 8});
-    const bool black = !(focused && invert);
+    if (focused) {
+      if (BoardConfig::hasTouch())
+        GUI.drawHomeStyleSelection(renderer, Rect{x, y + 4, right - x, kFeedRowH - 8});
+      else
+        ttl::ui::ditherFill(renderer, x, y + 2, right - x, kFeedRowH - 4);
+    }
+    const bool black = BoardConfig::hasTouch() ? !(focused && invert) : true;
     const int cy = y + kFeedRowH / 2;
+    if (!BoardConfig::hasTouch()) {
+      const uint8_t* icon = apps::builtinIcon(appId_ == "blogs"      ? "Recent"
+                                              : appId_ == "magazine" ? "Bookmark"
+                                                                     : "Library");
+      ttl::ui::drawIconBox(renderer, x + 4, cy - ttl::ui::kIconBox / 2, icon);
+    }
     // Counter rows read "<name>  <unread>".
     std::string label = rows->label(w.cont + i);
     std::string count = "0";
@@ -700,11 +713,12 @@ void TtaAppActivity::drawFeedHome(const ThemeMetrics& metrics, const int width) 
     const bool unread = count != "0";
     const int nameH = renderer.getLineHeight(kNameFont);
     const std::string name = renderer.truncatedText(kNameFont, label.c_str(), right - x - 16 - 64);
+    const int nameX = BoardConfig::hasTouch() ? x + 12 : x + 4 + ttl::ui::kIconBox + 14;
     if (!unread && !focused) {
-      renderer.drawText(kNameFont, x + 12, cy - nameH / 2, name.c_str(), true);
-      greyOut(renderer, kNameFont, x + 12, cy - nameH / 2, name.c_str());
+      renderer.drawText(kNameFont, nameX, cy - nameH / 2, name.c_str(), true);
+      greyOut(renderer, kNameFont, nameX, cy - nameH / 2, name.c_str());
     } else {
-      renderer.drawText(kNameFont, x + 12, cy - nameH / 2, name.c_str(), black, EpdFontFamily::BOLD);
+      renderer.drawText(kNameFont, nameX, cy - nameH / 2, name.c_str(), black, EpdFontFamily::BOLD);
     }
     const int countW = renderer.getTextWidth(kCountFont, count.c_str());
     const int countH = renderer.getLineHeight(kCountFont);
@@ -731,18 +745,23 @@ void TtaAppActivity::drawFeedHome(const ThemeMetrics& metrics, const int width) 
   // "Sync now" button at the bottom.
   const Rect b = feedSyncRect(metrics, width);
   const bool syncFocused = focus == feedSyncRow();
-  renderer.fillRoundedRect(b.x, b.y, b.width, b.height, 8, Color::White);
-  renderer.drawRoundedRect(b.x, b.y, b.width, b.height, syncFocused ? 3 : 2, 8, true);
-  if (syncFocused) renderer.drawRoundedRect(b.x + 4, b.y + 4, b.width - 8, b.height - 8, 1, 6, true);
-  const char* text = "Sync now";
-  const int textW = renderer.getTextWidth(kNameFont, text);
-  const int textH = renderer.getLineHeight(kNameFont);
-  const int iconX = b.x + (b.width - textW - 16 - 10) / 2;
-  const int iconY = b.y + (b.height - 16) / 2;
-  for (int r = 0; r < 16; ++r) {
-    for (int c = 0; c < 16; ++c) {
-      if ((kSyncIcon[r] >> (15 - c)) & 1) renderer.fillRect(iconX + c * 3 / 2, iconY + r * 3 / 2, 2, 2, true);
+  if (!BoardConfig::hasTouch()) {
+    ttl::ui::drawButton(renderer, b.x, b.y, b.width, b.height, "Sync now", syncFocused);
+  } else {
+    renderer.fillRoundedRect(b.x, b.y, b.width, b.height, 8, Color::White);
+    renderer.drawRoundedRect(b.x, b.y, b.width, b.height, syncFocused ? 3 : 2, 8, true);
+    if (syncFocused) renderer.drawRoundedRect(b.x + 4, b.y + 4, b.width - 8, b.height - 8, 1, 6, true);
+    const char* text = "Sync now";
+    const int textW = renderer.getTextWidth(kNameFont, text);
+    const int textH = renderer.getLineHeight(kNameFont);
+    const int iconX = b.x + (b.width - textW - 16 - 10) / 2;
+    const int iconY = b.y + (b.height - 16) / 2;
+    for (int r = 0; r < 16; ++r) {
+      for (int c = 0; c < 16; ++c) {
+        if ((kSyncIcon[r] >> (15 - c)) & 1) renderer.fillRect(iconX + c * 3 / 2, iconY + r * 3 / 2, 2, 2, true);
+      }
     }
+    renderer.drawText(kNameFont, iconX + 16 * 3 / 2 + 10, b.y + (b.height - textH) / 2, text, true,
+                      EpdFontFamily::BOLD);
   }
-  renderer.drawText(kNameFont, iconX + 16 * 3 / 2 + 10, b.y + (b.height - textH) / 2, text, true, EpdFontFamily::BOLD);
 }

@@ -12,7 +12,7 @@ class GfxRenderer;
 // touch boards (X4 Pro) draw no hint bar and show a header back arrow instead.
 namespace ttl::ui {
 
-inline constexpr int kSide = 20;       // content side padding
+inline constexpr int kSide = 20;  // content side padding
 inline constexpr int kStatusBottom = 30;
 inline constexpr int kHeaderBottom = 92;  // status strip + 62 px title band
 inline constexpr int kHintHeight = 58;
@@ -47,12 +47,12 @@ void drawChevron(const GfxRenderer& renderer, int x, int cy);
 struct Row {
   const char* title = nullptr;
   const char* subtitle = nullptr;
-  const char* value = nullptr;   // right-aligned text
-  const uint8_t* icon = nullptr; // 32 px bits, drawn in a square box
+  const char* value = nullptr;    // right-aligned text
+  const uint8_t* icon = nullptr;  // 32 px bits, drawn in a square box
   bool chevron = false;
   bool selected = false;
   bool divider = true;
-  const char* badge = nullptr;   // small outlined count box on the right
+  const char* badge = nullptr;  // small outlined count box on the right
 };
 // Draws one row; returns its height.
 int drawRow(const GfxRenderer& renderer, int x, int y, int w, int h, const Row& row);

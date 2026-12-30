@@ -30,4 +30,5 @@ class SettingsListActivity final : public UiListActivity {
   void onEnter() override;
   void onExit() override;
   void loop() override;
+  void render(RenderLock&& lock) override;
 };

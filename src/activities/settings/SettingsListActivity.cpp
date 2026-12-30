@@ -8,8 +8,10 @@
 
 #include "MappedInputManager.h"
 #include "SettingsActivity.h"
+#include "apps/AppIcon.h"
 #include "components/UITheme.h"
 #include "components/UiAppHelpers.h"
+#include "ttl/TtlRedesignUi.h"
 
 namespace fui = freeink::ui;
 
@@ -108,4 +110,27 @@ void SettingsListActivity::drawChrome() {
   // conflicts with button hints on non-touch devices.
   GUI.drawHeader(renderer, Rect{0, metrics.topPadding, renderer.getScreenWidth(), metrics.headerHeight},
                  tr(STR_SETTINGS_TITLE), CROSSPOINT_VERSION);
+}
+
+void SettingsListActivity::render(RenderLock&& lock) {
+  UiListActivity::render(std::move(lock));
+  if (mappedInput.hasTouch()) return;
+  renderer.clearScreen();
+  ttl::ui::drawStatusStrip(renderer);
+  ttl::ui::drawHeader(renderer, tr(STR_SETTINGS_TITLE));
+  const int x = ttl::ui::kSide;
+  const int w = renderer.getScreenWidth() - 2 * x;
+  int y = ttl::ui::kHeaderBottom + 10;
+  static constexpr const char* kIcons[6] = {"Settings", "Book", "Recent", "Settings", "Library", "Wifi"};
+  for (int i = 0; i < static_cast<int>(rowItems_.size()); ++i) {
+    ttl::ui::Row row;
+    row.title = rowItems_[static_cast<size_t>(i)].label;
+    row.icon = apps::builtinIcon(kIcons[i % 6]);
+    row.chevron = true;
+    row.selected = i == nav.selected;
+    ttl::ui::drawRow(renderer, x, y, w, ttl::ui::kRowHeight, row);
+    y += ttl::ui::kRowHeight;
+  }
+  drawFooter();
+  renderer.displayBuffer(HalDisplay::FAST_REFRESH);
 }

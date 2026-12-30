@@ -342,8 +342,15 @@ void LyraTheme::drawButtonMenu(GfxRenderer& renderer, Rect rect, int buttonCount
     const bool selected = selectedIndex == i;
 
     if (selected) {
-      renderer.fillRoundedRect(tileRect.x, tileRect.y, tileRect.width, tileRect.height, cornerRadius, Color::LightGray);
+      if (!BoardConfig::hasTouch())
+        ttl::ui::ditherFill(renderer, tileRect.x, tileRect.y, tileRect.width, tileRect.height);
+      else
+        renderer.fillRoundedRect(tileRect.x, tileRect.y, tileRect.width, tileRect.height, cornerRadius,
+                                 Color::LightGray);
     }
+    if (!BoardConfig::hasTouch())
+      renderer.drawLine(tileRect.x, tileRect.y + tileRect.height - 1, tileRect.x + tileRect.width,
+                        tileRect.y + tileRect.height - 1, true);
 
     std::string labelStr = buttonLabel(i);
     const char* label = labelStr.c_str();
@@ -372,6 +379,11 @@ Rect LyraTheme::buttonMenuRowRect(const GfxRenderer&, Rect rect, int index, int,
 }
 
 void LyraTheme::drawHomeStyleSelection(GfxRenderer& renderer, Rect rect) const {
+  // TTL redesign hook: dotted dark-grey selection on button boards.
+  if (!BoardConfig::hasTouch()) {
+    ttl::ui::ditherFill(renderer, rect.x, rect.y, rect.width, rect.height);
+    return;
+  }
   renderer.fillRoundedRect(rect.x, rect.y, rect.width, rect.height, cornerRadius, Color::LightGray);
 }
 

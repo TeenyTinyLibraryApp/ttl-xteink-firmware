@@ -10,12 +10,15 @@
 
 #include <algorithm>
 
+#include "BoardConfig.h"
 #include "CrossPointSettings.h"
 #include "MappedInputManager.h"
 #include "WifiCredentialStore.h"
 #include "activities/util/KeyboardEntryActivity.h"
+#include "apps/AppIcon.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
+#include "ttl/TtlRedesignUi.h"
 #include "util/PluginEvents.h"
 
 namespace fui = freeink::ui;
@@ -898,6 +901,20 @@ void WifiSelectionActivity::render(RenderLock&&) {
       break;
   }
 
+  if (!BoardConfig::hasTouch() && (state == WifiSelectionState::AUTO_CONNECTING ||
+                                   state == WifiSelectionState::CONNECTING || state == WifiSelectionState::SCANNING)) {
+    renderer.clearScreen();
+    ttl::ui::drawStatusStrip(renderer);
+    ttl::ui::drawHeader(renderer, "Wi-Fi", "One Sync");
+    const int width = renderer.getScreenWidth();
+    ttl::ui::drawSteps(renderer, 20, ttl::ui::kHeaderBottom + 8, width - 40, 0);
+    const uint8_t* icon = apps::builtinIcon("Wifi");
+    ttl::ui::drawIconBox(renderer, (width - ttl::ui::kIconBox) / 2, 300, icon);
+    renderer.drawCenteredText(UI_12_FONT_ID, 360, "Connecting to Wi-Fi...", true, EpdFontFamily::BOLD);
+    const std::string ssid = selectedSSID.empty() ? std::string("saved network") : selectedSSID;
+    renderer.drawCenteredText(UI_10_FONT_ID, 392, ssid.c_str());
+    ttl::ui::drawHintBar(renderer, {"Cancel"}, {"Show"}, {}, {});
+  }
   renderer.displayBuffer();
 }
 

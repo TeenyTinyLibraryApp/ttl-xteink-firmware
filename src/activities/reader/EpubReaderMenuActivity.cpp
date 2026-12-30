@@ -10,6 +10,7 @@
 #include "MappedInputManager.h"
 #include "ReaderUtils.h"
 #include "components/UITheme.h"
+#include "ttl/TtlRedesignUi.h"
 #include "util/PluginEvents.h"
 #include "util/SlideSwitch.h"
 
@@ -267,4 +268,27 @@ void EpubReaderMenuActivity::render(RenderLock&& lock) {
   if (optionPopup.processRender(renderer, mappedInput)) return;
 
   UiListActivity::render(std::move(lock));
+  if (mappedInput.hasTouch()) return;
+  renderer.clearScreen();
+  ttl::ui::drawStatusStrip(renderer);
+  ttl::ui::drawHeader(renderer, "Reader menu");
+  const int x = ttl::ui::kSide;
+  const int w = renderer.getScreenWidth() - 2 * x;
+  int y = ttl::ui::kHeaderBottom + 10;
+  const int rowH = ttl::ui::kShortRowHeight;
+  const int fit = std::max(1, (ttl::ui::contentBottom(renderer) - y) / rowH);
+  const int sel = nav.selected;
+  int top = 0;
+  if (sel >= fit) top = sel - fit + 1;
+  for (int i = 0; i < fit && top + i < static_cast<int>(menuItems.size()); ++i) {
+    const int idx = top + i;
+    ttl::ui::Row row;
+    row.title = I18N.get(menuItems[static_cast<size_t>(idx)].labelId);
+    row.chevron = true;
+    row.selected = idx == sel;
+    ttl::ui::drawRow(renderer, x, y, w, rowH, row);
+    y += rowH;
+  }
+  drawFooter();
+  renderer.displayBuffer(HalDisplay::FAST_REFRESH);
 }
