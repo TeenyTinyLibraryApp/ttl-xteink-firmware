@@ -524,6 +524,20 @@ void HalDisplay::refreshDisplay(RefreshMode /*mode*/, bool /*turnOffScreen*/) {
   snapshotBwBase(fb);
   renderBwPixels(fb);
   sim_screen_text::flush();
+  if (const char* dir = std::getenv("SIM_FRAME_DUMP")) {
+    static int frameNo = 0;
+    char path[512];
+    std::snprintf(path, sizeof(path), "%s/frame-%03d.ppm", dir, frameNo++);
+    const std::lock_guard<std::mutex> lock(pixelBufMutex);
+    if (FILE* f = std::fopen(path, "wb")) {
+      std::fprintf(f, "P6\n%d %d\n255\n", HalDisplay::DISPLAY_WIDTH, HalDisplay::DISPLAY_HEIGHT);
+      for (size_t i = 0; i < static_cast<size_t>(HalDisplay::DISPLAY_WIDTH) * HalDisplay::DISPLAY_HEIGHT; ++i) {
+        const uint8_t g = static_cast<uint8_t>(pixelBuf[i] & 0xFF);
+        std::fputc(g, f); std::fputc(g, f); std::fputc(g, f);
+      }
+      std::fclose(f);
+    }
+  }
 }
 
 // Called from the main thread (simulator_main.cpp) to push pixels to SDL.
