@@ -1280,21 +1280,20 @@ bool drawLibraryCover(const GfxRenderer& renderer, std::string file, const int x
   if (!file.empty()) {
     if (file[0] != '/') file = "/TTL/Books/" + file;
     Epub epub(file, "/.crosspoint");
-    std::string thumb = epub.getThumbBmpPath(apps::kHomeCoverThumbH);
-    if (!Storage.exists(thumb.c_str())) {
-      epub.generateThumbBmpFromSource(apps::kHomeCoverThumbH);
-    }
+    // Own small size: scaling the 188 px dithered thumb down turns it solid black.
+    std::string thumb = epub.getThumbBmpPath(kLibCoverH);
+    if (!Storage.exists(thumb.c_str())) epub.generateThumbBmpFromSource(kLibCoverH);
     HalFile f;
     if (Storage.exists(thumb.c_str()) && Storage.openFileForRead("LIB", thumb.c_str(), f)) {
       Bitmap bmp(f);
       if (bmp.parseHeaders() == BmpReaderError::Ok && bmp.getWidth() > 0 && bmp.getHeight() > 0) {
-        int dw = kLibCoverW;
-        int dh = bmp.getHeight() * kLibCoverW / bmp.getWidth();
-        if (dh > kLibCoverH) {
-          dh = kLibCoverH;
-          dw = bmp.getWidth() * kLibCoverH / bmp.getHeight();
+        const int bw = bmp.getWidth();
+        const int bh = bmp.getHeight();
+        if (bw <= kLibCoverW + 4 && bh <= kLibCoverH + 2) {
+          renderer.drawBitmap(bmp, x + (kLibCoverW - bw) / 2, y + (kLibCoverH - bh) / 2, bw, bh);
+        } else {
+          renderer.drawBitmap(bmp, x, y, kLibCoverW, kLibCoverH);
         }
-        renderer.drawBitmap(bmp, x + (kLibCoverW - dw) / 2, y + (kLibCoverH - dh) / 2, dw, dh);
         drawn = true;
       }
       f.close();

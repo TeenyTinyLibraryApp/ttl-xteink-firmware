@@ -2424,8 +2424,8 @@ void EpubReaderActivity::renderStatusBar() const {
   if (hintLift > 0) ttl::ui::drawHintBar(renderer, {"Back"}, {"Menu"}, {"Prev"}, {"Next"});
 #endif
 #if TTA_ENABLED
-  // Article reader on touch boards: a small back arrow returns to the article list.
-  if (opensFromList() && mappedInput.hasTouch() && overlay == Overlay::None) {
+  // Touch boards: a small back arrow returns to the article list (articles) or the Library / Home (books).
+  if (mappedInput.hasTouch() && overlay == Overlay::None) {
     constexpr int kBackX = 8;
     constexpr int kBackY = 8;
     renderer.drawLine(kBackX + 14, kBackY + 2, kBackX + 4, kBackY + 12, 2, true);

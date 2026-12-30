@@ -231,7 +231,7 @@ TtlSyncActivity::Keys TtlSyncActivity::keys() const {
       // Back and Confirm both close it; touch boards get one clear OK button (the header keeps Back).
       return mappedInput.hasTouch() ? Keys{"Done", "Open"} : Keys{tr(STR_BACK), nullptr};
     case Screen::Pair:
-      return {tr(STR_BACK), nullptr};
+      return {mappedInput.hasTouch() ? "Cancel" : tr(STR_BACK), nullptr};
     case Screen::PairExpired:
       return {tr(STR_BACK), "New code"};
     case Screen::Items:
@@ -959,6 +959,7 @@ void TtlSyncActivity::render(RenderLock&& lock) {
           y += rowH;
         }
         ttl::ui::drawHintBar(renderer, {"Back"}, {"Open"}, {"Up"}, {"Down"});
+        if (mappedInput.hasTouch()) ttl::ui::drawActionButtons(renderer, "Done", "Open");
         renderer.displayBuffer(HalDisplay::FAST_REFRESH);
       }
       return;
@@ -1072,10 +1073,10 @@ void TtlSyncActivity::render(RenderLock&& lock) {
     int y = ttl::ui::kHeaderBottom + (firmware ? 36 : 84);
     ttl::ui::drawHeroMark(renderer, pageWidth / 2, y, resultOk_ || upToDate);
     y += 72 + 18;
-    renderer.drawCenteredText(UI_12_FONT_ID, y, needsPair ? "This X4 is not paired" : heading, true,
+    renderer.drawCenteredText(UI_12_FONT_ID, y, needsPair ? (mappedInput.hasTouch() ? "This X4 Pro is not paired" : "This X4 is not paired") : heading, true,
                               EpdFontFamily::BOLD);
     y += renderer.getLineHeight(UI_12_FONT_ID) + 6;
-    const char* sub = needsPair ? "Pair this X4 with your Teeny Tiny Library account to sync."
+    const char* sub = needsPair ? (mappedInput.hasTouch() ? "Pair this X4 Pro with your Teeny Tiny Library account to sync." : "Pair this X4 with your Teeny Tiny Library account to sync.")
                                 : (upToDate ? "You have the latest firmware." : resultMessage_.c_str());
     if (sub && *sub && std::strcmp(sub, heading) != 0) {
       const Rect box{x, y, w, renderer.getLineHeight(UI_10_FONT_ID) * 2};
