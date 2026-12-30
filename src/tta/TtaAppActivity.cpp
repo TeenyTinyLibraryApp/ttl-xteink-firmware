@@ -665,9 +665,10 @@ void TtaAppActivity::drawFeedHome(const ThemeMetrics& metrics, const int width) 
       const int textW = right - 8 - kProgW - 16 - tx;
       std::string label = "CONTINUE";
       if (!source.empty()) label += " · " + source;
-      for (auto& ch : label) ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
-      renderer.drawText(SMALL_FONT_ID, tx, cardY + 18, renderer.truncatedText(SMALL_FONT_ID, label.c_str(), textW).c_str(),
-                        true);
+      std::transform(label.begin(), label.end(), label.begin(),
+                     [](unsigned char ch) { return static_cast<char>(std::toupper(ch)); });
+      renderer.drawText(SMALL_FONT_ID, tx, cardY + 18,
+                        renderer.truncatedText(SMALL_FONT_ID, label.c_str(), textW).c_str(), true);
       const auto lines = renderer.wrappedText(UI_12_FONT_ID, title.c_str(), textW, 3, EpdFontFamily::BOLD);
       const int titleH = renderer.getLineHeight(UI_12_FONT_ID);
       int ty = cardY + 44;
@@ -685,44 +686,44 @@ void TtaAppActivity::drawFeedHome(const ThemeMetrics& metrics, const int width) 
       const char* group = appId_ == "blogs" ? "BLOGS" : appId_ == "magazine" ? "ISSUES" : "SOURCES";
       renderer.drawText(SMALL_FONT_ID, x + 4, cardY + kCardH + 8, group, true);
     } else {
-    if (cardFocused) GUI.drawHomeStyleSelection(renderer, Rect{x, cardY, right - x, kCardH});
-    renderer.drawRoundedRect(x, cardY, right - x, kCardH, 2, 12, true);
-    std::string title, source;
-    feedContinueMeta(appId_, title, source);
-    // 0.20.4: the card names the article's source instead of "Continue Reading".
-    if (!source.empty()) {
-      const std::string src = renderer.truncatedText(SMALL_FONT_ID, source.c_str(), right - x - 32);
-      renderer.drawText(SMALL_FONT_ID, x + 16, cardY + 12, src.c_str(), true);
-    }
-    if (title.empty()) {
-      title = rows->label(0);
-      const size_t cut = title.rfind("  [");
-      if (cut != std::string::npos) title.resize(cut);
-    }
-    const int textW = right - x - 32;
-    const auto lines = renderer.wrappedText(UI_12_FONT_ID, title.c_str(), textW, 2, EpdFontFamily::BOLD);
-    const int titleH = renderer.getLineHeight(UI_12_FONT_ID);
-    int ty = cardY + 40;
-    for (const auto& line : lines) {
-      renderer.drawText(UI_12_FONT_ID, x + 16, ty, line.c_str(), true, EpdFontFamily::BOLD);
-      ty += titleH;
-    }
-    const int pct = feedPercent(rows->label(0));
-    char pctText[8];
-    std::snprintf(pctText, sizeof(pctText), "%d%%", pct);
-    const int pctW = renderer.getTextWidth(UI_10_FONT_ID, pctText, EpdFontFamily::BOLD);
-    const int barY = cardY + kCardH - 28;
-    const int barX = x + 16;
-    const int barW = right - x - 32 - pctW - 12;
-    renderer.drawRoundedRect(barX, barY, barW, 12, 1, 6, true);
-    const int fill = std::max(0, (barW - 4) * pct / 100);
-    if (fill > 0) renderer.fillRoundedRect(barX + 2, barY + 2, fill, 8, 4, Color::Black);
-    renderer.drawText(UI_10_FONT_ID, right - 16 - pctW, barY - 4, pctText, true, EpdFontFamily::BOLD);
-    const char* group = appId_ == "blogs" ? "BLOGS" : appId_ == "magazine" ? "ISSUES" : "SOURCES";
-    renderer.drawText(SMALL_FONT_ID, x + 4, cardY + kCardH + 8, group, true);
+      if (cardFocused) GUI.drawHomeStyleSelection(renderer, Rect{x, cardY, right - x, kCardH});
+      renderer.drawRoundedRect(x, cardY, right - x, kCardH, 2, 12, true);
+      std::string title, source;
+      feedContinueMeta(appId_, title, source);
+      // 0.20.4: the card names the article's source instead of "Continue Reading".
+      if (!source.empty()) {
+        const std::string src = renderer.truncatedText(SMALL_FONT_ID, source.c_str(), right - x - 32);
+        renderer.drawText(SMALL_FONT_ID, x + 16, cardY + 12, src.c_str(), true);
+      }
+      if (title.empty()) {
+        title = rows->label(0);
+        const size_t cut = title.rfind("  [");
+        if (cut != std::string::npos) title.resize(cut);
+      }
+      const int textW = right - x - 32;
+      const auto lines = renderer.wrappedText(UI_12_FONT_ID, title.c_str(), textW, 2, EpdFontFamily::BOLD);
+      const int titleH = renderer.getLineHeight(UI_12_FONT_ID);
+      int ty = cardY + 40;
+      for (const auto& line : lines) {
+        renderer.drawText(UI_12_FONT_ID, x + 16, ty, line.c_str(), true, EpdFontFamily::BOLD);
+        ty += titleH;
+      }
+      const int pct = feedPercent(rows->label(0));
+      char pctText[8];
+      std::snprintf(pctText, sizeof(pctText), "%d%%", pct);
+      const int pctW = renderer.getTextWidth(UI_10_FONT_ID, pctText, EpdFontFamily::BOLD);
+      const int barY = cardY + kCardH - 28;
+      const int barX = x + 16;
+      const int barW = right - x - 32 - pctW - 12;
+      renderer.drawRoundedRect(barX, barY, barW, 12, 1, 6, true);
+      const int fill = std::max(0, (barW - 4) * pct / 100);
+      if (fill > 0) renderer.fillRoundedRect(barX + 2, barY + 2, fill, 8, 4, Color::Black);
+      renderer.drawText(UI_10_FONT_ID, right - 16 - pctW, barY - 4, pctText, true, EpdFontFamily::BOLD);
+      const char* group = appId_ == "blogs" ? "BLOGS" : appId_ == "magazine" ? "ISSUES" : "SOURCES";
+      renderer.drawText(SMALL_FONT_ID, x + 4, cardY + kCardH + 8, group, true);
     }
   }
-  
+
   if (w.sources == 0 && rows->size() > 0 && !w.cont) {
     const std::string empty = rows->label(0);
     renderer.drawText(kNameFont, x + 8, w.top + 24, empty.c_str(), true);

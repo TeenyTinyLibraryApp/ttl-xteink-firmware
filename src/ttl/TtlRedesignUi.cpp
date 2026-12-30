@@ -240,7 +240,7 @@ void drawHeroMark(const GfxRenderer& renderer, const int cx, const int y, const 
 }
 
 int drawDetailRow(const GfxRenderer& renderer, const int x, const int y, const int w, const char* label,
-                 const char* value) {
+                  const char* value) {
   renderer.drawText(kBodyFont, x, y + 8, label);
   if (value && *value) {
     const int vw = renderer.getTextWidth(kBodyFont, value, EpdFontFamily::BOLD);

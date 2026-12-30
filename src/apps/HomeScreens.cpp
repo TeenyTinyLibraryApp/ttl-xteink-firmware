@@ -332,12 +332,13 @@ void HomeScreens::draw(const GfxRenderer& renderer, const Rect& content) const {
         renderer.drawText(SMALL_FONT_ID, textX, ty, randomBook_ ? "RANDOM BOOK" : "CONTINUE READING", true,
                           EpdFontFamily::BOLD);
         ty += renderer.getLineHeight(SMALL_FONT_ID) + 8;
-        const auto lines = renderer.wrappedText(NOTOSANS_18_FONT_ID, book->title.c_str(), textW, 3, EpdFontFamily::BOLD);
+        const auto lines =
+            renderer.wrappedText(NOTOSANS_18_FONT_ID, book->title.c_str(), textW, 3, EpdFontFamily::BOLD);
         const bool tamil = ttl::ui::hasTamil(book->title.c_str());
         (void)tamil;
         const int titleFont = UI_12_FONT_ID;
-        const auto tlines = tamil ? renderer.wrappedText(titleFont, book->title.c_str(), textW, 3, EpdFontFamily::BOLD)
-                                  : lines;
+        const auto tlines =
+            tamil ? renderer.wrappedText(titleFont, book->title.c_str(), textW, 3, EpdFontFamily::BOLD) : lines;
         for (const auto& line : tlines) {
           renderer.drawText(titleFont, textX, ty, line.c_str(), true, EpdFontFamily::BOLD);
           ty += renderer.getLineHeight(titleFont);
@@ -346,7 +347,6 @@ void HomeScreens::draw(const GfxRenderer& renderer, const Rect& content) const {
           ty += 4;
           renderer.drawText(UI_12_FONT_ID, textX, ty,
                             renderer.truncatedText(UI_12_FONT_ID, book->author.c_str(), textW).c_str(), true);
-          ty += renderer.getLineHeight(UI_12_FONT_ID);
         }
         if (progress_ >= 0) {
           const int pct = std::clamp(progress_, 0, 100);
@@ -354,8 +354,8 @@ void HomeScreens::draw(const GfxRenderer& renderer, const Rect& content) const {
           std::snprintf(pctText, sizeof(pctText), "%d%%", pct);
           const int barY = y + cardH - 20;
           const int pw = renderer.getTextWidth(UI_10_FONT_ID, pctText, EpdFontFamily::BOLD);
-          renderer.drawText(UI_10_FONT_ID, textX + textW - pw, barY - renderer.getLineHeight(UI_10_FONT_ID) - 2, pctText,
-                            true, EpdFontFamily::BOLD);
+          renderer.drawText(UI_10_FONT_ID, textX + textW - pw, barY - renderer.getLineHeight(UI_10_FONT_ID) - 2,
+                            pctText, true, EpdFontFamily::BOLD);
           ttl::ui::drawProgress(renderer, textX, barY, textW, 10, pct);
         }
       }
@@ -363,9 +363,13 @@ void HomeScreens::draw(const GfxRenderer& renderer, const Rect& content) const {
     }
     y += ttl::ui::drawSectionLabel(renderer, hx, y, "APPS & MENU");
     const int focusedEntry = homeEntryAt(focus_, cardShown_);
-    const uint8_t* icons[kHomeEntries] = {
-        appIcons_[0], appIcons_[1], appIcons_[2], builtinIcon("Library"), builtinIcon("Folder"), builtinIcon("Settings"),
-        kTtlIcon};
+    const uint8_t* icons[kHomeEntries] = {appIcons_[0],
+                                          appIcons_[1],
+                                          appIcons_[2],
+                                          builtinIcon("Library"),
+                                          builtinIcon("Folder"),
+                                          builtinIcon("Settings"),
+                                          kTtlIcon};
     const int bottom = ttl::ui::contentBottom(renderer) - 4;
     const int rowH = std::min<int>(ttl::ui::kShortRowHeight, (bottom - y) / kHomeEntries);
     for (int e = 0; e < kHomeEntries; ++e) {

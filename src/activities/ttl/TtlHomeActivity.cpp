@@ -491,7 +491,8 @@ void TtlHomeActivity::render(RenderLock&&) {
       constexpr int blockH = 104;
       if (focus_ == 0) ttl::ui::ditherFill(renderer, x, y, w, blockH);
       const bool paired = TTL_STORE.hasToken();
-      std::string line1 = !paired ? "Not paired" : (TTL_STORE.userDisplay().empty() ? "Paired" : "Paired: " + TTL_STORE.userDisplay());
+      std::string line1 =
+          !paired ? "Not paired" : (TTL_STORE.userDisplay().empty() ? "Paired" : "Paired: " + TTL_STORE.userDisplay());
       ttl::ui::drawIconBox(renderer, x + 10, y + (blockH - ttl::ui::kIconBox) / 2, apps::kTtlIcon);
       const int tx = x + 10 + ttl::ui::kIconBox + 14;
       int ty = y + 12;
@@ -518,7 +519,8 @@ void TtlHomeActivity::render(RenderLock&&) {
         y += ttl::ui::kRowHeight;
       }
     } else {
-      const uint8_t* syncIcons[] = {apps::builtinIcon("Refresh"), apps::builtinIcon("Wifi"), apps::builtinIcon("Folder")};
+      const uint8_t* syncIcons[] = {apps::builtinIcon("Refresh"), apps::builtinIcon("Wifi"),
+                                    apps::builtinIcon("Folder")};
       const uint8_t* fwIcons[] = {apps::builtinIcon("Book"), apps::builtinIcon("Refresh")};
       const uint8_t* appIcons[] = {apps::builtinIcon("Folder"), apps::builtinIcon("Library"),
                                    apps::builtinIcon("Settings")};
@@ -556,7 +558,7 @@ void TtlHomeActivity::render(RenderLock&&) {
 
   if (group_ < 0) {
     const apps::HomeRect c = topSlotRect(0);
-    if (focus_ == 0 && !touch) GUI.drawHomeStyleSelection(renderer, Rect{c.x, c.y, c.w, c.h});
+    if (focus_ == 0) GUI.drawHomeStyleSelection(renderer, Rect{c.x, c.y, c.w, c.h});
     drawStatusCard(c.x, c.y, c.w, c.h);
     const uint8_t* icons[kGroupCount] = {apps::builtinIcon("Wifi"), apps::builtinIcon("Book"),
                                          apps::builtinIcon("Folder"), apps::kTtlIcon};
@@ -564,7 +566,7 @@ void TtlHomeActivity::render(RenderLock&&) {
       const apps::HomeRect r = topSlotRect(group + 1);
       char buf[64];
       drawRow(r.x, r.y, r.w, r.h, icons[group], groupTitle(group), groupSubtitle(group, buf, sizeof(buf)), nullptr,
-              focus_ == group + 1 && !touch);
+              focus_ == group + 1);
     }
   } else {
     const uint8_t* syncIcons[] = {apps::builtinIcon("Wifi"), apps::builtinIcon("Wifi"), apps::builtinIcon("Folder")};
@@ -586,10 +588,11 @@ void TtlHomeActivity::render(RenderLock&&) {
       char buf[24];
       const char* label = subTitle(group_, row);
       if (group_ == kGroupAccount && row == 0 && TTL_STORE.hasToken()) label = "Account";
-      drawRow(r.x, r.y, r.w, r.h, icon, label, nullptr, subValue(row, buf, sizeof(buf)), subFocus_ == row && !touch);
+      drawRow(r.x, r.y, r.w, r.h, icon, label, nullptr, subValue(row, buf, sizeof(buf)), subFocus_ == row);
     }
   }
 
+  // cppcheck-suppress knownConditionTrueFalse
   if (!touch) {
     const auto labels = mappedInput.mapLabels(tr(STR_BACK), tr(STR_SELECT), tr(STR_DIR_UP), tr(STR_DIR_DOWN));
     GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);

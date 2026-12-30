@@ -933,7 +933,8 @@ void TtlSyncActivity::render(RenderLock&& lock) {
         y += ttl::ui::drawSectionLabel(renderer, x, y, "ADDED TO LIBRARY");
         {
           char cnt[24];
-          std::snprintf(cnt, sizeof(cnt), "%d %s", static_cast<int>(items_.size()), items_.size() == 1 ? "BOOK" : "BOOKS");
+          std::snprintf(cnt, sizeof(cnt), "%d %s", static_cast<int>(items_.size()),
+                        items_.size() == 1 ? "BOOK" : "BOOKS");
           const int cw = renderer.getTextWidth(SMALL_FONT_ID, cnt, EpdFontFamily::BOLD);
           renderer.drawText(SMALL_FONT_ID, x + w - cw, y - renderer.getLineHeight(SMALL_FONT_ID) - 6, cnt, true,
                             EpdFontFamily::BOLD);
@@ -1014,8 +1015,9 @@ void TtlSyncActivity::render(RenderLock&& lock) {
     int y = ttl::ui::kHeaderBottom + 8 + 62;
     const bool manifest = phase_ == TtlSyncPhase::Manifest && !appUpdate_;
     y += ttl::ui::drawSectionLabel(renderer, x, y, appUpdate_ ? "APPS" : (manifest ? "LIBRARY" : "DOWNLOADING"));
-    const char* title = !statusTitle_.empty() ? statusTitle_.c_str()
-                                              : (manifest ? (fetchRun_ ? fetchHeading_.c_str() : "Book list") : "Syncing");
+    const char* title = !statusTitle_.empty()
+                            ? statusTitle_.c_str()
+                            : (manifest ? (fetchRun_ ? fetchHeading_.c_str() : "Book list") : "Syncing");
     const int titleFont = UI_12_FONT_ID;
     renderer.drawText(titleFont, x, y + 4, renderer.truncatedText(titleFont, title, w).c_str(), true,
                       EpdFontFamily::BOLD);
@@ -1039,8 +1041,8 @@ void TtlSyncActivity::render(RenderLock&& lock) {
     renderer.drawText(UI_10_FONT_ID, x, y, left);
     char pct[8];
     std::snprintf(pct, sizeof(pct), "%d%%", percent);
-    renderer.drawText(UI_10_FONT_ID, x + w - renderer.getTextWidth(UI_10_FONT_ID, pct, EpdFontFamily::BOLD), y, pct, true,
-                      EpdFontFamily::BOLD);
+    renderer.drawText(UI_10_FONT_ID, x + w - renderer.getTextWidth(UI_10_FONT_ID, pct, EpdFontFamily::BOLD), y, pct,
+                      true, EpdFontFamily::BOLD);
     y += renderer.getLineHeight(UI_10_FONT_ID) + 22;
     if (bookTotal_ > 0 && total > 0) {
       y += ttl::ui::drawSectionLabel(renderer, x, y, "THIS SYNC");
@@ -1085,7 +1087,7 @@ void TtlSyncActivity::render(RenderLock&& lock) {
     if (firmware) {
       y += ttl::ui::drawDetailRow(renderer, x, y, w, "Installed", ttl::kVersionLabel);
       y += ttl::ui::drawDetailRow(renderer, x, y, w, "Latest on server", upToDate ? ttl::kVersionLabel : "-");
-      y += ttl::ui::drawDetailRow(renderer, x, y, w, "Result", heading);
+      ttl::ui::drawDetailRow(renderer, x, y, w, "Result", heading);
     } else if (needsPair) {
       ttl::ui::Row row;
       row.title = "Pair with code";

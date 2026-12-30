@@ -1,4 +1,3 @@
-#include <string_view>
 #include "SettingsActivity.h"
 
 #include <BlePageTurner.h>
@@ -14,6 +13,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <string_view>
 
 #include "AboutActivity.h"
 #include "ButtonRemapActivity.h"

@@ -73,7 +73,7 @@ class LibraryListActivity final : public UiTabListActivity {
   // Walk the card and write a fresh index. Blocking, with a popup: at ~70 books
   // it is well under a second, and it only runs when the index is missing or the
   // user asks.
-  bool rebuildIndex();
+  static bool rebuildIndex();
 
   // Input
   void openSelectedBook();
@@ -137,7 +137,7 @@ class LibraryListActivity final : public UiTabListActivity {
   // Materializes ListItems and their strings for the visible window only.
   void buildRows(UiScreen& screen);
   static void formatInitialHeading(uint32_t initial, std::string& out);
-  void formatAuthorHeading(const std::string& author, std::string& out) const;
+  static void formatAuthorHeading(const std::string& author, std::string& out);
   void drawPositionReadout() const;
   void drawHoldHelp() const;
   const char* headerTitle() const override;
