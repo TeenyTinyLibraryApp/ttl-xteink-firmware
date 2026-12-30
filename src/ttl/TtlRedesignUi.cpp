@@ -53,7 +53,7 @@ int drawHeader(const GfxRenderer& renderer, const char* title, const char* meta,
   int x = kSide;
   if (touchBoard() && backArrow) {
     // Pro: 48x48 back arrow box in the header (wired to Back in the Pro stage).
-    constexpr int box = 44;
+    constexpr int box = 48;
     const int by = kStatusBottom + (kHeaderBottom - kStatusBottom - box) / 2 - 2;
     renderer.drawRect(x, by, box, box, true);
     const int cx = x + box / 2;
