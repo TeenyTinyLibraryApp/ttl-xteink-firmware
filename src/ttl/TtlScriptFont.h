@@ -24,4 +24,9 @@ bool ttlRestoreTamilUiFont(GfxRenderer& renderer, bool retry = false);
 // The loaded reader font id when it is a Tamil family (for large Tamil text), else 0.
 int ttlTamilReaderFontId();
 
+// Ensures the installed Tamil family is registered as the UI fallback, so any UI string
+// whose language is Tamil or whose codepoints are in U+0B80..U+0BFF draws with Tamil glyphs.
+// Does not change the reader font. No per-string allocation. Caller holds RenderLock.
+bool ttlEnsureUiScriptFonts(GfxRenderer& renderer);
+
 }  // namespace ttl

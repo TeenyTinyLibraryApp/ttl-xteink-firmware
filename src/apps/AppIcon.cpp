@@ -35,7 +35,7 @@ struct IconName {
 constexpr IconName kBuiltins[] = {{"Book", &icon_book_32},         {"Recent", &icon_book_open_32},
                                   {"Folder", &icon_folder_32},     {"Library", &icon_library_32},
                                   {"Bookmark", &icon_bookmark_32}, {"Settings", &icon_settings_32},
-                                  {"Wifi", &icon_wifi_32}};
+                                  {"Wifi", &icon_wifi_32},         {"Refresh", &icon_refresh_cw_32}};
 
 }  // namespace
 

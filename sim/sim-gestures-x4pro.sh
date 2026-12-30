@@ -54,7 +54,7 @@ add home_grid "Home: tap News, Blogs and Magazine squares open those apps" \
 add home_ttl "Home: tap TTL opens TTL Home; header back returns Home" \
   "$BOOT;800:TAP:240,700;0:WAIT:Entering activity: TtlHome;0:WAIT:One Sync;800:TAP:30,60;0:WAIT:Entering activity: Home;800:QUIT"
 add home_ttl_rollback "TTL Home: tap Rollback Firmware opens the rollback screen" \
-  "$BOOT;800:TAP:240,700;0:WAIT:Entering activity: TtlHome;800:TAP:240,690;0:WAIT:Entering activity: TtlRollback;800:QUIT"
+  "$BOOT;800:TAP:240,700;0:WAIT:Entering activity: TtlHome;800:TAP:240,435;0:WAIT:Check Firmware Update;800:TAP:240,306;0:WAIT:Entering activity: TtlRollback;800:QUIT"
 add home_browse "Home: tap Browse Files opens the file browser" \
   "$BOOT;800:TAP:240,520;0:WAIT:Entering activity: FileBrowser;800:QUIT"
 add news_rows_back "News App Home: tap source row opens its articles, header back returns to App Home" \

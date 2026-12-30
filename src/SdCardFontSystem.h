@@ -41,6 +41,12 @@ class SdCardFontSystem {
   /// Settings previews can defer retries so the displayed family list stays stable.
   void ensureLoaded(GfxRenderer& renderer, bool retryUnavailable = true);
 
+  /// Load an installed Tamil SD family at the UI sizes and register those faces as
+  /// fallbacks for the built-in UI fonts, without changing the reader font.
+  /// Safe to call before every UI render: returns immediately once the faces are resident.
+  /// The caller holds RenderLock.
+  bool ensureTamilUiFallback(GfxRenderer& renderer);
+
   static bool supportsUiFont(const SdCardFontFamilyInfo& family);
 
   /// Bind the UI font to an installed family or the built-ins (empty name).

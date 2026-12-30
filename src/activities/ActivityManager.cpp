@@ -39,6 +39,7 @@
 #include "reader/RemoteTurnGate.h"
 #include "settings/SettingsListActivity.h"
 #include "ttl/TtlHomeActivity.h"
+#include "ttl/TtlScriptFont.h"
 #include "ttl/TtlSyncActivity.h"
 #include "ttl/TtlSystemFiles.h"
 #include "ttl/UpdateAlertActivity.h"
@@ -99,6 +100,8 @@ void ActivityManager::renderTaskLoop() {
       // The sleep screen forces normal polarity itself (SleepActivity).
       display.setInverted(SETTINGS.screenInverted != 0);
       const uint32_t renderingVisit = screenVisit;
+      // Tiny hook: keep the Tamil UI fallback resident so titles on every screen use it.
+      ttl::ttlEnsureUiScriptFonts(renderer);
       currentActivity->render(std::move(lock));
       paintedVisit.store(renderingVisit, std::memory_order_release);
     }

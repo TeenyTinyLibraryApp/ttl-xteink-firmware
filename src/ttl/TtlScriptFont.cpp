@@ -52,4 +52,6 @@ int ttlTamilReaderFontId() {
   return SETTINGS.getReaderFontId();
 }
 
+bool ttlEnsureUiScriptFonts(GfxRenderer& renderer) { return sdFontSystem.ensureTamilUiFallback(renderer); }
+
 }  // namespace ttl

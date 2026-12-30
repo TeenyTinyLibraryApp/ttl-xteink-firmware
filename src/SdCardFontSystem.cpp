@@ -13,6 +13,7 @@
 #include <esp_heap_caps.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstring>
 #include <iterator>
@@ -1067,3 +1068,45 @@ void SdCardFontSystem::loadTtfFamily(const SdCardFontFamilyInfo& family, GfxRend
 }
 
 #endif  // CROSSPOINT_VECTOR_FONTS
+
+bool SdCardFontSystem::ensureTamilUiFallback(GfxRenderer& renderer) {
+  const auto& fonts = renderer.getFontMap();
+  bool resident = true;
+  bool any = false;
+  for (const int id : cpfontUiIds_) {
+    if (id == 0) continue;
+    any = true;
+    if (fonts.find(id) == fonts.end()) resident = false;
+  }
+  if (any && resident) return true;
+
+  const SdCardFontFamilyInfo* tamil = nullptr;
+  for (const auto& family : registry_.getFamilies()) {
+    std::string lower = family.name;
+    std::transform(lower.begin(), lower.end(), lower.begin(),
+                   [](const unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    if (lower.find("tamil") != std::string::npos) {
+      tamil = &family;
+      break;
+    }
+  }
+  if (!tamil) return false;
+
+  bool loaded = false;
+  for (size_t i = 0; i < std::size(kUiFontSizes); ++i) {
+    const auto& ui = kUiFontSizes[i];
+    const uint8_t pointSize = ttl::uiFallbackPointSize(*tamil, ui.pointSize);
+    const int id = variantFontId(static_cast<int>(0x54414d4c), pointSize);  // 'TAML', stable UI fallback ids
+    int sdFontId = manager_.loadFamilyExtraSize(*tamil, renderer, pointSize, id);
+    if (sdFontId == 0) {
+      // Extra-size load wants an exact file; nearest size was chosen above, so retry that size explicitly.
+      sdFontId = manager_.loadFamilyVariant(*tamil, renderer, pointSize, id) ? id : 0;
+    }
+    if (sdFontId != 0) {
+      cpfontUiIds_[i] = sdFontId;
+      renderer.setFallbackFont(ui.fontId, sdFontId);
+      loaded = true;
+    }
+  }
+  return loaded;
+}

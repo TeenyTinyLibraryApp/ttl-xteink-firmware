@@ -280,14 +280,12 @@ apps::HomeRect TtlHomeActivity::subRowRect(const int row) const {
   const auto& metrics = UITheme::getInstance().getMetrics();
   const int side = metrics.contentSidePadding;
   const int width = renderer.getScreenWidth();
-  const int top = kCardTop;
   const int bottom = contentBottom(renderer, mappedInput.hasTouch());
-  const int count = std::max(1, subRowCount());
-  // Spread the rows from under the header to the bottom so a short sub-page does not leave one empty block.
-  const int rowH = 112;
-  const int free = std::max(0, bottom - top - count * rowH);
-  const int gap = std::max(12, free / (count + 1));
-  const int y0 = top + gap;
+  // Same height and gap as the top-level group rows, stacked from just under the header.
+  const int rowsTop = kCardTop + kCardHeight + 16;
+  const int gap = 14;
+  const int rowH = std::max(64, (bottom - rowsTop - 3 * gap) / 4);
+  const int y0 = kCardTop;
   return apps::HomeRect{side, y0 + row * (rowH + gap), width - 2 * side, rowH};
 }
 
@@ -495,7 +493,7 @@ void TtlHomeActivity::render(RenderLock&&) {
     }
   } else {
     const uint8_t* syncIcons[] = {apps::builtinIcon("Wifi"), apps::builtinIcon("Wifi"), apps::builtinIcon("Folder")};
-    const uint8_t* fwIcons[] = {apps::builtinIcon("Book"), apps::kTtlIcon};
+    const uint8_t* fwIcons[] = {apps::builtinIcon("Book"), apps::builtinIcon("Refresh")};
     const uint8_t* appIcons[] = {apps::builtinIcon("Folder"), apps::builtinIcon("Library"),
                                  apps::builtinIcon("Settings")};
     const uint8_t* acctIcons[] = {apps::kTtlIcon, apps::builtinIcon("Settings")};
