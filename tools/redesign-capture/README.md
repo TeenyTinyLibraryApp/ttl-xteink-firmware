@@ -13,3 +13,4 @@ Example:
 
     pio run -e sim_native
     tools/redesign-capture/capture.sh x4 lib /path/to/seed '3000:DOWN;4000:DOWN;5000:DOWN;6000:DOWN;7000:ENTER;12000:QUIT'
+- `compare-sheet.py <top.png> <bottom.png> <out.png> [top-label] [bottom-label]` stacks two contact sheets vertically with titles (phone-readable before/after).
