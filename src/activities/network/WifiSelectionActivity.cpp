@@ -901,7 +901,7 @@ void WifiSelectionActivity::render(RenderLock&&) {
       break;
   }
 
-  if (!BoardConfig::hasTouch() && (state == WifiSelectionState::AUTO_CONNECTING ||
+  if ((state == WifiSelectionState::AUTO_CONNECTING ||
                                    state == WifiSelectionState::CONNECTING || state == WifiSelectionState::SCANNING)) {
     renderer.clearScreen();
     ttl::ui::drawStatusStrip(renderer);
@@ -914,6 +914,7 @@ void WifiSelectionActivity::render(RenderLock&&) {
     const std::string ssid = selectedSSID.empty() ? std::string("saved network") : selectedSSID;
     renderer.drawCenteredText(UI_10_FONT_ID, 392, ssid.c_str());
     ttl::ui::drawHintBar(renderer, {"Cancel"}, {"Show"}, {}, {});
+    if (BoardConfig::hasTouch()) ttl::ui::drawActionButtons(renderer, "Cancel", nullptr);
   }
   renderer.displayBuffer();
 }

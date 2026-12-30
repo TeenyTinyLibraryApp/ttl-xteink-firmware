@@ -313,9 +313,12 @@ void TtlHomeActivity::loop() {
         }
         return;
       }
+      // Redesign rows: same geometry as render().
+      const int rowsTop = ttl::ui::kHeaderBottom + 8;
       if (group_ >= 0) {
         for (int row = 0; row < subRowCount(); ++row) {
-          if (subRowRect(row).contains(tx, ty)) {
+          const int ry = rowsTop + row * ttl::ui::kRowHeight;
+          if (ty >= ry && ty < ry + ttl::ui::kRowHeight) {
             subFocus_ = row;
             haptic_feedback::touchAction();
             activateSub(row);
@@ -324,7 +327,10 @@ void TtlHomeActivity::loop() {
         }
       } else {
         for (int slot = 0; slot < kTopSlots; ++slot) {
-          if (topSlotRect(slot).contains(tx, ty)) {
+          constexpr int blockH = 104;
+          const int sy = slot == 0 ? rowsTop : rowsTop + blockH + 4 + (slot - 1) * ttl::ui::kRowHeight;
+          const int sh = slot == 0 ? blockH : ttl::ui::kRowHeight;
+          if (ty >= sy && ty < sy + sh) {
             focus_ = slot;
             haptic_feedback::touchAction();
             activateTop(slot);
@@ -480,7 +486,8 @@ void TtlHomeActivity::render(RenderLock&&) {
   const bool touch = mappedInput.hasTouch();
   renderer.clearScreen();
   const char* title = group_ < 0 ? "Teeny Tiny Library" : groupTitle(group_);
-  if (!touch) {
+  {
+    // Both boards share the redesign layout (Pro: back arrow, no hint bar).
     ttl::ui::drawStatusStrip(renderer);
     ttl::ui::drawHeader(renderer, title);
     const int x = ttl::ui::kSide;
@@ -498,7 +505,7 @@ void TtlHomeActivity::render(RenderLock&&) {
       int ty = y + 12;
       renderer.drawText(UI_12_FONT_ID, tx, ty, line1.c_str(), true, EpdFontFamily::BOLD);
       ty += renderer.getLineHeight(UI_12_FONT_ID) + 2;
-      const std::string line2 = std::string("Xteink X4 Â· Firmware v") + ttl::kVersionNumber;
+      const std::string line2 = std::string(touch ? "Xteink X4 Pro" : "Xteink X4") + "  \xC2\xB7  Firmware v" + ttl::kVersionNumber;
       renderer.drawText(UI_10_FONT_ID, tx, ty, line2.c_str(), true);
       ty += renderer.getLineHeight(UI_10_FONT_ID) + 2;
       const std::string line3 = lastSyncText();
@@ -552,50 +559,4 @@ void TtlHomeActivity::render(RenderLock&&) {
     renderer.displayBuffer(HalDisplay::FAST_REFRESH);
     return;
   }
-  // Touch board: unchanged v0.20.6 layout until the Pro stage.
-  renderer.clearScreen();
-  GUI.drawHeader(renderer, Rect{0, metrics.topPadding, width, metrics.headerHeight}, title, nullptr, true);
-
-  if (group_ < 0) {
-    const apps::HomeRect c = topSlotRect(0);
-    if (focus_ == 0) GUI.drawHomeStyleSelection(renderer, Rect{c.x, c.y, c.w, c.h});
-    drawStatusCard(c.x, c.y, c.w, c.h);
-    const uint8_t* icons[kGroupCount] = {apps::builtinIcon("Wifi"), apps::builtinIcon("Book"),
-                                         apps::builtinIcon("Folder"), apps::kTtlIcon};
-    for (int group = 0; group < kGroupCount; ++group) {
-      const apps::HomeRect r = topSlotRect(group + 1);
-      char buf[64];
-      drawRow(r.x, r.y, r.w, r.h, icons[group], groupTitle(group), groupSubtitle(group, buf, sizeof(buf)), nullptr,
-              focus_ == group + 1);
-    }
-  } else {
-    const uint8_t* syncIcons[] = {apps::builtinIcon("Wifi"), apps::builtinIcon("Wifi"), apps::builtinIcon("Folder")};
-    const uint8_t* fwIcons[] = {apps::builtinIcon("Book"), apps::builtinIcon("Refresh")};
-    const uint8_t* appIcons[] = {apps::builtinIcon("Folder"), apps::builtinIcon("Library"),
-                                 apps::builtinIcon("Settings")};
-    const uint8_t* acctIcons[] = {apps::kTtlIcon, apps::builtinIcon("Settings")};
-    for (int row = 0; row < subRowCount(); ++row) {
-      const uint8_t* icon = nullptr;
-      if (group_ == kGroupSync)
-        icon = syncIcons[row];
-      else if (group_ == kGroupFirmware)
-        icon = fwIcons[row];
-      else if (group_ == kGroupApps)
-        icon = appIcons[row];
-      else
-        icon = acctIcons[row];
-      const apps::HomeRect r = subRowRect(row);
-      char buf[24];
-      const char* label = subTitle(group_, row);
-      if (group_ == kGroupAccount && row == 0 && TTL_STORE.hasToken()) label = "Account";
-      drawRow(r.x, r.y, r.w, r.h, icon, label, nullptr, subValue(row, buf, sizeof(buf)), subFocus_ == row);
-    }
-  }
-
-  // cppcheck-suppress knownConditionTrueFalse
-  if (!touch) {
-    const auto labels = mappedInput.mapLabels(tr(STR_BACK), tr(STR_SELECT), tr(STR_DIR_UP), tr(STR_DIR_DOWN));
-    GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
-  }
-  renderer.displayBuffer(HalDisplay::FAST_REFRESH);
 }

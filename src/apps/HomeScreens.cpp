@@ -249,13 +249,20 @@ bool HomeScreens::handleTouch(const MappedInputManager& input, HomeAction& actio
   const int width = renderer_->getScreenWidth();
   const auto& metrics = UITheme::getInstance().getMetrics();
   int hit = -1;  // focus position
-  if (cardShown_ && tx >= metrics.contentSidePadding && tx < width - metrics.contentSidePadding && ty >= kCardTop &&
-      ty < kCardTop + kCardHeight) {
+  constexpr int cardTop = ttl::ui::kHeaderBottom + 8;
+  if (cardShown_ && tx >= ttl::ui::kSide && tx < width - ttl::ui::kSide && ty >= cardTop && ty < cardTop + 200) {
     hit = 0;
   } else {
-    const HomeGrid grid = homeGrid(width, kGridTop, renderer_->getScreenHeight() - 12);
-    const int entry = homeGridHit(grid, width, tx, ty);
-    if (entry >= 0) hit = entry + (cardShown_ ? 1 : 0);
+    // Redesign list rows (same geometry as draw()).
+    int y = ttl::ui::kHeaderBottom + 8;
+    if (cardShown_) y += 200 + 10;
+    y += renderer_->getLineHeight(SMALL_FONT_ID) + 6;
+    const int bottom = ttl::ui::contentBottom(*renderer_) - 4;
+    const int rowH = std::min<int>(ttl::ui::kShortRowHeight, (bottom - y) / kHomeEntries);
+    if (ty >= y && rowH > 0) {
+      const int entry = (ty - y) / rowH;
+      if (entry < kHomeEntries) hit = entry + (cardShown_ ? 1 : 0);
+    }
   }
   if (hit < 0) return false;
   if (focus_ != hit) {
@@ -307,8 +314,8 @@ void HomeScreens::draw(const GfxRenderer& renderer, const Rect& content) const {
   const int hcardW = width - 2 * ttl::ui::kSide;
   (void)content;
 
-  if (!BoardConfig::hasTouch()) {
-    ttl::ui::drawHeader(renderer, "Teeny Tiny Library");
+  // Both boards: Continue-reading card, then the app rows (Pro wireframe drops the tile grid).
+    ttl::ui::drawHeader(renderer, "Teeny Tiny Library", nullptr, false);
     const RecentBook* book = (cardShown_ && books_ && !books_->empty()) ? &books_->front() : nullptr;
     const bool cardFocused = cardShown_ && focus_ == 0;
     int y = ttl::ui::kHeaderBottom + 8;
@@ -385,95 +392,6 @@ void HomeScreens::draw(const GfxRenderer& renderer, const Rect& content) const {
       }
       y += rowH;
     }
-    return;
-  }
-
-  // Touch board (Pro stage restyles this): unchanged v0.20.6 layout.
-  const auto& metrics = UITheme::getInstance().getMetrics();
-  const int x = metrics.contentSidePadding;
-  const int cardW = width - 2 * metrics.contentSidePadding;
-
-  // Continue Reading card
-  const bool cardFocused = cardShown_ && focus_ == 0;
-  const HomeRect card{x, kCardTop, cardW, kCardHeight};
-  if (cardFocused) GUI.drawHomeStyleSelection(const_cast<GfxRenderer&>(renderer), Rect{card.x, card.y, card.w, card.h});
-  const RecentBook* book = (cardShown_ && books_ && !books_->empty()) ? &books_->front() : nullptr;
-  if (!book) {
-    renderer.drawText(UI_12_FONT_ID, card.x + 16, card.y + 70, tr(STR_NO_OPEN_BOOK), true, EpdFontFamily::BOLD);
-    renderer.drawText(UI_10_FONT_ID, card.x + 16, card.y + 104, tr(STR_START_READING), true);
-  } else {
-    constexpr int coverH = kHomeCoverThumbH;
-    constexpr int coverW = 125;
-    const int coverX = card.x + 4;
-    const int coverY = card.y + (card.h - coverH) / 2;
-    drawCover(renderer, book, coverX, coverY, coverW, coverH);
-    if (randomBook_) drawRandomTag(renderer, card.x + card.w, card.y);
-    const int textX = coverX + coverW + 20;
-    const int textRight = card.x + card.w - 16;
-    const int textW = textRight - textX;
-    const auto lines = renderer.wrappedText(UI_12_FONT_ID, book->title.c_str(), textW, 3, EpdFontFamily::BOLD);
-    const int titleH = renderer.getLineHeight(UI_12_FONT_ID);
-    const int smallH = renderer.getLineHeight(UI_10_FONT_ID);
-    const int titleBlock = titleH * static_cast<int>(lines.size());
-    const int authorH = book->author.empty() ? 0 : smallH * 3 / 2;
-    constexpr int progressGap = 12;
-    constexpr int barGap = 2;
-    constexpr int barH = 4;
-    const int progressH = progress_ >= 0 ? progressGap + smallH + barGap + barH : 0;
-    int y = coverY + coverH / 2 - (titleBlock + authorH + progressH) / 2;
-    for (const auto& line : lines) {
-      renderer.drawText(UI_12_FONT_ID, textX, y, line.c_str(), true, EpdFontFamily::BOLD);
-      y += titleH;
-    }
-    if (!book->author.empty()) {
-      const std::string author = renderer.truncatedText(UI_10_FONT_ID, book->author.c_str(), textW);
-      y += smallH / 2;
-      renderer.drawText(UI_10_FONT_ID, textX, y, author.c_str(), true);
-      y += smallH;
-    }
-    if (progress_ >= 0) {
-      const int pct = std::clamp(progress_, 0, 100);
-      char pctText[8];
-      std::snprintf(pctText, sizeof(pctText), "%d%%", pct);
-      const int progressY = y + progressGap;
-      renderer.drawText(UI_10_FONT_ID, textX, progressY, pctText, true, EpdFontFamily::BOLD);
-      const int barY = progressY + smallH + barGap;
-      renderer.drawRect(textX, barY, textW, barH, true);
-      renderer.fillRect(textX + 1, barY + 1, textW - 2, barH - 2, false);
-      renderer.fillRect(textX + 1, barY + 1, (textW - 2) * pct / 100, barH - 2, true);
-    }
-  }
-
-  const int focusedEntry = homeEntryAt(focus_, cardShown_);
-  const uint8_t* icons[kHomeEntries] = {
-      appIcons_[0], appIcons_[1], appIcons_[2], builtinIcon("Library"), builtinIcon("Folder"), builtinIcon("Settings"),
-      kTtlIcon};
-
-  // Touch board: equal square buttons, 3 + 3 + 1, TTL centred on the last row.
-  const HomeGrid grid = homeGrid(width, kGridTop, renderer.getScreenHeight() - 12);
-  for (int e = 0; e < kHomeEntries; ++e) {
-    const HomeRect r = homeGridRect(grid, width, e);
-    const bool focused = e == focusedEntry;
-    if (focused) GUI.drawHomeStyleSelection(const_cast<GfxRenderer&>(renderer), Rect{r.x, r.y, r.w, r.h});
-    renderer.drawRoundedRect(r.x, r.y, r.w, r.h, 2, 16, true);
-    if (icons[e])
-      drawIconBits(renderer, r.x + (r.w - kIconSize) / 2, r.y + r.h * 38 / 146 - kIconSize / 2 + 18, icons[e]);
-    const char* label = entryLabel(e, true);
-    const int lineH = renderer.getLineHeight(UI_10_FONT_ID);
-    if (std::strcmp(label, "Browse Files") == 0) {
-      int ly = r.y + r.h - 14 - 2 * lineH;
-      for (const char* part : {"Browse", "Files"}) {
-        renderer.drawText(UI_10_FONT_ID,
-                          r.x + (r.w - renderer.getTextWidth(UI_10_FONT_ID, part, EpdFontFamily::BOLD)) / 2, ly, part,
-                          true, EpdFontFamily::BOLD);
-        ly += lineH;
-      }
-    } else {
-      renderer.drawText(UI_10_FONT_ID,
-                        r.x + (r.w - renderer.getTextWidth(UI_10_FONT_ID, label, EpdFontFamily::BOLD)) / 2,
-                        r.y + r.h - 18 - lineH, label, true, EpdFontFamily::BOLD);
-    }
-  }
 }
 
 }  // namespace apps

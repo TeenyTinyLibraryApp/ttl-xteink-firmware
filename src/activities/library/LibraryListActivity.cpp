@@ -1,6 +1,8 @@
 #include "LibraryListActivity.h"
 
+#include <Bitmap.h>
 #include <BoardConfig.h>
+#include <Epub.h>
 #include <FreeInkUIIcon.h>
 #include <GfxRenderer.h>
 #include <HalStorage.h>
@@ -20,6 +22,7 @@
 #include "activities/util/ConfirmationActivity.h"
 #include "activities/util/KeyboardEntryActivity.h"
 #include "apps/AppIcon.h"
+#include "apps/HomeScreens.h"
 #include "components/UIScale.h"
 #include "components/UITheme.h"
 #include "components/icons/headerIcons.h"
@@ -1267,11 +1270,47 @@ void LibraryListActivity::drawHoldHelp() const {
 
 // OptionPopup is a self-contained modal: it owns the whole frame (hints
 // included) whenever it is up, mirroring the FileBrowser pattern.
+
+namespace {
+// Pro library rows: small cover thumbnail (42x60) from the book's cached 188 px thumb, generated once on first view.
+constexpr int kLibCoverW = 42;
+constexpr int kLibCoverH = 60;
+bool drawLibraryCover(const GfxRenderer& renderer, std::string file, const int x, const int y) {
+  bool drawn = false;
+  if (!file.empty()) {
+    if (file[0] != '/') file = "/TTL/Books/" + file;
+    Epub epub(file, "/.crosspoint");
+    std::string thumb = epub.getThumbBmpPath(apps::kHomeCoverThumbH);
+    if (!Storage.exists(thumb.c_str())) {
+      epub.generateThumbBmpFromSource(apps::kHomeCoverThumbH);
+    }
+    HalFile f;
+    if (Storage.exists(thumb.c_str()) && Storage.openFileForRead("LIB", thumb.c_str(), f)) {
+      Bitmap bmp(f);
+      if (bmp.parseHeaders() == BmpReaderError::Ok && bmp.getWidth() > 0 && bmp.getHeight() > 0) {
+        int dw = kLibCoverW;
+        int dh = bmp.getHeight() * kLibCoverW / bmp.getWidth();
+        if (dh > kLibCoverH) {
+          dh = kLibCoverH;
+          dw = bmp.getWidth() * kLibCoverH / bmp.getHeight();
+        }
+        renderer.drawBitmap(bmp, x + (kLibCoverW - dw) / 2, y + (kLibCoverH - dh) / 2, dw, dh);
+        drawn = true;
+      }
+      f.close();
+    }
+  }
+  renderer.drawRect(x, y, kLibCoverW, kLibCoverH, true);
+  if (!drawn) apps::drawIconBits(renderer, x + (kLibCoverW - apps::kIconSize) / 2, y + (kLibCoverH - apps::kIconSize) / 2,
+                                 apps::builtinIcon("Book"));
+  return drawn;
+}
+}  // namespace
+
 void LibraryListActivity::render(RenderLock&& lock) {
   if (optionPopup.processRender(renderer, mappedInput)) return;
   UiTabListActivity::render(std::move(lock));
-  if (mappedInput.hasTouch()) return;
-  // TTL redesign: repaint the list in the shared row style (X4 only).
+  // TTL redesign: repaint the list in the shared row style (both boards).
   renderer.clearScreen();
   ttl::ui::drawStatusStrip(renderer);
   ttl::ui::drawHeader(renderer, headerTitle());
@@ -1309,14 +1348,24 @@ void LibraryListActivity::render(RenderLock&& lock) {
   for (int i = 0; i < fit && top + i < count; ++i) {
     const int entry = top + i;
     std::string title, author;
-    rowTextFor(entry, title, author);
+    std::string file;
+    rowTextFor(entry, title, author, &file);
+    const bool covers = mappedInput.hasTouch() && !file.empty();
     ttl::ui::Row row;
     row.title = title.c_str();
     row.subtitle = author.empty() ? nullptr : author.c_str();
-    row.icon = bookIcon;
+    row.icon = covers ? nullptr : bookIcon;
     row.selected = !tabsFocused() && entry == sel;
     row.divider = true;
-    ttl::ui::drawRow(renderer, x, y, w, rowH, row);
+    if (covers) {
+      // Text starts after the cover slot, where the icon box would end.
+      ttl::ui::drawRow(renderer, x + kLibCoverW + 4, y, w - kLibCoverW - 4, rowH, row);
+      const bool selRow = row.selected;
+      if (selRow) ttl::ui::ditherFill(renderer, x, y, kLibCoverW + 14, rowH);
+      drawLibraryCover(renderer, file, x + 8, y + (rowH - kLibCoverH) / 2);
+    } else {
+      ttl::ui::drawRow(renderer, x, y, w, rowH, row);
+    }
     y += rowH;
   }
   if (count > 0) {

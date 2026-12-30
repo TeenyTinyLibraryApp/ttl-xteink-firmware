@@ -430,8 +430,13 @@ void TtaAppActivity::render(RenderLock&&) {
       case tta::DrawOp::Header: {
         const bool named =
             apps::isFeedApp(appId_) && shownSurface() == tta::Surface::List && list_ && !list_->sourceName().empty();
-        GUI.drawHeader(renderer, Rect{0, metrics.topPadding, width, metrics.headerHeight},
-                       named ? list_->sourceName().c_str() : text);
+        if (BoardConfig::hasTouch()) {
+          ttl::ui::drawStatusStrip(renderer);
+          ttl::ui::drawHeader(renderer, named ? list_->sourceName().c_str() : text);
+        } else {
+          GUI.drawHeader(renderer, Rect{0, metrics.topPadding, width, metrics.headerHeight},
+                         named ? list_->sourceName().c_str() : text);
+        }
       } break;
       case tta::DrawOp::Text:
         renderer.drawText(UI_10_FONT_ID, item.x, item.y, text);
@@ -646,7 +651,7 @@ void TtaAppActivity::drawFeedHome(const ThemeMetrics& metrics, const int width) 
     constexpr int kCardH = 168;
     const int cardY = w.top + 8;
     const bool cardFocused = focus == 0;
-    if (!BoardConfig::hasTouch()) {
+    {
       // Redesign: flat continue block between rules, icon box, "CONTINUE · source", progress on the right.
       std::string title, source;
       feedContinueMeta(appId_, title, source);
@@ -685,42 +690,6 @@ void TtaAppActivity::drawFeedHome(const ThemeMetrics& metrics, const int width) 
       ttl::ui::drawProgress(renderer, px, cardY + kCardH / 2 - 2, kProgW, 12, pct);
       const char* group = appId_ == "blogs" ? "BLOGS" : appId_ == "magazine" ? "ISSUES" : "SOURCES";
       renderer.drawText(SMALL_FONT_ID, x + 4, cardY + kCardH + 8, group, true);
-    } else {
-      if (cardFocused) GUI.drawHomeStyleSelection(renderer, Rect{x, cardY, right - x, kCardH});
-      renderer.drawRoundedRect(x, cardY, right - x, kCardH, 2, 12, true);
-      std::string title, source;
-      feedContinueMeta(appId_, title, source);
-      // 0.20.4: the card names the article's source instead of "Continue Reading".
-      if (!source.empty()) {
-        const std::string src = renderer.truncatedText(SMALL_FONT_ID, source.c_str(), right - x - 32);
-        renderer.drawText(SMALL_FONT_ID, x + 16, cardY + 12, src.c_str(), true);
-      }
-      if (title.empty()) {
-        title = rows->label(0);
-        const size_t cut = title.rfind("  [");
-        if (cut != std::string::npos) title.resize(cut);
-      }
-      const int textW = right - x - 32;
-      const auto lines = renderer.wrappedText(UI_12_FONT_ID, title.c_str(), textW, 2, EpdFontFamily::BOLD);
-      const int titleH = renderer.getLineHeight(UI_12_FONT_ID);
-      int ty = cardY + 40;
-      for (const auto& line : lines) {
-        renderer.drawText(UI_12_FONT_ID, x + 16, ty, line.c_str(), true, EpdFontFamily::BOLD);
-        ty += titleH;
-      }
-      const int pct = feedPercent(rows->label(0));
-      char pctText[8];
-      std::snprintf(pctText, sizeof(pctText), "%d%%", pct);
-      const int pctW = renderer.getTextWidth(UI_10_FONT_ID, pctText, EpdFontFamily::BOLD);
-      const int barY = cardY + kCardH - 28;
-      const int barX = x + 16;
-      const int barW = right - x - 32 - pctW - 12;
-      renderer.drawRoundedRect(barX, barY, barW, 12, 1, 6, true);
-      const int fill = std::max(0, (barW - 4) * pct / 100);
-      if (fill > 0) renderer.fillRoundedRect(barX + 2, barY + 2, fill, 8, 4, Color::Black);
-      renderer.drawText(UI_10_FONT_ID, right - 16 - pctW, barY - 4, pctText, true, EpdFontFamily::BOLD);
-      const char* group = appId_ == "blogs" ? "BLOGS" : appId_ == "magazine" ? "ISSUES" : "SOURCES";
-      renderer.drawText(SMALL_FONT_ID, x + 4, cardY + kCardH + 8, group, true);
     }
   }
 
@@ -731,15 +700,10 @@ void TtaAppActivity::drawFeedHome(const ThemeMetrics& metrics, const int width) 
   for (int i = w.first; i < w.sources && i < w.first + w.visible; ++i) {
     const int y = w.listTop + (i - w.first) * kFeedRowH;
     const bool focused = w.cont + i == focus;
-    if (focused) {
-      if (BoardConfig::hasTouch())
-        GUI.drawHomeStyleSelection(renderer, Rect{x, y + 4, right - x, kFeedRowH - 8});
-      else
-        ttl::ui::ditherFill(renderer, x, y + 2, right - x, kFeedRowH - 4);
-    }
-    const bool black = BoardConfig::hasTouch() ? !(focused && invert) : true;
+    if (focused) ttl::ui::ditherFill(renderer, x, y + 2, right - x, kFeedRowH - 4);
+    const bool black = true;
     const int cy = y + kFeedRowH / 2;
-    if (!BoardConfig::hasTouch()) {
+    {
       const uint8_t* icon = apps::builtinIcon(appId_ == "blogs"      ? "Recent"
                                               : appId_ == "magazine" ? "Bookmark"
                                                                      : "Library");
@@ -755,7 +719,7 @@ void TtaAppActivity::drawFeedHome(const ThemeMetrics& metrics, const int width) 
     const bool unread = count != "0";
     const int nameH = renderer.getLineHeight(kNameFont);
     const std::string name = renderer.truncatedText(kNameFont, label.c_str(), right - x - 16 - 64);
-    const int nameX = BoardConfig::hasTouch() ? x + 12 : x + 4 + ttl::ui::kIconBox + 14;
+    const int nameX = x + 4 + ttl::ui::kIconBox + 14;
     if (!unread && !focused) {
       renderer.drawText(kNameFont, nameX, cy - nameH / 2, name.c_str(), true);
       greyOut(renderer, kNameFont, nameX, cy - nameH / 2, name.c_str());
@@ -787,23 +751,7 @@ void TtaAppActivity::drawFeedHome(const ThemeMetrics& metrics, const int width) 
   // "Sync now" button at the bottom.
   const Rect b = feedSyncRect(metrics, width);
   const bool syncFocused = focus == feedSyncRow();
-  if (!BoardConfig::hasTouch()) {
+  {
     ttl::ui::drawButton(renderer, b.x, b.y, b.width, b.height, "Sync now", syncFocused);
-  } else {
-    renderer.fillRoundedRect(b.x, b.y, b.width, b.height, 8, Color::White);
-    renderer.drawRoundedRect(b.x, b.y, b.width, b.height, syncFocused ? 3 : 2, 8, true);
-    if (syncFocused) renderer.drawRoundedRect(b.x + 4, b.y + 4, b.width - 8, b.height - 8, 1, 6, true);
-    const char* text = "Sync now";
-    const int textW = renderer.getTextWidth(kNameFont, text);
-    const int textH = renderer.getLineHeight(kNameFont);
-    const int iconX = b.x + (b.width - textW - 16 - 10) / 2;
-    const int iconY = b.y + (b.height - 16) / 2;
-    for (int r = 0; r < 16; ++r) {
-      for (int c = 0; c < 16; ++c) {
-        if ((kSyncIcon[r] >> (15 - c)) & 1) renderer.fillRect(iconX + c * 3 / 2, iconY + r * 3 / 2, 2, 2, true);
-      }
-    }
-    renderer.drawText(kNameFont, iconX + 16 * 3 / 2 + 10, b.y + (b.height - textH) / 2, text, true,
-                      EpdFontFamily::BOLD);
   }
 }

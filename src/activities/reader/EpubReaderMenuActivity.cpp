@@ -268,7 +268,6 @@ void EpubReaderMenuActivity::render(RenderLock&& lock) {
   if (optionPopup.processRender(renderer, mappedInput)) return;
 
   UiListActivity::render(std::move(lock));
-  if (mappedInput.hasTouch()) return;
   renderer.clearScreen();
   ttl::ui::drawStatusStrip(renderer);
   ttl::ui::drawHeader(renderer, "Reader menu");

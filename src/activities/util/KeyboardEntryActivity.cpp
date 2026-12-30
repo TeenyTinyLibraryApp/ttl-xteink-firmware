@@ -734,11 +734,8 @@ void KeyboardEntryActivity::render(RenderLock&&) {
   const Rect content = UITheme::getContentArea(renderer);  // bezel-safe content bounds
   const auto& metrics = UITheme::getInstance().getMetrics();
 
-  if (!BoardConfig::hasTouch()) {
-    ttl::ui::drawHeader(renderer, title.c_str());
-  } else {
-    GUI.drawHeader(renderer, Rect{0, metrics.topPadding, pageWidth, metrics.headerHeight}, title.c_str());
-  }
+  if (BoardConfig::hasTouch()) ttl::ui::drawStatusStrip(renderer);
+  ttl::ui::drawHeader(renderer, title.c_str());
 
   const int lineHeight = renderer.getLineHeight(UI_12_FONT_ID);
   const int inputStartY = metrics.topPadding + metrics.headerHeight + metrics.verticalSpacing +

@@ -11,6 +11,7 @@
 #include <cstring>
 
 #include "apps/AppIcon.h"
+#include "components/HeaderBackTapTarget.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
 
@@ -60,6 +61,8 @@ int drawHeader(const GfxRenderer& renderer, const char* title, const char* meta,
     renderer.drawLine(cx - 9, cy, cx + 9, cy, 2, true);
     renderer.drawLine(cx - 9, cy, cx - 2, cy - 7, 2, true);
     renderer.drawLine(cx - 9, cy, cx - 2, cy + 7, 2, true);
+    // A tap on the arrow is Button::Back (MappedInputManager folds HeaderBackTapTarget hits into Back).
+    HeaderBackTapTarget::set(x, by, box, box);
     x += box + 12;
   }
   int right = width - kSide;
@@ -75,6 +78,7 @@ int drawHeader(const GfxRenderer& renderer, const char* title, const char* meta,
     renderer.drawText(font, x, kStatusBottom + (kHeaderBottom - kStatusBottom - lh) / 2 - 2, t.c_str(), true,
                       EpdFontFamily::BOLD);
   }
+  if (touchBoard() && !backArrow) HeaderBackTapTarget::clear();
   renderer.fillRect(kSide, kHeaderBottom - 4, width - 2 * kSide, 2, true);
   return kHeaderBottom + 4;
 }
@@ -183,6 +187,41 @@ void drawButton(const GfxRenderer& renderer, const int x, const int y, const int
   if (focused) ditherFill(renderer, x, y, w, h);
   renderer.drawRect(x, y, w, h, 2, true);
   centredText(renderer, kTitleFont, x, w, y + (h - renderer.getLineHeight(kTitleFont)) / 2, label, EpdFontFamily::BOLD);
+}
+
+int actionButtonsTop(const GfxRenderer& renderer) { return renderer.getScreenHeight() - 24 - 56 - 16; }
+
+int drawActionButtons(const GfxRenderer& renderer, const char* left, const char* right, const bool rightPrimary) {
+  const int width = renderer.getScreenWidth();
+  const int y = renderer.getScreenHeight() - 24 - 56;
+  const bool l = left && left[0];
+  const bool r = right && right[0];
+  if (!l && !r) return y;
+  const int gap = 16;
+  const int w = (width - 2 * kSide - gap) / 2;
+  auto paint = [&](int x, int bw, const char* label, bool primary) {
+    if (primary) {
+      renderer.fillRect(x, y, bw, 56, true);
+    } else {
+      renderer.fillRect(x, y, bw, 56, false);
+      renderer.drawRect(x, y, bw, 56, 2, true);
+    }
+    centredText(renderer, kTitleFont, x, bw, y + (56 - renderer.getLineHeight(kTitleFont)) / 2, label,
+                EpdFontFamily::BOLD);
+    if (primary) {
+      // centredText draws black; repaint the label white on a filled button.
+      const int tw = renderer.getTextWidth(kTitleFont, label, EpdFontFamily::BOLD);
+      renderer.drawText(kTitleFont, x + (bw - tw) / 2, y + (56 - renderer.getLineHeight(kTitleFont)) / 2, label, false,
+                        EpdFontFamily::BOLD);
+    }
+  };
+  if (l && r) {
+    paint(kSide, w, left, false);
+    paint(kSide + w + gap, w, right, rightPrimary);
+  } else {
+    paint((width - w) / 2, w, l ? left : right, r && rightPrimary);
+  }
+  return y;
 }
 
 void drawSteps(const GfxRenderer& renderer, const int x, const int y, const int w, const int current,

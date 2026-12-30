@@ -229,7 +229,7 @@ TtlSyncActivity::Keys TtlSyncActivity::keys() const {
       return {tr(STR_BACK), "Install"};
     case Screen::Result:
       // Back and Confirm both close it; touch boards get one clear OK button (the header keeps Back).
-      return mappedInput.hasTouch() ? Keys{nullptr, "OK"} : Keys{tr(STR_BACK), nullptr};
+      return mappedInput.hasTouch() ? Keys{"Done", "Open"} : Keys{tr(STR_BACK), nullptr};
     case Screen::Pair:
       return {tr(STR_BACK), nullptr};
     case Screen::PairExpired:
@@ -922,7 +922,7 @@ void TtlSyncActivity::render(RenderLock&& lock) {
   switch (screen_) {
     case Screen::Items:
       UiListActivity::render(std::move(lock));
-      if (!mappedInput.hasTouch()) {
+      {
         renderer.clearScreen();
         ttl::ui::drawStatusStrip(renderer);
         ttl::ui::drawHeader(renderer, headerTitle() ? headerTitle() : "New books", "Sync complete");
@@ -994,14 +994,14 @@ void TtlSyncActivity::render(RenderLock&& lock) {
     return;
   }
   drawChrome();
-  if (!mappedInput.hasTouch() && busyJob_ == BusyJob::Sync && (screen_ == Screen::Busy || screen_ == Screen::Result)) {
+  if (busyJob_ == BusyJob::Sync && (screen_ == Screen::Busy || screen_ == Screen::Result)) {
     const int step = screen_ == Screen::Result ? (resultOk_ ? 3 : 0) : (phase_ == TtlSyncPhase::Download ? 2 : 1);
     renderer.fillRect(0, 0, pageWidth, ttl::ui::kHeaderBottom, false);
     ttl::ui::drawStatusStrip(renderer);
     ttl::ui::drawHeader(renderer, screen_ == Screen::Result ? "Sync" : "Syncing", "One Sync");
     ttl::ui::drawSteps(renderer, 20, ttl::ui::kHeaderBottom + 8, pageWidth - 40, step,
                        screen_ == Screen::Result && resultOk_);
-  } else if (!mappedInput.hasTouch() &&
+  } else if (
              (screen_ == Screen::Busy || screen_ == Screen::Result || screen_ == Screen::Offer)) {
     renderer.fillRect(0, 0, pageWidth, ttl::ui::kHeaderBottom, false);
     ttl::ui::drawStatusStrip(renderer);
@@ -1009,7 +1009,7 @@ void TtlSyncActivity::render(RenderLock&& lock) {
                                                                                              : "Teeny Tiny Library");
   }
 
-  if (!mappedInput.hasTouch() && screen_ == Screen::Busy && busyJob_ == BusyJob::Sync && card_.empty()) {
+  if (screen_ == Screen::Busy && busyJob_ == BusyJob::Sync && card_.empty()) {
     const int x = ttl::ui::kSide;
     const int w = pageWidth - 2 * x;
     int y = ttl::ui::kHeaderBottom + 8 + 62;
@@ -1055,7 +1055,7 @@ void TtlSyncActivity::render(RenderLock&& lock) {
     renderer.displayBuffer();
     return;
   }
-  if (!mappedInput.hasTouch() && screen_ == Screen::Result &&
+  if (screen_ == Screen::Result &&
       (busyJob_ == BusyJob::Sync || busyJob_ == BusyJob::Check || busyJob_ == BusyJob::Install)) {
     const int x = ttl::ui::kSide;
     const int w = pageWidth - 2 * x;
@@ -1195,7 +1195,7 @@ void TtlSyncActivity::render(RenderLock&& lock) {
     }
     drawKeys();
   } else if (screen_ == Screen::Pair) {
-    if (!mappedInput.hasTouch()) {
+    {
       renderer.fillRect(0, 0, pageWidth, ttl::ui::kHeaderBottom, false);
       ttl::ui::drawStatusStrip(renderer);
       ttl::ui::drawHeader(renderer, "Pair with code");

@@ -66,6 +66,11 @@ void drawProgress(const GfxRenderer& renderer, int x, int y, int w, int h, int p
 
 // Outlined button with centred label; dithered when focused.
 void drawButton(const GfxRenderer& renderer, int x, int y, int w, int h, const char* label, bool focused);
+// Touch boards: one or two 56 px action buttons at the bottom (the actions the X4 hint bar names).
+// rightPrimary fills the right button black. Returns the y of the button row top.
+int drawActionButtons(const GfxRenderer& renderer, const char* left, const char* right, bool rightPrimary = true);
+// Touch boards: bottom of the area above the action buttons.
+int actionButtonsTop(const GfxRenderer& renderer);
 
 // Sync step strip: Wi-Fi, Library, Apps, Done. current = 0..3, done marks all finished.
 void drawSteps(const GfxRenderer& renderer, int x, int y, int w, int current, bool allDone = false);

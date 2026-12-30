@@ -114,7 +114,6 @@ void SettingsListActivity::drawChrome() {
 
 void SettingsListActivity::render(RenderLock&& lock) {
   UiListActivity::render(std::move(lock));
-  if (mappedInput.hasTouch()) return;
   renderer.clearScreen();
   ttl::ui::drawStatusStrip(renderer);
   ttl::ui::drawHeader(renderer, tr(STR_SETTINGS_TITLE));

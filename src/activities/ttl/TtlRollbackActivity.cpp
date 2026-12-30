@@ -278,13 +278,8 @@ void TtlRollbackActivity::render(RenderLock&&) {
   const int width = renderer.getScreenWidth();
   const int side = metrics.contentSidePadding;
   renderer.clearScreen();
-  if (mappedInput.hasTouch()) {
-    GUI.drawHeader(renderer, Rect{0, metrics.topPadding, width, metrics.headerHeight}, "Rollback Firmware", nullptr,
-                   true);
-  } else {
-    ttl::ui::drawStatusStrip(renderer);
-    ttl::ui::drawHeader(renderer, "Rollback firmware");
-  }
+  ttl::ui::drawStatusStrip(renderer);
+  ttl::ui::drawHeader(renderer, "Rollback firmware");
   const std::string current = std::string("Current: v") + ttl::kVersionNumber;
   renderer.drawText(UI_10_FONT_ID, side + 4, 112, current.c_str(), true);
   renderer.drawText(UI_10_FONT_ID, side + 4, 140, "Pick a version to install", true);
@@ -329,7 +324,7 @@ void TtlRollbackActivity::render(RenderLock&&) {
       for (int i = first; i < total && i < first + visible; ++i) {
         const auto& v = versions_[static_cast<size_t>(i)];
         const apps::HomeRect r = rowRect(width, side, i, first);
-        if (!mappedInput.hasTouch()) {
+        {
           ttl::ui::Row row;
           const std::string title = "v" + v.version + (v.version == "0.2.0" ? "  (safe fallback)" : "");
           std::string sub = v.label;

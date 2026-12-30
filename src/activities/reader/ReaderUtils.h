@@ -115,6 +115,9 @@ inline TouchPageTurn detectTouchPageTurn(const GfxRenderer& renderer, const Mapp
                   gestureAllowsSwipe(SETTINGS.pageTurnGesture);
     result.prev = dir == (rtlBook ? MappedInputManager::SwipeDir::Left : MappedInputManager::SwipeDir::Right) &&
                   gestureAllowsSwipe(SETTINGS.previousPageGesture);
+    // Redesign (Raja, 31 Dec 2026): swipe up = next page, swipe down = previous page, as well as left/right.
+    if (dir == MappedInputManager::SwipeDir::Up) result.next = gestureAllowsSwipe(SETTINGS.pageTurnGesture);
+    if (dir == MappedInputManager::SwipeDir::Down) result.prev = gestureAllowsSwipe(SETTINGS.previousPageGesture);
     return result;
   }
 
