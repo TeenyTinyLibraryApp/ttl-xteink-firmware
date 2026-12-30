@@ -24,6 +24,7 @@
 #include "ttl/TtlSyncCore.h"
 #include "ttl/TtlSystemFiles.h"
 #if TTA_ENABLED
+#include "apps/AppValues.h"
 #include "apps/FeedSources.h"
 #include "apps/NavPath.h"
 #include "tta/TtaDocs.h"
@@ -236,6 +237,16 @@ bool ReaderActivity::handleBackNavigation() {
         mappedInput.wasLongPressed(MappedInputManager::Button::Back, ReaderUtils::GO_BACK_OR_HOME_MS) ||
         mappedInput.wasReleased(MappedInputManager::Button::Back);
     if (!backTriggered) return false;
+    // 0.20.6 X4: a long Back in an article returns to that app's home. Short Back still returns to the article list.
+    if (!mappedInput.hasTouch() && !mappedInput.wasBackGesture() &&
+        mappedInput.getHeldTime() >= ReaderUtils::GO_BACK_OR_HOME_MS) {
+      const std::string appId(tta::docOfInPath(bookPath).appId);
+      if (apps::isFeedApp(appId)) {
+        apps::saveValue(tta::appPath(appId, "Out", "state.json").c_str(), "m", 0);  // feedhome.h FH_HOME
+      }
+      activityManager.goToTtaApp(appId);
+      return true;
+    }
     returnToList(false);
     return true;
   }

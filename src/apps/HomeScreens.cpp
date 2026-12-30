@@ -282,9 +282,8 @@ HomeAction HomeScreens::handle(const MappedInputManager& input) {
     action.redraw = true;
     return action;
   }
-  if (input.wasReleased(Button::Back) && cardShown_ && !randomBook_) {
-    action.openBook = true;  // Back resumes the book, as before (never the random one)
-  } else if (input.wasReleased(Button::Confirm)) {
+  // 0.20.6: Back on Home does nothing (the X4 Pro Home key tap is Back too); Select or a tap on the card resumes.
+  if (input.wasReleased(Button::Confirm)) {
     activate(action);
   }
   return action;
