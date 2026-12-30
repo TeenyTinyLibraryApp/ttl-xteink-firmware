@@ -30,7 +30,6 @@
 #include "apps/TtlSettingsActivity.h"
 #include "apps/TtlSleepSync.h"
 #include "apps/TtlSleepSyncSettingsActivity.h"
-#include "components/PageDots.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
 #include "tta/TtaAppsSettingsActivity.h"
@@ -42,34 +41,40 @@ namespace {
 
 constexpr const char* kLastSyncPath = "/TTL/System/Out/last-sync.txt";
 constexpr int kCardTop = 104;
-constexpr int kCardHeight = 96;
-constexpr int kCardGap = 10;
-constexpr int kRowHeight = 48;
-constexpr int kRowGap = 6;
-constexpr int kStride = kRowHeight + kRowGap;
+constexpr int kCardHeight = 112;
+constexpr int kIconSize = 32;
+constexpr int kIconInset = 8;    // icon closer to the row edge
+constexpr int kIconTextGap = 8;  // and closer to the label
+constexpr int kTextInset = kIconInset + kIconSize + kIconTextGap;
+constexpr int kTopSlots = 5;  // status card + Sync, Firmware, Apps, Account
 
-// Rows under the status card, in order. Settings > Teeny Tiny Library moved here in 0.20.3 (its One Sync and
-// Check for update were the same jobs as One Sync and Check Firmware Update, so they are not repeated).
-enum Row : uint8_t {
-  kOneSync,
-  kFirmware,
-  kAppUpdates,
-  kRollback,
-  kApps,
-  kHomeScreen,
-  kSleepSync,
-  kUpload,
-  kAccount,
-  kServer,
-  kRowCount
-};
-constexpr int kSlots = kRowCount + 1;  // slot 0 = status / pairing card
+enum Group : int8_t { kGroupSync, kGroupFirmware, kGroupApps, kGroupAccount, kGroupCount };
 
-const char* rowTitle(const int row) {
-  static constexpr const char* kTitles[kRowCount] = {
-      "One Sync",    "Check Firmware Update", "Check App Updates",   "Rollback Firmware", "Apps",
-      "Home screen", "Sync on sleep",         "Upload system files", "Account",           "Server"};
-  return kTitles[row];
+const char* groupTitle(const int group) {
+  static constexpr const char* kTitles[kGroupCount] = {"Sync", "Firmware", "Apps", "Account"};
+  return kTitles[group];
+}
+
+int groupRowCount(const int group) {
+  static constexpr int kCounts[kGroupCount] = {3, 2, 3, 2};
+  return kCounts[group];
+}
+
+const char* subTitle(const int group, const int row) {
+  static constexpr const char* kSync[] = {"One Sync", "Sync on sleep", "Upload system files"};
+  static constexpr const char* kFirmware[] = {"Check Firmware Update", "Rollback Firmware"};
+  static constexpr const char* kApps[] = {"Installed apps", "Check App Updates", "Home screen widgets"};
+  static constexpr const char* kAccount[] = {"Pairing", "Server"};
+  switch (group) {
+    case kGroupSync:
+      return kSync[row];
+    case kGroupFirmware:
+      return kFirmware[row];
+    case kGroupApps:
+      return kApps[row];
+    default:
+      return kAccount[row];
+  }
 }
 
 std::string lastSyncText() {
@@ -97,27 +102,9 @@ std::string serverHost(std::string url) {
   return url;
 }
 
-struct Paging {
-  int firstRows;  // rows on page 0 (under the card)
-  int laterRows;  // rows on each later page
-  int pages;
-};
-
-Paging pagingFor(const GfxRenderer& renderer, const bool touch) {
+int contentBottom(const GfxRenderer& renderer, const bool touch) {
   const auto& metrics = UITheme::getInstance().getMetrics();
-  const int bottom = renderer.getScreenHeight() - (touch ? 8 : metrics.buttonHintsHeight) - 4;
-  const int firstTop = kCardTop + kCardHeight + kCardGap;
-  Paging p;
-  p.firstRows = std::max(1, (bottom - firstTop + kRowGap) / kStride);
-  p.laterRows = std::max(1, (bottom - kCardTop + kRowGap) / kStride);
-  const int rest = std::max(0, kRowCount - p.firstRows);
-  p.pages = 1 + (rest + p.laterRows - 1) / p.laterRows;
-  return p;
-}
-
-int pageOfSlot(const int slot, const Paging& p) {
-  if (slot <= p.firstRows) return 0;  // card + first rows
-  return 1 + (slot - 1 - p.firstRows) / p.laterRows;
+  return renderer.getScreenHeight() - (touch ? 12 : metrics.buttonHintsHeight) - 10;
 }
 
 }  // namespace
@@ -134,7 +121,9 @@ void ttlNoteSyncDone() {
 
 void TtlHomeActivity::onEnter() {
   Activity::onEnter();
-  focus_ = 1;  // One Sync, as before; Up/Down can also reach the device card
+  focus_ = 1;  // Sync; Up/Down can also reach the device card
+  group_ = -1;
+  subFocus_ = 0;
   refreshValues();
   requestUpdate();
 }
@@ -159,58 +148,76 @@ void TtlHomeActivity::startSync(const uint8_t job) {
   }
 }
 
-void TtlHomeActivity::activate(const int slot) {
+void TtlHomeActivity::openGroup(const int group) {
+  group_ = group;
+  subFocus_ = 0;
+  refreshValues();
+  requestUpdate();
+}
+
+void TtlHomeActivity::leaveGroup() {
+  group_ = -1;
+  requestUpdate();
+}
+
+void TtlHomeActivity::activateTop(const int slot) {
   if (slot == 0) {
-    openPairing();
+    openGroup(kGroupAccount);  // the device card opens Account
     return;
   }
-  switch (static_cast<Row>(slot - 1)) {
-    case kOneSync:
-      startSync(TtlSyncActivity::kJobSync);
-      return;
-    case kFirmware:
-      startSync(TtlSyncActivity::kJobUpdate);
-      return;
-    case kAppUpdates:
-      startSync(TtlSyncActivity::kJobAppUpdate);
-      return;
-    case kUpload:
-      startSync(TtlSyncActivity::kJobUpload);
-      return;
-    case kRollback:
-      if (auto rollback = makeUniqueNoThrow<TtlRollbackActivity>(renderer, mappedInput)) {
-        startActivityForResult(std::move(rollback), [this](const ActivityResult&) { requestUpdate(); });
+  openGroup(slot - 1);
+}
+
+void TtlHomeActivity::activateSub(const int row) {
+  switch (group_) {
+    case kGroupSync:
+      if (row == 0) {
+        startSync(TtlSyncActivity::kJobSync);
+      } else if (row == 1) {
+        if (auto sleep = makeUniqueNoThrow<TtlSleepSyncSettingsActivity>(renderer, mappedInput)) {
+          startActivityForResult(std::move(sleep), [this](const ActivityResult&) {
+            refreshValues();
+            requestUpdate();
+          });
+        }
+      } else if (row == 2) {
+        startSync(TtlSyncActivity::kJobUpload);
       }
       return;
-    case kAccount:
-      if (TTL_STORE.hasToken()) {
-        confirmSignOut();
-      } else {
-        openPairing();
+    case kGroupFirmware:
+      if (row == 0) {
+        startSync(TtlSyncActivity::kJobUpdate);
+      } else if (row == 1) {
+        if (auto rollback = makeUniqueNoThrow<TtlRollbackActivity>(renderer, mappedInput)) {
+          startActivityForResult(std::move(rollback), [this](const ActivityResult&) { requestUpdate(); });
+        }
       }
       return;
-    case kServer:
-      editServer();
-      return;
-    case kSleepSync:
-      if (auto sleep = makeUniqueNoThrow<TtlSleepSyncSettingsActivity>(renderer, mappedInput)) {
-        startActivityForResult(std::move(sleep), [this](const ActivityResult&) {
-          refreshValues();
-          requestUpdate();
-        });
+    case kGroupApps:
+      if (row == 0) {
+        if (auto settings = makeUniqueNoThrow<TtaAppsSettingsActivity>(renderer, mappedInput)) {
+          startActivityForResult(std::move(settings), [this](const ActivityResult&) { requestUpdate(); });
+        }
+      } else if (row == 1) {
+        startSync(TtlSyncActivity::kJobAppUpdate);
+      } else if (row == 2) {
+        if (auto widgets = makeUniqueNoThrow<TtlSettingsActivity>(renderer, mappedInput, true)) {
+          startActivityForResult(std::move(widgets), [this](const ActivityResult&) { requestUpdate(); });
+        }
       }
       return;
-    case kApps:
-      if (auto settings = makeUniqueNoThrow<TtaAppsSettingsActivity>(renderer, mappedInput)) {
-        startActivityForResult(std::move(settings), [this](const ActivityResult&) { requestUpdate(); });
+    case kGroupAccount:
+      if (row == 0) {
+        if (TTL_STORE.hasToken()) {
+          confirmSignOut();
+        } else {
+          openPairing();
+        }
+      } else if (row == 1) {
+        editServer();
       }
       return;
-    case kHomeScreen:
-      if (auto widgets = makeUniqueNoThrow<TtlSettingsActivity>(renderer, mappedInput, true)) {
-        startActivityForResult(std::move(widgets), [this](const ActivityResult&) { requestUpdate(); });
-      }
-      return;
-    case kRowCount:
+    default:
       return;
   }
 }
@@ -254,23 +261,44 @@ void TtlHomeActivity::editServer() {
   });
 }
 
-// Row rectangle on its page. page 0 starts under the card; later pages start at the card top.
-apps::HomeRect TtlHomeActivity::slotRect(const int slot, const int page) const {
+apps::HomeRect TtlHomeActivity::topSlotRect(const int slot) const {
   const auto& metrics = UITheme::getInstance().getMetrics();
   const int side = metrics.contentSidePadding;
   const int width = renderer.getScreenWidth();
-  const Paging p = pagingFor(renderer, mappedInput.hasTouch());
   if (slot == 0) return apps::HomeRect{side, kCardTop, width - 2 * side, kCardHeight};
-  const int row = slot - 1;
-  const int top = page == 0 ? kCardTop + kCardHeight + kCardGap : kCardTop;
-  const int index = page == 0 ? row : row - p.firstRows - (page - 1) * p.laterRows;
-  return apps::HomeRect{side, top + index * kStride, width - 2 * side, kRowHeight};
+  const int bottom = contentBottom(renderer, mappedInput.hasTouch());
+  const int rowsTop = kCardTop + kCardHeight + 16;
+  const int gap = 14;
+  const int rowH = std::max(64, (bottom - rowsTop - 3 * gap) / 4);
+  const int index = slot - 1;
+  return apps::HomeRect{side, rowsTop + index * (rowH + gap), width - 2 * side, rowH};
+}
+
+int TtlHomeActivity::subRowCount() const { return group_ < 0 ? 0 : groupRowCount(group_); }
+
+apps::HomeRect TtlHomeActivity::subRowRect(const int row) const {
+  const auto& metrics = UITheme::getInstance().getMetrics();
+  const int side = metrics.contentSidePadding;
+  const int width = renderer.getScreenWidth();
+  const int top = kCardTop;
+  const int bottom = contentBottom(renderer, mappedInput.hasTouch());
+  const int count = std::max(1, subRowCount());
+  // Spread the rows from under the header to the bottom so a short sub-page does not leave one empty block.
+  const int rowH = 112;
+  const int free = std::max(0, bottom - top - count * rowH);
+  const int gap = std::max(12, free / (count + 1));
+  const int y0 = top + gap;
+  return apps::HomeRect{side, y0 + row * (rowH + gap), width - 2 * side, rowH};
 }
 
 void TtlHomeActivity::loop() {
   using Button = MappedInputManager::Button;
   if (mappedInput.wasReleased(Button::Back)) {
-    activityManager.goHome(HomeMenuItem::TTL);
+    if (group_ >= 0) {
+      leaveGroup();
+    } else {
+      activityManager.goHome(HomeMenuItem::TTL);
+    }
     return;
   }
   if (mappedInput.hasTouch()) {
@@ -279,18 +307,30 @@ void TtlHomeActivity::loop() {
     if (mappedInput.wasScreenTapped(tx, ty)) {
       const auto& metrics = UITheme::getInstance().getMetrics();
       if (ty < metrics.headerHeight + metrics.topPadding && tx < renderer.getScreenWidth() / 3) {
-        activityManager.goHome(HomeMenuItem::TTL);
+        if (group_ >= 0) {
+          leaveGroup();
+        } else {
+          activityManager.goHome(HomeMenuItem::TTL);
+        }
         return;
       }
-      const Paging p = pagingFor(renderer, true);
-      const int page = pageOfSlot(focus_, p);
-      for (int slot = 0; slot < kSlots; ++slot) {
-        if (pageOfSlot(slot, p) != page) continue;
-        if (slotRect(slot, page).contains(tx, ty)) {
-          focus_ = slot;
-          haptic_feedback::touchAction();
-          activate(slot);
-          return;
+      if (group_ >= 0) {
+        for (int row = 0; row < subRowCount(); ++row) {
+          if (subRowRect(row).contains(tx, ty)) {
+            subFocus_ = row;
+            haptic_feedback::touchAction();
+            activateSub(row);
+            return;
+          }
+        }
+      } else {
+        for (int slot = 0; slot < kTopSlots; ++slot) {
+          if (topSlotRect(slot).contains(tx, ty)) {
+            focus_ = slot;
+            haptic_feedback::touchAction();
+            activateTop(slot);
+            return;
+          }
         }
       }
     }
@@ -301,11 +341,21 @@ void TtlHomeActivity::loop() {
           ? 1
           : (mappedInput.wasReleased(Button::NavPrevious) || swipe == MappedInputManager::SwipeDir::Down ? -1 : 0);
   if (dir != 0) {
-    focus_ = apps::homeStepFocus(focus_, kSlots, dir);
+    if (group_ >= 0) {
+      subFocus_ = apps::homeStepFocus(subFocus_, subRowCount(), dir);
+    } else {
+      focus_ = apps::homeStepFocus(focus_, kTopSlots, dir);
+    }
     requestUpdate();
     return;
   }
-  if (mappedInput.wasReleased(Button::Confirm)) activate(focus_);
+  if (mappedInput.wasReleased(Button::Confirm)) {
+    if (group_ >= 0) {
+      activateSub(subFocus_);
+    } else {
+      activateTop(focus_);
+    }
+  }
 }
 
 void TtlHomeActivity::drawStatusCard(const int x, const int y, const int w, const int h) const {
@@ -319,22 +369,28 @@ void TtlHomeActivity::drawStatusCard(const int x, const int y, const int w, cons
   } else {
     line1 = "Paired: " + TTL_STORE.userDisplay();
   }
-  const int textX = x + 70;
-  const int textW = x + w - 40 - textX;
-  renderer.drawText(UI_12_FONT_ID, textX, y + 8,
+  const int textX = x + 58;
+  const int textW = x + w - 36 - textX;
+  const int lineH = renderer.getLineHeight(UI_10_FONT_ID);
+  const int titleH = renderer.getLineHeight(UI_12_FONT_ID);
+  const int block = titleH + 6 + lineH + 4 + lineH;
+  int ty = y + (h - block) / 2;
+  renderer.drawText(UI_12_FONT_ID, textX, ty,
                     renderer.truncatedText(UI_12_FONT_ID, line1.c_str(), textW, EpdFontFamily::BOLD).c_str(), true,
                     EpdFontFamily::BOLD);
+  ty += titleH + 6;
   const std::string line2 =
       std::string(BoardConfig::isX4Pro() ? "X4 Pro" : "X4") + "  \xC2\xB7  Firmware v" + ttl::kVersionNumber;
-  renderer.drawText(UI_10_FONT_ID, textX, y + 40, line2.c_str(), true);
+  renderer.drawText(UI_10_FONT_ID, textX, ty, line2.c_str(), true);
+  ty += lineH + 4;
   const std::string line3 = lastSyncText();
-  renderer.drawText(UI_10_FONT_ID, textX, y + 68, line3.c_str(), true);
-  const int dx = x + 22;
+  renderer.drawText(UI_10_FONT_ID, textX, ty, line3.c_str(), true);
+  const int dx = x + 12;
   const int dy = y + (h - 48) / 2;
   renderer.drawRoundedRect(dx, dy, 34, 48, 2, 4, true);
   renderer.drawLine(dx + 13, dy + 42, dx + 21, dy + 42, true);
-  const int cx = x + w - 26;
-  const int cy = y + 26;
+  const int cx = x + w - 22;
+  const int cy = y + 24;
   if (paired) {
     renderer.fillRoundedRect(cx - 7, cy - 7, 14, 14, 7, Color::Black);
   } else {
@@ -342,25 +398,79 @@ void TtlHomeActivity::drawStatusCard(const int x, const int y, const int w, cons
   }
 }
 
-const char* TtlHomeActivity::rowValue(const int row, char* buf, const size_t size) {
-  switch (static_cast<Row>(row)) {
-    case kFirmware:
-      if (ttl::ttlHasPendingUpdate('F')) return "New \xE2\x80\xA2";
-      std::snprintf(buf, size, "v%s", ttl::kVersionNumber);
+void TtlHomeActivity::drawRow(const int x, const int y, const int w, const int h, const uint8_t* icon,
+                              const char* title, const char* subtitle, const char* value, const bool focused) const {
+  if (focused) GUI.drawHomeStyleSelection(renderer, Rect{x, y, w, h});
+  renderer.drawRoundedRect(x, y, w, h, 2, 10, true);
+  const int iconY = y + (h - kIconSize) / 2;
+  if (icon) renderer.drawIcon(icon, x + kIconInset, iconY, kIconSize);
+  const int textX = x + kTextInset;
+  int labelW = x + w - 12 - textX;
+  if (value) {
+    const int vw = renderer.getTextWidth(UI_10_FONT_ID, value);
+    renderer.drawText(UI_10_FONT_ID, x + w - 12 - vw, y + (h - renderer.getLineHeight(UI_10_FONT_ID)) / 2, value, true);
+    labelW -= vw + 10;
+  }
+  const int titleH = renderer.getLineHeight(UI_12_FONT_ID);
+  const int subH = renderer.getLineHeight(UI_10_FONT_ID);
+  if (subtitle && subtitle[0]) {
+    const int block = titleH + 4 + subH;
+    const int ty = y + (h - block) / 2;
+    renderer.drawText(UI_12_FONT_ID, textX, ty,
+                      renderer.truncatedText(UI_12_FONT_ID, title, labelW, EpdFontFamily::BOLD).c_str(), true,
+                      EpdFontFamily::BOLD);
+    renderer.drawText(UI_10_FONT_ID, textX, ty + titleH + 4,
+                      renderer.truncatedText(UI_10_FONT_ID, subtitle, labelW).c_str(), true);
+  } else {
+    renderer.drawText(UI_12_FONT_ID, textX, y + (h - titleH) / 2,
+                      renderer.truncatedText(UI_12_FONT_ID, title, labelW, EpdFontFamily::BOLD).c_str(), true,
+                      EpdFontFamily::BOLD);
+  }
+}
+
+const char* TtlHomeActivity::groupSubtitle(const int group, char* buf, const size_t size) {
+  switch (group) {
+    case kGroupSync: {
+      char sleep[16];
+      const char* state = apps::sleepsync::summary(sleepPrefs_, sleep, sizeof(sleep));
+      std::snprintf(buf, size, "One Sync \xC2\xB7 Sync on sleep: %s", state);
       return buf;
-    case kSleepSync:
-      return apps::sleepsync::summary(sleepPrefs_, buf, size);
-    case kAccount:
+    }
+    case kGroupFirmware:
+      std::snprintf(buf, size, "Check update \xC2\xB7 v%s \xC2\xB7 Rollback", ttl::kVersionNumber);
+      return buf;
+    case kGroupApps:
+      return "Installed apps \xC2\xB7 Updates \xC2\xB7 Widgets";
+    case kGroupAccount:
       accountValue_ = !TTL_STORE.hasToken()             ? "Pair with code"
                       : TTL_STORE.userDisplay().empty() ? "Signed in"
                                                         : TTL_STORE.userDisplay();
-      return accountValue_.c_str();
-    case kServer:
       serverValue_ = serverHost(TTL_STORE.serverUrl());
-      return serverValue_.c_str();
+      std::snprintf(buf, size, "%s \xC2\xB7 %s", accountValue_.c_str(), serverValue_.c_str());
+      return buf;
     default:
       return nullptr;
   }
+}
+
+const char* TtlHomeActivity::subValue(const int row, char* buf, const size_t size) {
+  if (group_ == kGroupFirmware && row == 0) {
+    if (ttl::ttlHasPendingUpdate('F')) return "New \xE2\x80\xA2";
+    std::snprintf(buf, size, "v%s", ttl::kVersionNumber);
+    return buf;
+  }
+  if (group_ == kGroupSync && row == 1) return apps::sleepsync::summary(sleepPrefs_, buf, size);
+  if (group_ == kGroupAccount && row == 0) {
+    accountValue_ = !TTL_STORE.hasToken()             ? "Pair with code"
+                    : TTL_STORE.userDisplay().empty() ? "Signed in"
+                                                      : TTL_STORE.userDisplay();
+    return accountValue_.c_str();
+  }
+  if (group_ == kGroupAccount && row == 1) {
+    serverValue_ = serverHost(TTL_STORE.serverUrl());
+    return serverValue_.c_str();
+  }
+  return nullptr;
 }
 
 void TtlHomeActivity::render(RenderLock&&) {
@@ -368,57 +478,45 @@ void TtlHomeActivity::render(RenderLock&&) {
   const int width = renderer.getScreenWidth();
   const bool touch = mappedInput.hasTouch();
   renderer.clearScreen();
-  GUI.drawHeader(renderer, Rect{0, metrics.topPadding, width, metrics.headerHeight}, "Teeny Tiny Library", nullptr,
-                 true);
-  const Paging p = pagingFor(renderer, touch);
-  const int page = pageOfSlot(focus_, p);
+  const char* title = group_ < 0 ? "Teeny Tiny Library" : groupTitle(group_);
+  GUI.drawHeader(renderer, Rect{0, metrics.topPadding, width, metrics.headerHeight}, title, nullptr, true);
 
-  if (page == 0) {
-    const apps::HomeRect c = slotRect(0, 0);
+  if (group_ < 0) {
+    const apps::HomeRect c = topSlotRect(0);
     if (focus_ == 0 && !touch) GUI.drawHomeStyleSelection(renderer, Rect{c.x, c.y, c.w, c.h});
     drawStatusCard(c.x, c.y, c.w, c.h);
-  }
-
-  static const uint8_t* const kIcons[kRowCount] = {nullptr};
-  (void)kIcons;
-  const uint8_t* icons[kRowCount] = {apps::builtinIcon("Wifi"),
-                                     apps::builtinIcon("Book"),
-                                     apps::builtinIcon("Library"),
-                                     apps::kTtlIcon,
-                                     apps::builtinIcon("Folder"),
-                                     apps::builtinIcon("Settings"),
-                                     apps::builtinIcon("Wifi"),
-                                     apps::builtinIcon("Folder"),
-                                     apps::kTtlIcon,
-                                     apps::builtinIcon("Settings")};
-  for (int slot = 1; slot < kSlots; ++slot) {
-    if (pageOfSlot(slot, p) != page) continue;
-    const int row = slot - 1;
-    const apps::HomeRect r = slotRect(slot, page);
-    const bool focused = slot == focus_ && !touch;
-    if (focused) GUI.drawHomeStyleSelection(renderer, Rect{r.x, r.y, r.w, r.h});
-    renderer.drawRoundedRect(r.x, r.y, r.w, r.h, 2, 10, true);
-    const int iconY = r.y + (r.h - 32) / 2;
-    if (icons[row]) renderer.drawIcon(icons[row], r.x + 14, iconY, 32);
-    const int textX = r.x + 58;
-    char buf[24];
-    const char* value = rowValue(row, buf, sizeof(buf));
-    int labelW = r.x + r.w - 14 - textX;
-    if (value) {
-      const int vw = renderer.getTextWidth(UI_10_FONT_ID, value);
-      renderer.drawText(UI_10_FONT_ID, r.x + r.w - 14 - vw, r.y + (r.h - renderer.getLineHeight(UI_10_FONT_ID)) / 2,
-                        value, true);
-      labelW -= vw + 10;
+    const uint8_t* icons[kGroupCount] = {apps::builtinIcon("Wifi"), apps::builtinIcon("Book"),
+                                         apps::builtinIcon("Folder"), apps::kTtlIcon};
+    for (int group = 0; group < kGroupCount; ++group) {
+      const apps::HomeRect r = topSlotRect(group + 1);
+      char buf[64];
+      drawRow(r.x, r.y, r.w, r.h, icons[group], groupTitle(group), groupSubtitle(group, buf, sizeof(buf)), nullptr,
+              focus_ == group + 1 && !touch);
     }
-    renderer.drawText(UI_12_FONT_ID, textX, r.y + (r.h - renderer.getLineHeight(UI_12_FONT_ID)) / 2,
-                      renderer.truncatedText(UI_12_FONT_ID, rowTitle(row), labelW, EpdFontFamily::BOLD).c_str(), true,
-                      EpdFontFamily::BOLD);
+  } else {
+    const uint8_t* syncIcons[] = {apps::builtinIcon("Wifi"), apps::builtinIcon("Wifi"), apps::builtinIcon("Folder")};
+    const uint8_t* fwIcons[] = {apps::builtinIcon("Book"), apps::kTtlIcon};
+    const uint8_t* appIcons[] = {apps::builtinIcon("Folder"), apps::builtinIcon("Library"),
+                                 apps::builtinIcon("Settings")};
+    const uint8_t* acctIcons[] = {apps::kTtlIcon, apps::builtinIcon("Settings")};
+    for (int row = 0; row < subRowCount(); ++row) {
+      const uint8_t* icon = nullptr;
+      if (group_ == kGroupSync)
+        icon = syncIcons[row];
+      else if (group_ == kGroupFirmware)
+        icon = fwIcons[row];
+      else if (group_ == kGroupApps)
+        icon = appIcons[row];
+      else
+        icon = acctIcons[row];
+      const apps::HomeRect r = subRowRect(row);
+      char buf[24];
+      const char* label = subTitle(group_, row);
+      if (group_ == kGroupAccount && row == 0 && TTL_STORE.hasToken()) label = "Account";
+      drawRow(r.x, r.y, r.w, r.h, icon, label, nullptr, subValue(row, buf, sizeof(buf)), subFocus_ == row && !touch);
+    }
   }
 
-  if (p.pages > 1) {
-    const int bottom = renderer.getScreenHeight() - (touch ? 8 : metrics.buttonHintsHeight);
-    drawPageDots(renderer, 9, (kCardTop + bottom) / 2, bottom - kCardTop - 8, p.pages, page);
-  }
   if (!touch) {
     const auto labels = mappedInput.mapLabels(tr(STR_BACK), tr(STR_SELECT), tr(STR_DIR_UP), tr(STR_DIR_DOWN));
     GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
