@@ -34,6 +34,11 @@ enum Color : uint8_t { Clear = 0x00, White = 0x01, LightGray = 0x05, DarkGray = 
 
 class GfxRenderer {
  public:
+  // TTL 0.20.4 tiny hook: called with every string before it is measured or drawn, so the lazy Tamil UI
+  // fallback can load on the first Tamil codepoint of any screen. Null = no hook.
+  using TextHook = void (*)(GfxRenderer& renderer, const char* text);
+  void setTextHook(TextHook hook) { textHook_ = hook; }
+
   enum RenderMode { BW, GRAYSCALE_LSB, GRAYSCALE_MSB };
   enum class DitherMode { Replace, PreserveInk };
 
@@ -109,6 +114,7 @@ class GfxRenderer {
   // appears at the same point size as the surrounding UI text. Populated by the
   // app-level SD font setup when an SD family is loaded. See resolveTextFontId().
   std::map<int, int> fallbackFontMap_;
+  TextHook textHook_ = nullptr;
   FontVariantProvider fontVariantProvider_;
 
   // If `text` contains a CJK codepoint that `fontId` cannot render and `fontId`

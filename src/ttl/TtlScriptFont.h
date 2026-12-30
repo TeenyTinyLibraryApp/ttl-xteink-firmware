@@ -34,4 +34,8 @@ bool ttlEnsureUiScriptFonts(GfxRenderer& renderer);
 // Releases the faces on a screen that does not need them. Caller holds RenderLock.
 void ttlSyncUiScriptFonts(GfxRenderer& renderer, const char* activityName, int activityNeed);
 
+// Renderer text hook (0.20.4): loads the Tamil UI fallback the first time any string with a Tamil
+// codepoint is measured or drawn, so screens the screen-level check does not know still draw Tamil.
+void ttlTamilTextHook(GfxRenderer& renderer, const char* text);
+
 }  // namespace ttl

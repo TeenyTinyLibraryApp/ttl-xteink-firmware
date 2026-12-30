@@ -200,6 +200,7 @@ class MappedInputManager {
   mutable bool powerNavigation = false;
   mutable bool deferredPowerSleepFrame = false;
   mutable HomeButtonAction homeAction = HomeButtonAction::Ignore;
+  mutable bool homeKeyBack = false;  // 0.20.4: X4 Pro Home key tap = Back
   mutable HomeButtonAction deferredHomeAction = HomeButtonAction::Ignore;
   mutable bool touchHeldOverrideValid = false;
   mutable unsigned long touchHeldOverrideMs = 0;

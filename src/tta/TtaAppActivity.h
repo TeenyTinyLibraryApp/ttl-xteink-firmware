@@ -64,6 +64,8 @@ class TtaAppActivity final : public Activity, private tta::ListView {
   void drawRows(const ThemeMetrics& metrics, int width) const;
   // Feed apps (News, Blogs): the sources Home with "Sync now" at the bottom, and Back to Home's News / Blogs page.
   bool feedHome() const;
+  void moveFeedFocus(int step);
+  int feedPageRows() const;
   int feedSyncRow() const;
   bool backToHomeFeed();
   Rect feedSyncRect(const ThemeMetrics& metrics, int width) const;

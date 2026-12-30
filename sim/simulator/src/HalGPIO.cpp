@@ -59,6 +59,12 @@ static const SDL_Scancode buttonScancode[NUM_BUTTONS] = {
 static bool pressedThisFrame[NUM_BUTTONS] = {};
 static bool releasedThisFrame[NUM_BUTTONS] = {};
 static unsigned long buttonPressTime[NUM_BUTTONS] = {};
+// Hold duration of the most recent release, like the device (InputManager keeps it after release).
+static unsigned long lastReleasedHeld = 0;
+static void noteRelease(int button) {
+  if (button >= 0 && button < NUM_BUTTONS && buttonPressTime[button] > 0)
+    lastReleasedHeld = SDL_GetTicks() - buttonPressTime[button];
+}
 static bool syntheticButtonDown[NUM_BUTTONS] = {};
 static bool simulatorSleepRequested = false;
 static bool coverButtonDown[NUM_BUTTONS] = {};
@@ -367,6 +373,7 @@ void endCoverButton(int button) {
   if (!syntheticButtonDown[button] &&
       !SDL_GetKeyboardState(nullptr)[buttonScancode[button]])
     releasedThisFrame[button] = true;
+    noteRelease(button);
 }
 
 std::string uppercase(std::string value) {
@@ -585,8 +592,10 @@ void processSyntheticEvents() {
     case SyntheticAction::KeyUp:
       if (!buttonAvailable(event.button))
         break;
-      if (!coverButtonDown[event.button])
+      if (!coverButtonDown[event.button]) {
         releasedThisFrame[event.button] = true;
+        noteRelease(event.button);
+      }
       syntheticButtonDown[event.button] = false;
       break;
     case SyntheticAction::CoverDown:
@@ -801,8 +810,10 @@ void HalGPIO::update() {
       }
       int btn = scancodeToButton(e.key.keysym.scancode);
       if (btn >= 0 && buttonAvailable(btn)) {
-        if (!coverButtonDown[btn])
+        if (!coverButtonDown[btn]) {
           releasedThisFrame[btn] = true;
+          noteRelease(btn);
+        }
       }
     } else if (e.type == SDL_MOUSEBUTTONDOWN &&
                e.button.button == SDL_BUTTON_LEFT) {
@@ -895,7 +906,7 @@ unsigned long HalGPIO::getHeldTime() const {
         maxHeld = held;
     }
   }
-  return maxHeld;
+  return maxHeld > 0 ? maxHeld : lastReleasedHeld;
 }
 
 unsigned long HalGPIO::getPowerButtonHeldTime() const {

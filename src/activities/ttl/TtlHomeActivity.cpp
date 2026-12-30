@@ -401,7 +401,9 @@ void TtlHomeActivity::drawRow(const int x, const int y, const int w, const int h
   if (focused) GUI.drawHomeStyleSelection(renderer, Rect{x, y, w, h});
   renderer.drawRoundedRect(x, y, w, h, 2, 10, true);
   const int iconY = y + (h - kIconSize) / 2;
-  if (icon) renderer.drawIcon(icon, x + kIconInset, iconY, kIconSize);
+  if (icon)
+    apps::drawIconBits(renderer, x + kIconInset, iconY,
+                       icon);  // 0.20.4: upright bits (drawIcon expects the rotated layout)
   const int textX = x + kTextInset;
   int labelW = x + w - 12 - textX;
   if (value) {

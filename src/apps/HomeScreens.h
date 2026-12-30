@@ -27,7 +27,7 @@ struct HomeAction {
 };
 
 // Continue Reading cover thumbnail height (0.20.3): generated once at this size and drawn 1:1, like CrossPoint.
-inline constexpr int kHomeCoverThumbH = 150;
+inline constexpr int kHomeCoverThumbH = 188;  // 0.20.4: bigger cover, card without its border
 
 class HomeScreens {
  public:

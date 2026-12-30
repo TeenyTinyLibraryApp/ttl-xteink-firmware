@@ -54,6 +54,7 @@
 #include "WifiCredentialStore.h"
 #include "activities/Activity.h"
 #include "activities/ActivityManager.h"
+#include "ttl/TtlScriptFont.h"
 #ifndef TTL_DISABLE_FIRMWARE_OTA
 #include "activities/settings/SdFirmwareUpdateActivity.h"
 #endif
@@ -666,6 +667,7 @@ void setupDisplayAndFonts(bool seamless = false) {
   renderer.insertFont(SMALL_FONT_ID, smallFontFamily);
 
   sdFontSystem.begin(renderer, smallFontFamily, ui10FontFamily, ui12FontFamily);
+  renderer.setTextHook(&ttl::ttlTamilTextHook);  // 0.20.4: lazy Tamil UI fallback on any Tamil string
 
   LOG_DBG("MAIN", "Fonts setup");
 }

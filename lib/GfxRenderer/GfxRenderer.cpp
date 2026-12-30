@@ -307,6 +307,7 @@ void GfxRenderer::insertFont(const int fontId, EpdFontFamily font) {
 }
 
 int GfxRenderer::resolveTextFontId(const int fontId, const char* text, const EpdFontFamily::Style style) const {
+  if (textHook_ != nullptr && text != nullptr) textHook_(const_cast<GfxRenderer&>(*this), text);
   if (fallbackFontMap_.empty() || text == nullptr || *text == '\0') {
     return fontId;
   }

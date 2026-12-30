@@ -215,13 +215,45 @@ int screenTamilNeed(const char* name, const int activityNeed) {
 
 }  // namespace
 
+// Set when the text hook loaded the fallback on a screen the screen-level check calls English-only;
+// cleared when the screen changes, so that screen keeps the faces for its later redraws.
+bool hookLoaded = false;
+char hookActivity[40] = {};
+bool hookActivitySet = false;
+
 void ttlSyncUiScriptFonts(GfxRenderer& renderer, const char* activityName, const int activityNeed) {
+  // Copy the name: the previous activity (and its name string) may already be destroyed.
+  const char* name = activityName ? activityName : "";
+  if (!hookActivitySet || std::strncmp(name, hookActivity, sizeof(hookActivity) - 1) != 0) {
+    hookLoaded = false;
+    hookActivitySet = true;
+    std::strncpy(hookActivity, name, sizeof(hookActivity) - 1);
+    hookActivity[sizeof(hookActivity) - 1] = '\0';
+  }
   const int need = screenTamilNeed(activityName, activityNeed);
   if (need > 0) {
     sdFontSystem.ensureTamilUiFallback(renderer);
-  } else if (need == 0) {
+  } else if (need == 0 && !hookLoaded) {
     sdFontSystem.releaseTamilUiFallback(renderer);
   }
+}
+
+void ttlTamilTextHook(GfxRenderer& renderer, const char* text) {
+  static bool loading = false;
+  if (loading) return;
+  // Tamil is U+0B80..U+0BFF = E0 AE 80 .. E0 AF BF. ASCII-only strings stop at the first byte.
+  bool tamil = false;
+  for (const auto* p = reinterpret_cast<const unsigned char*>(text); *p; ++p) {
+    if (*p == 0xE0 && (p[1] == 0xAE || p[1] == 0xAF)) {
+      tamil = true;
+      break;
+    }
+  }
+  if (!tamil) return;
+  loading = true;
+  hookLoaded = true;
+  sdFontSystem.ensureTamilUiFallback(renderer);
+  loading = false;
 }
 
 }  // namespace ttl

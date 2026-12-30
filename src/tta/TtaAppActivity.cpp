@@ -134,7 +134,15 @@ void TtaAppActivity::runFrame(const int32_t button, const int32_t kind, const tt
 bool TtaAppActivity::press(const int32_t button, const int32_t kind) {
   if (button != 0) {
     // Rows view: Up/Left and Down/Right move the focus before the app hears the button.
-    if (host_.rows && button >= 2 && button <= 5) host_.rows->move(button == 2 || button == 4 ? -1 : 1);
+    if (host_.rows && button >= 2 && button <= 5) {
+      const int dir = button == 2 || button == 4 ? -1 : 1;
+      // 0.20.4 feed Home: short press = one row, long press = one page (the visible source rows).
+      if (kind == tta::kTouchLong && feedHome()) {
+        moveFeedFocus(dir * feedPageRows());
+      } else {
+        host_.rows->move(dir);
+      }
+    }
     if (!vm_.call(tta::Export::Button, button, kind)) return false;
   }
   if (const char* reason = serveListRequest()) {
@@ -244,6 +252,10 @@ bool TtaAppActivity::handleTouch() {
     int index = -1;
     if (x >= 0) locate(surface, x, y, hit, index);
     step = tta::touchStep(gesture, surface, hit, index);
+    // 0.20.4 feed Home: swipe up / down turns a page (sent as a long Down / Up), like a long key press.
+    if (feedHome() && (gesture == tta::Gesture::SwipeUp || gesture == tta::Gesture::SwipeDown)) {
+      step.kind = tta::kTouchLong;
+    }
     if (!changes(step)) return true;
   }
   if (gesture == tta::Gesture::Tap || gesture == tta::Gesture::Hold) haptic_feedback::touchAction();
@@ -488,6 +500,8 @@ namespace {
 constexpr int kFeedRowH = 74;
 constexpr int kFeedSyncH = 64;
 constexpr int kFeedSyncGap = 16;
+struct FeedWindow;
+FeedWindow feedWindow(const tta::Rows& rows, const ThemeMetrics& metrics, const GfxRenderer& renderer);
 constexpr int kSyncIcon[16] = {
     0x0000, 0x0000, 0x0F90, 0x1070, 0x2070, 0x2000, 0x2000, 0x2000,
     0x2000, 0x2000, 0x2000, 0x7000, 0x7010, 0x13C0, 0x0000, 0x0000,
@@ -536,7 +550,8 @@ FeedWindow feedWindow(const tta::Rows& rows, const ThemeMetrics& metrics, const 
   const int sources = empty ? 0 : std::max(0, size - 1 - cont);
   const int focus = std::max(0, static_cast<int>(rows.focus()));
   const int focusSource = std::max(0, focus - cont);
-  const int first = sources <= visible ? 0 : std::clamp(focusSource - visible + 1, 0, sources - visible);
+  // 0.20.4: whole pages, so a long press / swipe moves exactly one screen and the page dots follow it.
+  const int first = sources <= visible ? 0 : std::min(focusSource / visible, (sources - 1) / visible) * visible;
   return FeedWindow{top, visible, first, sources, cont, listTop};
 }
 
@@ -586,6 +601,24 @@ int feedPercent(const std::string& label) {
 }
 }  // namespace
 
+// Feed app Home (News, Blogs, Magazine): move the rows focus `step` selectable rows without wrapping.
+void TtaAppActivity::moveFeedFocus(const int step) {
+  tta::Rows* rows = host_.rows.get();
+  if (!rows || step == 0) return;
+  const int dir = step < 0 ? -1 : 1;
+  for (int left = step * dir, at = static_cast<int>(rows->focus()); left > 0 && at >= 0; --left) {
+    int next = at + dir;
+    while (next >= 0 && next < rows->size() && !rows->focusAt(next)) next += dir;
+    if (next < 0 || next >= rows->size()) break;  // stop at the first / last row
+    at = next;
+  }
+}
+
+// Visible source rows on the feed Home = one page.
+int TtaAppActivity::feedPageRows() const {
+  return host_.rows ? feedWindow(*host_.rows, UITheme::getInstance().getMetrics(), renderer).visible : 1;
+}
+
 int TtaAppActivity::feedRowAt(const ThemeMetrics& metrics, const int width, const int x, const int y) const {
   const tta::Rows* rows = host_.rows.get();
   if (!rows || x < 0 || x >= width) return -1;
@@ -613,9 +646,13 @@ void TtaAppActivity::drawFeedHome(const ThemeMetrics& metrics, const int width) 
     const bool cardFocused = focus == 0;
     if (cardFocused) GUI.drawHomeStyleSelection(renderer, Rect{x, cardY, right - x, kCardH});
     renderer.drawRoundedRect(x, cardY, right - x, kCardH, 2, 12, true);
-    renderer.drawText(SMALL_FONT_ID, x + 16, cardY + 12, "CONTINUE READING", true);
     std::string title, source;
     feedContinueMeta(appId_, title, source);
+    // 0.20.4: the card names the article's source instead of "Continue Reading".
+    if (!source.empty()) {
+      const std::string src = renderer.truncatedText(SMALL_FONT_ID, source.c_str(), right - x - 32);
+      renderer.drawText(SMALL_FONT_ID, x + 16, cardY + 12, src.c_str(), true);
+    }
     if (title.empty()) {
       title = rows->label(0);
       const size_t cut = title.rfind("  [");
@@ -628,10 +665,6 @@ void TtaAppActivity::drawFeedHome(const ThemeMetrics& metrics, const int width) 
     for (const auto& line : lines) {
       renderer.drawText(UI_12_FONT_ID, x + 16, ty, line.c_str(), true, EpdFontFamily::BOLD);
       ty += titleH;
-    }
-    if (!source.empty()) {
-      const std::string src = renderer.truncatedText(UI_10_FONT_ID, source.c_str(), textW);
-      renderer.drawText(UI_10_FONT_ID, x + 16, ty + 2, src.c_str(), true);
     }
     const int pct = feedPercent(rows->label(0));
     char pctText[8];

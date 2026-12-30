@@ -36,6 +36,16 @@ void MappedInputManager::update(const bool deferHomeButtonAction) const {
                                         static_cast<HomeButtonAction>(SETTINGS.homeButtonTapAction),
                                         static_cast<HomeButtonAction>(SETTINGS.homeButtonDoubleTapAction),
                                         static_cast<HomeButtonAction>(SETTINGS.homeButtonLongPressAction));
+    // 0.20.4 X4 Pro: a Home key tap acts as Back (previous screen), a long press goes to the Home page.
+    homeKeyBack = false;
+    if (gpio.wasHomeKeyLongPressed()) {
+      homeAction = HomeButtonAction::Home;
+    } else if (homeAction != HomeButtonAction::Ignore &&
+               !(homeAction == static_cast<HomeButtonAction>(SETTINGS.homeButtonDoubleTapAction) &&
+                 SETTINGS.homeButtonDoubleTapAction != SETTINGS.homeButtonTapAction)) {
+      homeKeyBack = true;  // a single tap (double tap keeps its own action)
+      homeAction = HomeButtonAction::Ignore;
+    }
     if (gpio.wasHomeKeyLongPressed() && homeAction != HomeButtonAction::Ignore) {
       HalHaptics::longPress(SETTINGS.vibration != CrossPointSettings::VIBRATION_OFF, SETTINGS.hapticIntensity);
     } else if (homeAction != HomeButtonAction::Ignore) {
@@ -475,7 +485,7 @@ bool MappedInputManager::wasPressed(const Button button) const {
   if (button == Button::Confirm && homeAction == HomeButtonAction::Confirm &&
       !(powerNavigation && homeActionIsPowerConfirm()))
     return true;
-  if (button == Button::Back && wasBackGesture()) return true;
+  if (button == Button::Back && (wasBackGesture() || homeKeyBack)) return true;
   if (button == Button::Confirm && wasPowerConfirmClick()) return true;
   return mapButton(button, &HalGPIO::wasPressed);
 }
@@ -493,7 +503,7 @@ bool MappedInputManager::wasReleased(const Button button) const {
   if (button == Button::Confirm && homeAction == HomeButtonAction::Confirm &&
       !(powerNavigation && homeActionIsPowerConfirm()))
     return true;
-  if (button == Button::Back && wasBackGesture()) return true;
+  if (button == Button::Back && (wasBackGesture() || homeKeyBack)) return true;
   if (button == Button::Confirm && wasPowerConfirmClick()) return true;
   return mapButton(button, &HalGPIO::wasReleased);
 }
@@ -530,7 +540,7 @@ bool MappedInputManager::isPressed(const Button button) const { return mapButton
 
 unsigned long MappedInputManager::getHeldTime() const {
   // A mapped action has its own meaning, independent of the contact duration.
-  if (hasRemoteClick() || homeAction != HomeButtonAction::Ignore) return 0;
+  if (hasRemoteClick() || homeAction != HomeButtonAction::Ignore || homeKeyBack) return 0;
   if (!gpio.wasAnyPressed() && !gpio.wasAnyReleased() && touchHeldOverrideValid &&
       millis() - touchHeldOverrideAt <= TOUCH_HELD_OVERRIDE_WINDOW_MS) {
     return touchHeldOverrideMs;

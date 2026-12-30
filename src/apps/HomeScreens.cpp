@@ -36,8 +36,7 @@ namespace {
 bool openLibraryIndex(const GfxRenderer& renderer, library::LibraryIndexFile& index);
 
 constexpr int kCardTop = 42;
-constexpr int kCardHeight = 196;  // 0.20.3: room for the 150 px cover thumbnail
-constexpr int kCardRadius = 12;
+constexpr int kCardHeight = 196;  // 0.20.4: the cover fills the card (188 px thumbnail, no border)
 constexpr int kRowsTop = 252;
 constexpr int kGridTop = 252;
 
@@ -313,7 +312,6 @@ void HomeScreens::draw(const GfxRenderer& renderer, const Rect& content) const {
   const bool cardFocused = cardShown_ && focus_ == 0;
   const HomeRect card{x, kCardTop, cardW, kCardHeight};
   if (cardFocused) GUI.drawHomeStyleSelection(const_cast<GfxRenderer&>(renderer), Rect{card.x, card.y, card.w, card.h});
-  renderer.drawRoundedRect(card.x, card.y, card.w, card.h, 2, kCardRadius, true);
   const RecentBook* book = (cardShown_ && books_ && !books_->empty()) ? &books_->front() : nullptr;
   if (!book) {
     renderer.drawText(UI_12_FONT_ID, card.x + 16, card.y + 70, tr(STR_NO_OPEN_BOOK), true, EpdFontFamily::BOLD);
@@ -321,12 +319,12 @@ void HomeScreens::draw(const GfxRenderer& renderer, const Rect& content) const {
   } else {
     // CrossPoint (Lyra) Continue Reading layout: cover on the left, title / author / progress centred beside it.
     constexpr int coverH = kHomeCoverThumbH;
-    constexpr int coverW = 100;  // 150 px tall thumb at the usual 2:3 cover aspect
-    const int coverX = card.x + 14;
+    constexpr int coverW = 125;  // 188 px tall thumb at the usual 2:3 cover aspect
+    const int coverX = card.x + 4;
     const int coverY = card.y + (card.h - coverH) / 2;
     drawCover(renderer, book, coverX, coverY, coverW, coverH);
     if (randomBook_) drawRandomTag(renderer, card.x + card.w, card.y);
-    const int textX = coverX + coverW + 18;
+    const int textX = coverX + coverW + 20;
     const int textRight = card.x + card.w - 16;
     const int textW = textRight - textX;
     const auto lines = renderer.wrappedText(UI_12_FONT_ID, book->title.c_str(), textW, 3, EpdFontFamily::BOLD);
