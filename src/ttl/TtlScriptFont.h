@@ -29,4 +29,9 @@ int ttlTamilReaderFontId();
 // Does not change the reader font. No per-string allocation. Caller holds RenderLock.
 bool ttlEnsureUiScriptFonts(GfxRenderer& renderer);
 
+// Load the Tamil UI fallback only when this screen's text is Tamil (script or lang=ta).
+// activityNeed is Activity::tamilUiFontNeed(): -1 unknown, 0 no, 1 yes.
+// Releases the faces on a screen that does not need them. Caller holds RenderLock.
+void ttlSyncUiScriptFonts(GfxRenderer& renderer, const char* activityName, int activityNeed);
+
 }  // namespace ttl

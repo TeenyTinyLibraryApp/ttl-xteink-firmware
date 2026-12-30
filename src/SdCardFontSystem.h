@@ -47,6 +47,10 @@ class SdCardFontSystem {
   /// The caller holds RenderLock.
   bool ensureTamilUiFallback(GfxRenderer& renderer);
 
+  /// Drop the lazily loaded Tamil UI faces and restore the previous UI fallback.
+  /// Does not unload a Tamil face that is also the reader font. Caller holds RenderLock.
+  void releaseTamilUiFallback(GfxRenderer& renderer);
+
   static bool supportsUiFont(const SdCardFontFamilyInfo& family);
 
   /// Bind the UI font to an installed family or the built-ins (empty name).

@@ -20,6 +20,7 @@
 #include "components/UITheme.h"
 #include "components/UiAppHelpers.h"
 #include "fontIds.h"
+#include "ttl/TtlSyncCore.h"
 #include "util/BookCacheUtils.h"
 #include "util/BookmarkUtil.h"
 
@@ -710,4 +711,10 @@ void FileBrowserActivity::drawFooter() {
 size_t FileBrowserActivity::findEntry(const std::string& name) const {
   const auto entry = std::find(files.begin(), files.end(), name);
   return entry != files.end() ? static_cast<size_t>(entry - files.begin()) : 0;
+}
+
+int FileBrowserActivity::tamilUiFontNeed() const {
+  const bool tamil =
+      std::any_of(files.begin(), files.end(), [](const std::string& name) { return ttl::ttlNeedsTamilFont("", name); });
+  return tamil ? 1 : 0;
 }

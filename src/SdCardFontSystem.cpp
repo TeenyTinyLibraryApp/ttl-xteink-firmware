@@ -1069,16 +1069,41 @@ void SdCardFontSystem::loadTtfFamily(const SdCardFontFamilyInfo& family, GfxRend
 
 #endif  // CROSSPOINT_VECTOR_FONTS
 
+namespace {
+int tamilUiIds_[3] = {};
+bool tamilUiOwned_[3] = {};
+int tamilUiPrevious_[3] = {};
+bool tamilUiActive_ = false;
+constexpr uint32_t kTamilProbe = 0x0B85;  // TAMIL LETTER A
+
+bool fontHasTamil(const GfxRenderer& renderer, const int id) {
+  if (id == 0) return false;
+  const auto& fonts = renderer.getFontMap();
+  const auto it = fonts.find(id);
+  return it != fonts.end() && it->second.hasCodepoint(kTamilProbe);
+}
+}  // namespace
+
 bool SdCardFontSystem::ensureTamilUiFallback(GfxRenderer& renderer) {
   const auto& fonts = renderer.getFontMap();
-  bool resident = true;
-  bool any = false;
+  bool oursResident = tamilUiActive_;
+  bool anyOurs = false;
+  for (size_t i = 0; i < std::size(tamilUiIds_); ++i) {
+    if (tamilUiIds_[i] == 0) continue;
+    anyOurs = true;
+    if (fonts.find(tamilUiIds_[i]) == fonts.end()) oursResident = false;
+  }
+  if (tamilUiActive_ && anyOurs && oursResident) return true;
+
+  // Another SD family may already be the UI fallback. Keep it only if it can draw Tamil.
+  bool otherTamil = false;
+  bool otherAny = false;
   for (const int id : cpfontUiIds_) {
     if (id == 0) continue;
-    any = true;
-    if (fonts.find(id) == fonts.end()) resident = false;
+    otherAny = true;
+    if (fontHasTamil(renderer, id)) otherTamil = true;
   }
-  if (any && resident) return true;
+  if (otherAny && otherTamil) return true;
 
   const SdCardFontFamilyInfo* tamil = nullptr;
   for (const auto& family : registry_.getFamilies()) {
@@ -1099,14 +1124,48 @@ bool SdCardFontSystem::ensureTamilUiFallback(GfxRenderer& renderer) {
     const int id = variantFontId(static_cast<int>(0x54414d4c), pointSize);  // 'TAML', stable UI fallback ids
     int sdFontId = manager_.loadFamilyExtraSize(*tamil, renderer, pointSize, id);
     if (sdFontId == 0) {
-      // Extra-size load wants an exact file; nearest size was chosen above, so retry that size explicitly.
       sdFontId = manager_.loadFamilyVariant(*tamil, renderer, pointSize, id) ? id : 0;
     }
-    if (sdFontId != 0) {
-      cpfontUiIds_[i] = sdFontId;
-      renderer.setFallbackFont(ui.fontId, sdFontId);
-      loaded = true;
-    }
+    if (sdFontId == 0) continue;
+    tamilUiPrevious_[i] = cpfontUiIds_[i];
+    tamilUiIds_[i] = sdFontId;
+    tamilUiOwned_[i] = sdFontId == id;
+    renderer.setFallbackFont(ui.fontId, sdFontId);
+    loaded = true;
+  }
+  tamilUiActive_ = loaded;
+  if (loaded) {
+    LOG_INF("TTL", "Tamil UI fallback loaded");
   }
   return loaded;
+}
+
+void SdCardFontSystem::releaseTamilUiFallback(GfxRenderer& renderer) {
+  if (!tamilUiActive_) return;
+  for (size_t i = 0; i < std::size(kUiFontSizes); ++i) {
+    const auto& ui = kUiFontSizes[i];
+    const int previous = tamilUiPrevious_[i];
+    if (previous != 0 && renderer.getFontMap().find(previous) != renderer.getFontMap().end()) {
+      renderer.setFallbackFont(ui.fontId, previous);
+    } else if (previous == 0) {
+      renderer.setFallbackFont(ui.fontId, 0);
+    }
+    const int id = tamilUiIds_[i];
+    bool seen = false;
+    for (size_t j = 0; j < i; ++j) {
+      if (tamilUiIds_[j] == id) seen = true;
+    }
+    if (tamilUiOwned_[i] && id != 0 && !seen) {
+      bool shared = false;
+      for (const int other : cpfontUiIds_) {
+        if (other == id) shared = true;
+      }
+      if (!shared) manager_.unloadFont(renderer, id);
+    }
+    tamilUiIds_[i] = 0;
+    tamilUiOwned_[i] = false;
+    tamilUiPrevious_[i] = 0;
+  }
+  tamilUiActive_ = false;
+  LOG_INF("TTL", "Tamil UI fallback released");
 }

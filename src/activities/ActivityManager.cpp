@@ -100,8 +100,8 @@ void ActivityManager::renderTaskLoop() {
       // The sleep screen forces normal polarity itself (SleepActivity).
       display.setInverted(SETTINGS.screenInverted != 0);
       const uint32_t renderingVisit = screenVisit;
-      // Tiny hook: keep the Tamil UI fallback resident so titles on every screen use it.
-      ttl::ttlEnsureUiScriptFonts(renderer);
+      // Tiny hook: load the Tamil UI fallback only when this screen shows Tamil.
+      ttl::ttlSyncUiScriptFonts(renderer, currentActivity->name.c_str(), currentActivity->tamilUiFontNeed());
       currentActivity->render(std::move(lock));
       paintedVisit.store(renderingVisit, std::memory_order_release);
     }

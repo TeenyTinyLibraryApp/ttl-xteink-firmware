@@ -36,6 +36,10 @@ class Activity {
 
   virtual void render(RenderLock&&) {}
 
+  // -1 unknown (keep the current Tamil UI fallback), 0 no Tamil text, 1 Tamil text.
+  // Used so the Tamil UI faces load only for screens that show Tamil.
+  virtual int tamilUiFontNeed() const { return -1; }
+
   // If immediate is true, the update will be triggered immediately.
   // Otherwise, it will be deferred until the end of the current loop iteration.
   virtual void requestUpdate(bool immediate = false);
