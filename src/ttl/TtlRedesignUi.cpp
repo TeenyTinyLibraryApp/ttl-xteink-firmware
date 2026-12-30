@@ -7,6 +7,7 @@
 #include <GfxRenderer.h>
 
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
 
 #include "apps/AppIcon.h"
@@ -187,34 +188,74 @@ void drawButton(const GfxRenderer& renderer, const int x, const int y, const int
 void drawSteps(const GfxRenderer& renderer, const int x, const int y, const int w, const int current,
                const bool allDone) {
   static constexpr const char* kLabels[4] = {"Wi-Fi", "Library", "Apps", "Done"};
+  static constexpr const char* kNums[4] = {"1", "2", "3", "4"};
   const int slot = w / 4;
-  const int cy = y + 12;
-  for (int i = 0; i < 4; ++i) {
+  constexpr int kR = 16;
+  const int cy = y + kR;
+  for (int i = 0; i < 3; ++i) {
     const int cx = x + slot * i + slot / 2;
-    if (i < 3) {
-      const bool passed = allDone || i < current;
-      if (passed) {
-        renderer.fillRect(cx + 14, cy - 1, slot - 28, 3, true);
-      } else {
-        for (int px = cx + 14; px < cx + slot - 14; px += 4) renderer.drawPixel(px, cy, true);
-      }
+    const bool passed = allDone || i < current;
+    if (passed) {
+      renderer.fillRect(cx + kR + 4, cy - 1, slot - 2 * kR - 8, 3, true);
+    } else {
+      for (int px = cx + kR + 4; px < cx + slot - kR - 4; px += 4) renderer.fillRect(px, cy - 1, 2, 2, true);
     }
   }
   for (int i = 0; i < 4; ++i) {
     const int cx = x + slot * i + slot / 2;
     const bool done = allDone || i < current;
     const bool active = !allDone && i == current;
-    renderer.fillRect(cx - 11, cy - 11, 23, 23, false);
+    renderer.fillRoundedRect(cx - kR - 2, cy - kR - 2, 2 * kR + 4, 2 * kR + 4, kR + 2, Color::White);
     if (done) {
-      renderer.fillRect(cx - 9, cy - 9, 19, 19, true);
-      renderer.drawLine(cx - 5, cy, cx - 1, cy + 4, 2, false);
-      renderer.drawLine(cx - 1, cy + 4, cx + 6, cy - 4, 2, false);
+      renderer.fillRoundedRect(cx - kR, cy - kR, 2 * kR, 2 * kR, kR, Color::Black);
+      renderer.drawLine(cx - 7, cy, cx - 2, cy + 5, 3, false);
+      renderer.drawLine(cx - 2, cy + 5, cx + 7, cy - 5, 3, false);
     } else {
-      renderer.drawRect(cx - 10, cy - 10, 21, 21, active ? 3 : 1, true);
-      if (active) renderer.fillRect(cx - 4, cy - 4, 9, 9, true);
+      renderer.drawRoundedRect(cx - kR, cy - kR, 2 * kR, 2 * kR, active ? 3 : 2, kR, true);
+      centredText(renderer, kBodyFont, cx - kR, 2 * kR, cy - 9, kNums[i],
+                  active ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR);
     }
-    centredText(renderer, kSmallFont, x + slot * i, slot, cy + 18, kLabels[i],
+    centredText(renderer, kSmallFont, x + slot * i, slot, cy + kR + 6, kLabels[i],
                 active ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR);
+  }
+}
+
+void drawHeroMark(const GfxRenderer& renderer, const int cx, const int y, const bool ok, const int box) {
+  const int x = cx - box / 2;
+  if (ok) {
+    renderer.fillRoundedRect(x, y, box, box, 10, Color::Black);
+    renderer.drawLine(cx - 16, y + 37, cx - 5, y + 49, 5, false);
+    renderer.drawLine(cx - 5, y + 49, cx + 18, y + 23, 5, false);
+  } else {
+    renderer.drawRoundedRect(x, y, box, box, 3, 10, true);
+    const int top = y + 14;
+    const int bot = y + box - 16;
+    const int half = box / 2 - 16;
+    renderer.drawLine(cx, top, cx - half, bot, 3, true);
+    renderer.drawLine(cx, top, cx + half, bot, 3, true);
+    renderer.drawLine(cx - half, bot, cx + half, bot, 3, true);
+    renderer.fillRect(cx - 1, top + 12, 3, (bot - top) / 2 - 4, true);
+    renderer.fillRect(cx - 1, bot - 8, 3, 3, true);
+  }
+}
+
+int drawDetailRow(const GfxRenderer& renderer, const int x, const int y, const int w, const char* label,
+                 const char* value) {
+  renderer.drawText(kBodyFont, x, y + 8, label);
+  if (value && *value) {
+    const int vw = renderer.getTextWidth(kBodyFont, value, EpdFontFamily::BOLD);
+    renderer.drawText(kBodyFont, x + w - vw, y + 8, value, true, EpdFontFamily::BOLD);
+  }
+  renderer.drawLine(x, y + 40, x + w, y + 40, true);
+  return 41;
+}
+
+void formatBytes(char* out, const size_t n, const size_t bytes) {
+  if (bytes >= 1024 * 1024) {
+    snprintf(out, n, "%u.%u MB", static_cast<unsigned>(bytes >> 20),
+             static_cast<unsigned>(((bytes & 0xFFFFF) * 10) >> 20));
+  } else {
+    snprintf(out, n, "%u KB", static_cast<unsigned>((bytes + 512) / 1024));
   }
 }
 

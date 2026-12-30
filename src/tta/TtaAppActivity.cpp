@@ -646,6 +646,45 @@ void TtaAppActivity::drawFeedHome(const ThemeMetrics& metrics, const int width) 
     constexpr int kCardH = 168;
     const int cardY = w.top + 8;
     const bool cardFocused = focus == 0;
+    if (!BoardConfig::hasTouch()) {
+      // Redesign: flat continue block between rules, icon box, "CONTINUE · source", progress on the right.
+      std::string title, source;
+      feedContinueMeta(appId_, title, source);
+      if (title.empty()) {
+        title = rows->label(0);
+        const size_t cut = title.rfind("  [");
+        if (cut != std::string::npos) title.resize(cut);
+      }
+      if (cardFocused) ttl::ui::ditherFill(renderer, x, cardY + 2, right - x, kCardH - 4);
+      renderer.drawLine(x, cardY, right, cardY, true);
+      renderer.drawLine(x, cardY + kCardH - 1, right, cardY + kCardH - 1, true);
+      const uint8_t* icon = apps::builtinIcon("Recent");
+      ttl::ui::drawIconBox(renderer, x + 4, cardY + kCardH / 2 - ttl::ui::kIconBox / 2, icon);
+      const int tx = x + 4 + ttl::ui::kIconBox + 14;
+      constexpr int kProgW = 96;
+      const int textW = right - 8 - kProgW - 16 - tx;
+      std::string label = "CONTINUE";
+      if (!source.empty()) label += " · " + source;
+      for (auto& ch : label) ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+      renderer.drawText(SMALL_FONT_ID, tx, cardY + 18, renderer.truncatedText(SMALL_FONT_ID, label.c_str(), textW).c_str(),
+                        true);
+      const auto lines = renderer.wrappedText(UI_12_FONT_ID, title.c_str(), textW, 3, EpdFontFamily::BOLD);
+      const int titleH = renderer.getLineHeight(UI_12_FONT_ID);
+      int ty = cardY + 44;
+      for (const auto& line : lines) {
+        renderer.drawText(UI_12_FONT_ID, tx, ty, line.c_str(), true, EpdFontFamily::BOLD);
+        ty += titleH;
+      }
+      const int pct = feedPercent(rows->label(0));
+      char pctText[8];
+      std::snprintf(pctText, sizeof(pctText), "%d%%", pct);
+      const int px = right - 8 - kProgW;
+      const int pctW = renderer.getTextWidth(UI_10_FONT_ID, pctText, EpdFontFamily::BOLD);
+      renderer.drawText(UI_10_FONT_ID, right - 8 - pctW, cardY + kCardH / 2 - 30, pctText, true, EpdFontFamily::BOLD);
+      ttl::ui::drawProgress(renderer, px, cardY + kCardH / 2 - 2, kProgW, 12, pct);
+      const char* group = appId_ == "blogs" ? "BLOGS" : appId_ == "magazine" ? "ISSUES" : "SOURCES";
+      renderer.drawText(SMALL_FONT_ID, x + 4, cardY + kCardH + 8, group, true);
+    } else {
     if (cardFocused) GUI.drawHomeStyleSelection(renderer, Rect{x, cardY, right - x, kCardH});
     renderer.drawRoundedRect(x, cardY, right - x, kCardH, 2, 12, true);
     std::string title, source;
@@ -681,7 +720,9 @@ void TtaAppActivity::drawFeedHome(const ThemeMetrics& metrics, const int width) 
     renderer.drawText(UI_10_FONT_ID, right - 16 - pctW, barY - 4, pctText, true, EpdFontFamily::BOLD);
     const char* group = appId_ == "blogs" ? "BLOGS" : appId_ == "magazine" ? "ISSUES" : "SOURCES";
     renderer.drawText(SMALL_FONT_ID, x + 4, cardY + kCardH + 8, group, true);
+    }
   }
+  
   if (w.sources == 0 && rows->size() > 0 && !w.cont) {
     const std::string empty = rows->label(0);
     renderer.drawText(kNameFont, x + 8, w.top + 24, empty.c_str(), true);

@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 
 class GfxRenderer;
@@ -70,5 +71,12 @@ void drawButton(const GfxRenderer& renderer, int x, int y, int w, int h, const c
 void drawSteps(const GfxRenderer& renderer, int x, int y, int w, int current, bool allDone = false);
 
 bool hasTamil(const char* text);
+
+// Big status mark in a square: a tick on a filled square (ok) or an outlined warning triangle.
+void drawHeroMark(const GfxRenderer& renderer, int cx, int y, bool ok, int box = 72);
+// Label left, bold value right, thin rule under. Returns the row height used.
+int drawDetailRow(const GfxRenderer& renderer, int x, int y, int w, const char* label, const char* value);
+// Human size, e.g. "1.2 MB" / "640 KB".
+void formatBytes(char* out, size_t n, size_t bytes);
 
 }  // namespace ttl::ui

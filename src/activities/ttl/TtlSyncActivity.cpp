@@ -1000,6 +1000,102 @@ void TtlSyncActivity::render(RenderLock&& lock) {
                                                                                              : "Teeny Tiny Library");
   }
 
+  if (!mappedInput.hasTouch() && screen_ == Screen::Busy && busyJob_ == BusyJob::Sync && card_.empty()) {
+    const int x = ttl::ui::kSide;
+    const int w = pageWidth - 2 * x;
+    int y = ttl::ui::kHeaderBottom + 8 + 62;
+    const bool manifest = phase_ == TtlSyncPhase::Manifest && !appUpdate_;
+    y += ttl::ui::drawSectionLabel(renderer, x, y, appUpdate_ ? "APPS" : (manifest ? "LIBRARY" : "DOWNLOADING"));
+    const char* title = !statusTitle_.empty() ? statusTitle_.c_str()
+                                              : (manifest ? (fetchRun_ ? fetchHeading_.c_str() : "Book list") : "Syncing");
+    const int titleFont = UI_12_FONT_ID;
+    renderer.drawText(titleFont, x, y + 4, renderer.truncatedText(titleFont, title, w).c_str(), true,
+                      EpdFontFamily::BOLD);
+    y += renderer.getLineHeight(titleFont) + 14;
+    const size_t total = total_.load();
+    const size_t done = bytes_.load();
+    int percent = total > 0 ? static_cast<int>((done * 100) / total) : 0;
+    if (percent > 100) percent = 100;
+    ttl::ui::drawProgress(renderer, x, y, w, 14, percent);
+    y += 26;
+    char left[48] = "";
+    if (total > 0) {
+      char a[16];
+      char b[16];
+      ttl::ui::formatBytes(a, sizeof(a), done);
+      ttl::ui::formatBytes(b, sizeof(b), total);
+      std::snprintf(left, sizeof(left), "%s of %s", a, b);
+    } else if (bookTotal_ > 0) {
+      std::snprintf(left, sizeof(left), "%d / %d", index_, bookTotal_);
+    }
+    renderer.drawText(UI_10_FONT_ID, x, y, left);
+    char pct[8];
+    std::snprintf(pct, sizeof(pct), "%d%%", percent);
+    renderer.drawText(UI_10_FONT_ID, x + w - renderer.getTextWidth(UI_10_FONT_ID, pct, EpdFontFamily::BOLD), y, pct, true,
+                      EpdFontFamily::BOLD);
+    y += renderer.getLineHeight(UI_10_FONT_ID) + 22;
+    if (bookTotal_ > 0 && total > 0) {
+      y += ttl::ui::drawSectionLabel(renderer, x, y, "THIS SYNC");
+      char count[24];
+      std::snprintf(count, sizeof(count), "%d of %d", index_, bookTotal_);
+      y += ttl::ui::drawDetailRow(renderer, x, y, w, "Books", count);
+    }
+    if (skipRequested_) renderer.drawText(UI_10_FONT_ID, x, y + 6, "Skipping...", true, EpdFontFamily::BOLD);
+    drawKeys();
+    renderer.displayBuffer();
+    return;
+  }
+  if (!mappedInput.hasTouch() && screen_ == Screen::Result &&
+      (busyJob_ == BusyJob::Sync || busyJob_ == BusyJob::Check || busyJob_ == BusyJob::Install)) {
+    const int x = ttl::ui::kSide;
+    const int w = pageWidth - 2 * x;
+    const bool firmware = busyJob_ == BusyJob::Check || busyJob_ == BusyJob::Install;
+    const bool upToDate = resultHeading_ == "Up to date";
+    const bool needsPair = resultMessage_ == "Pair with code";
+    const char* heading = "Failed";
+    if (!resultHeading_.empty())
+      heading = resultHeading_.c_str();
+    else if (resultOk_)
+      heading = "Done";
+    else if (resultCancelled_)
+      heading = "Stopped";
+    int y = ttl::ui::kHeaderBottom + (firmware ? 36 : 84);
+    ttl::ui::drawHeroMark(renderer, pageWidth / 2, y, resultOk_ || upToDate);
+    y += 72 + 18;
+    renderer.drawCenteredText(UI_12_FONT_ID, y, needsPair ? "This X4 is not paired" : heading, true,
+                              EpdFontFamily::BOLD);
+    y += renderer.getLineHeight(UI_12_FONT_ID) + 6;
+    const char* sub = needsPair ? "Pair this X4 with your Teeny Tiny Library account to sync."
+                                : (upToDate ? "You have the latest firmware." : resultMessage_.c_str());
+    if (sub && *sub && std::strcmp(sub, heading) != 0) {
+      const Rect box{x, y, w, renderer.getLineHeight(UI_10_FONT_ID) * 2};
+      UITheme::drawCenteredWrappedText(renderer, box, UI_10_FONT_ID, sub, 2, true, EpdFontFamily::REGULAR,
+                                       UITheme::TextVerticalAlignment::TOP);
+      y += renderer.getLineHeight(UI_10_FONT_ID) * 2 + 8;
+    }
+    y += 10;
+    if (firmware) {
+      y += ttl::ui::drawDetailRow(renderer, x, y, w, "Installed", ttl::kVersionLabel);
+      y += ttl::ui::drawDetailRow(renderer, x, y, w, "Latest on server", upToDate ? ttl::kVersionLabel : "-");
+      y += ttl::ui::drawDetailRow(renderer, x, y, w, "Result", heading);
+    } else if (needsPair) {
+      ttl::ui::Row row;
+      row.title = "Pair with code";
+      row.subtitle = "Settings > Teeny Tiny Library > Account";
+      row.icon = apps::builtinIcon("Settings");
+      row.selected = true;
+      ttl::ui::drawRow(renderer, x, y, w, ttl::ui::kRowHeight, row);
+      y += ttl::ui::kRowHeight;
+      row.title = "Try again";
+      row.subtitle = "Run One Sync again";
+      row.icon = apps::builtinIcon("Refresh");
+      row.selected = false;
+      ttl::ui::drawRow(renderer, x, y, w, ttl::ui::kRowHeight, row);
+    }
+    drawKeys();
+    renderer.displayBuffer();
+    return;
+  }
   if (screen_ == Screen::Busy) {
     const char* heading = "Syncing";
     switch (busyJob_) {

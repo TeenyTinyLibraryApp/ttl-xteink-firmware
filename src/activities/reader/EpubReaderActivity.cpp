@@ -61,6 +61,7 @@
 #include "components/HeaderBackTapTarget.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
+#include "ttl/TtlRedesignUi.h"
 #include "sync/SyncEngine.h"
 #include "util/BookRelocate.h"
 #include "util/BookmarkUtil.h"
@@ -1529,6 +1530,10 @@ void EpubReaderActivity::renderBook() {
                                : statusBarHeight;
     orientedMarginBottom += SETTINGS.screenMargin + statusLane;
   }
+#if TTA_ENABLED
+  // Redesign (X4): the reader page carries the button hint bar.
+  if (!mappedInput.hasTouch()) orientedMarginBottom += ttl::ui::kHintHeight;
+#endif
 
   const uint16_t viewportWidth = renderer.getScreenWidth() - orientedMarginLeft - orientedMarginRight;
   const uint16_t viewportHeight = renderer.getScreenHeight() - orientedMarginTop - orientedMarginBottom;
@@ -2408,8 +2413,16 @@ void EpubReaderActivity::renderStatusBar() const {
     title = epub ? epub->getTitle() : "";
   }
 
-  GUI.drawStatusBar(renderer, bookProgress, currentPage, pageCount, title, 0, textYOffset, true, currentPageBookmarked,
-                    section ? section->isBuilding() : false);
+#if TTA_ENABLED
+  const int hintLift = mappedInput.hasTouch() ? 0 : ttl::ui::kHintHeight;
+#else
+  constexpr int hintLift = 0;
+#endif
+  GUI.drawStatusBar(renderer, bookProgress, currentPage, pageCount, title, hintLift, textYOffset, true,
+                    currentPageBookmarked, section ? section->isBuilding() : false);
+#if TTA_ENABLED
+  if (hintLift > 0) ttl::ui::drawHintBar(renderer, {"Back"}, {"Menu"}, {"Prev"}, {"Next"});
+#endif
 #if TTA_ENABLED
   // Article reader on touch boards: a small back arrow returns to the article list.
   if (opensFromList() && mappedInput.hasTouch() && overlay == Overlay::None) {
