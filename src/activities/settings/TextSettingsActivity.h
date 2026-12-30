@@ -42,7 +42,9 @@ class TextSettingsActivity final : public UiTabListActivity {
   };
   enum class StyleRow {
     FocusReading,
+#ifndef TTL_NO_HYPHENATION
     Hyphenation,
+#endif
     EmbeddedStyle,
     AntiAliasing,
 #if CROSSPOINT_VECTOR_FONTS

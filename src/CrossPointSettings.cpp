@@ -374,7 +374,11 @@ ReaderRenderSpec CrossPointSettings::readerRenderSpec(const uint16_t viewportWid
   spec.paragraphAlignment = paragraphAlignment;
   spec.viewportWidth = viewportWidth;
   spec.viewportHeight = viewportHeight;
+#ifdef TTL_NO_HYPHENATION
+  spec.hyphenationEnabled = false;  // TTL 0.20.5: patterns removed; ignore a saved 'on'.
+#else
   spec.hyphenationEnabled = hyphenationEnabled != 0;
+#endif
   spec.embeddedStyle = embeddedStyle != 0;
   // Same layout as Display, so switching between them keeps the section cache.
   spec.imageRendering = imageRendering == IMAGES_DISPLAY_BW ? static_cast<uint8_t>(IMAGES_DISPLAY) : imageRendering;

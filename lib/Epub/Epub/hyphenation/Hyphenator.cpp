@@ -187,7 +187,12 @@ std::vector<Hyphenator::BreakInfo> Hyphenator::breakOffsets(const std::string& w
   // Convert to codepoints and normalize word boundaries.
   auto cps = collectCodepoints(word);
   trimSurroundingPunctuationAndFootnote(cps);
+#ifdef TTL_NO_HYPHENATION
+  // TTL 0.20.5: patterns are compiled out, so no call into the Liang engine is emitted.
+  const LanguageHyphenator* hyphenator = nullptr;
+#else
   const auto* hyphenator = cachedHyphenator_;
+#endif
 
   // Detect apostrophe-like separators early; used by both branches below.
   bool hasApostropheLikeSeparator = false;
