@@ -1,0 +1,230 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Teeny Tiny Library contributors
+
+#include "ttl/TtlRedesignUi.h"
+
+#include <BoardConfig.h>
+#include <GfxRenderer.h>
+
+#include <algorithm>
+#include <cstring>
+
+#include "apps/AppIcon.h"
+#include "components/UITheme.h"
+#include "fontIds.h"
+
+namespace ttl::ui {
+namespace {
+
+constexpr int kTitleFont = UI_12_FONT_ID;
+constexpr int kBodyFont = UI_10_FONT_ID;
+constexpr int kSmallFont = SMALL_FONT_ID;
+
+void centredText(const GfxRenderer& r, const int font, const int x, const int w, const int y, const char* text,
+                 const EpdFontFamily::Style style) {
+  if (!text || !text[0]) return;
+  const int tw = r.getTextWidth(font, text, style);
+  r.drawText(font, x + (w - tw) / 2, y, text, true, style);
+}
+
+}  // namespace
+
+bool touchBoard() { return BoardConfig::hasTouch(); }
+
+int contentBottom(const GfxRenderer& renderer) {
+  if (touchBoard()) return renderer.getScreenHeight() - 12;
+  return renderer.getScreenHeight() - kHintHeight;
+}
+
+void ditherFill(const GfxRenderer& renderer, const int x, const int y, const int w, const int h) {
+  renderer.fillRectDither(x, y, w, h, Color::DarkGray);
+}
+
+void drawStatusStrip(const GfxRenderer& renderer) {
+  const auto& metrics = UITheme::getInstance().getMetrics();
+  GUI.drawHeader(renderer, Rect{0, metrics.topPadding, renderer.getScreenWidth(), kStatusBottom - metrics.topPadding},
+                 nullptr, nullptr, false);
+}
+
+int drawHeader(const GfxRenderer& renderer, const char* title, const char* meta, const bool backArrow) {
+  const int width = renderer.getScreenWidth();
+  int x = kSide;
+  if (touchBoard() && backArrow) {
+    // Pro: 48x48 back arrow box in the header (wired to Back in the Pro stage).
+    constexpr int box = 44;
+    const int by = kStatusBottom + (kHeaderBottom - kStatusBottom - box) / 2 - 2;
+    renderer.drawRect(x, by, box, box, true);
+    const int cx = x + box / 2;
+    const int cy = by + box / 2;
+    renderer.drawLine(cx - 9, cy, cx + 9, cy, 2, true);
+    renderer.drawLine(cx - 9, cy, cx - 2, cy - 7, 2, true);
+    renderer.drawLine(cx - 9, cy, cx - 2, cy + 7, 2, true);
+    x += box + 12;
+  }
+  int right = width - kSide;
+  if (meta && meta[0]) {
+    const int mw = renderer.getTextWidth(kBodyFont, meta, EpdFontFamily::BOLD);
+    renderer.drawText(kBodyFont, right - mw, kStatusBottom + 26, meta, true, EpdFontFamily::BOLD);
+    right -= mw + 12;
+  }
+  if (title && title[0]) {
+    const int font = hasTamil(title) ? kTitleFont : NOTOSANS_18_FONT_ID;
+    const std::string t = renderer.truncatedText(font, title, right - x, EpdFontFamily::BOLD);
+    const int lh = renderer.getLineHeight(font);
+    renderer.drawText(font, x, kStatusBottom + (kHeaderBottom - kStatusBottom - lh) / 2 - 2, t.c_str(), true,
+                      EpdFontFamily::BOLD);
+  }
+  renderer.fillRect(kSide, kHeaderBottom - 4, width - 2 * kSide, 2, true);
+  return kHeaderBottom + 4;
+}
+
+void drawHintBar(const GfxRenderer& renderer, const Hint& b1, const Hint& b2, const Hint& b3, const Hint& b4) {
+  if (touchBoard()) return;
+  const int width = renderer.getScreenWidth();
+  const int top = renderer.getScreenHeight() - kHintHeight;
+  renderer.fillRect(0, top, width, kHintHeight, false);
+  renderer.fillRect(0, top, width, 2, true);
+  const Hint hints[4] = {b1, b2, b3, b4};
+  const int cellW = width / 4;
+  const int lh = renderer.getLineHeight(kBodyFont);
+  const int sh = renderer.getLineHeight(kSmallFont);
+  for (int i = 0; i < 4; ++i) {
+    const int x = i * cellW;
+    const int w = i == 3 ? width - x : cellW;
+    if (i > 0) renderer.drawLine(x, top + 2, x, top + kHintHeight, true);
+    if (!hints[i].label || !hints[i].label[0]) continue;
+    const bool hold = hints[i].hold && hints[i].hold[0];
+    const int block = hold ? lh + sh : lh;
+    const int y = top + 2 + (kHintHeight - 2 - block) / 2;
+    centredText(renderer, kBodyFont, x, w, y, hints[i].label, EpdFontFamily::BOLD);
+    if (hold) centredText(renderer, kSmallFont, x, w, y + lh, hints[i].hold, EpdFontFamily::REGULAR);
+  }
+}
+
+void drawIconBox(const GfxRenderer& renderer, const int x, const int y, const uint8_t* bits, const int box) {
+  renderer.fillRect(x, y, box, box, false);
+  renderer.drawRect(x, y, box, box, true);
+  if (bits) {
+    apps::drawIconBits(renderer, x + (box - apps::kIconSize) / 2, y + (box - apps::kIconSize) / 2, bits);
+  }
+}
+
+void drawChevron(const GfxRenderer& renderer, const int x, const int cy) {
+  renderer.drawLine(x, cy - 7, x + 6, cy, 2, true);
+  renderer.drawLine(x + 6, cy, x, cy + 7, 2, true);
+}
+
+int drawRow(const GfxRenderer& renderer, const int x, const int y, const int w, const int h, const Row& row) {
+  if (row.selected) ditherFill(renderer, x, y, w, h);
+  if (row.divider && !row.selected) renderer.drawLine(x, y + h - 1, x + w, y + h - 1, true);
+  int tx = x + 10;
+  if (row.icon) {
+    drawIconBox(renderer, tx, y + (h - kIconBox) / 2, row.icon);
+    tx += kIconBox + 14;
+  }
+  int right = x + w - 10;
+  if (row.chevron) {
+    drawChevron(renderer, right - 8, y + h / 2);
+    right -= 22;
+  }
+  if (row.badge && row.badge[0]) {
+    const int bw = std::max(34, renderer.getTextWidth(kBodyFont, row.badge, EpdFontFamily::BOLD) + 16);
+    const int bx = right - bw;
+    const int by = y + (h - 28) / 2;
+    renderer.fillRect(bx, by, bw, 28, false);
+    renderer.drawRect(bx, by, bw, 28, true);
+    centredText(renderer, kBodyFont, bx, bw, by + (28 - renderer.getLineHeight(kBodyFont)) / 2, row.badge,
+                EpdFontFamily::BOLD);
+    right = bx - 10;
+  }
+  if (row.value && row.value[0]) {
+    const int vw = renderer.getTextWidth(kBodyFont, row.value);
+    renderer.drawText(kBodyFont, right - vw, y + (h - renderer.getLineHeight(kBodyFont)) / 2, row.value, true);
+    right -= vw + 10;
+  }
+  const int textW = std::max(0, right - tx);
+  const int titleH = renderer.getLineHeight(kTitleFont);
+  const int subH = renderer.getLineHeight(kBodyFont);
+  const bool sub = row.subtitle && row.subtitle[0];
+  int ty = y + (h - (sub ? titleH + subH : titleH)) / 2;
+  if (row.title) {
+    const std::string t = renderer.truncatedText(kTitleFont, row.title, textW, EpdFontFamily::BOLD);
+    renderer.drawText(kTitleFont, tx, ty, t.c_str(), true, EpdFontFamily::BOLD);
+  }
+  if (sub) {
+    const std::string s = renderer.truncatedText(kBodyFont, row.subtitle, textW);
+    renderer.drawText(kBodyFont, tx, ty + titleH, s.c_str(), true);
+  }
+  return h;
+}
+
+int drawSectionLabel(const GfxRenderer& renderer, const int x, const int y, const char* label) {
+  renderer.drawText(kSmallFont, x + 4, y, label, true, EpdFontFamily::BOLD);
+  return renderer.getLineHeight(kSmallFont) + 6;
+}
+
+void drawProgress(const GfxRenderer& renderer, const int x, const int y, const int w, const int h, const int pct) {
+  renderer.fillRect(x, y, w, h, false);
+  renderer.drawRect(x, y, w, h, true);
+  const int fill = (w - 2) * std::clamp(pct, 0, 100) / 100;
+  if (fill <= 0) return;
+  if (h >= 16) {
+    ditherFill(renderer, x + 1, y + 1, fill, h - 2);
+    renderer.drawLine(x + 1 + fill, y, x + 1 + fill, y + h - 1, true);
+  } else {
+    renderer.fillRect(x + 1, y + 1, fill, h - 2, true);
+  }
+}
+
+void drawButton(const GfxRenderer& renderer, const int x, const int y, const int w, const int h, const char* label,
+                const bool focused) {
+  renderer.fillRect(x, y, w, h, false);
+  if (focused) ditherFill(renderer, x, y, w, h);
+  renderer.drawRect(x, y, w, h, 2, true);
+  centredText(renderer, kTitleFont, x, w, y + (h - renderer.getLineHeight(kTitleFont)) / 2, label, EpdFontFamily::BOLD);
+}
+
+void drawSteps(const GfxRenderer& renderer, const int x, const int y, const int w, const int current,
+               const bool allDone) {
+  static constexpr const char* kLabels[4] = {"Wi-Fi", "Library", "Apps", "Done"};
+  const int slot = w / 4;
+  const int cy = y + 12;
+  for (int i = 0; i < 4; ++i) {
+    const int cx = x + slot * i + slot / 2;
+    if (i < 3) {
+      const bool passed = allDone || i < current;
+      if (passed) {
+        renderer.fillRect(cx + 14, cy - 1, slot - 28, 3, true);
+      } else {
+        for (int px = cx + 14; px < cx + slot - 14; px += 4) renderer.drawPixel(px, cy, true);
+      }
+    }
+  }
+  for (int i = 0; i < 4; ++i) {
+    const int cx = x + slot * i + slot / 2;
+    const bool done = allDone || i < current;
+    const bool active = !allDone && i == current;
+    renderer.fillRect(cx - 11, cy - 11, 23, 23, false);
+    if (done) {
+      renderer.fillRect(cx - 9, cy - 9, 19, 19, true);
+      renderer.drawLine(cx - 5, cy, cx - 1, cy + 4, 2, false);
+      renderer.drawLine(cx - 1, cy + 4, cx + 6, cy - 4, 2, false);
+    } else {
+      renderer.drawRect(cx - 10, cy - 10, 21, 21, active ? 3 : 1, true);
+      if (active) renderer.fillRect(cx - 4, cy - 4, 9, 9, true);
+    }
+    centredText(renderer, kSmallFont, x + slot * i, slot, cy + 18, kLabels[i],
+                active ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR);
+  }
+}
+
+bool hasTamil(const char* text) {
+  if (!text) return false;
+  for (const unsigned char* p = reinterpret_cast<const unsigned char*>(text); *p; ++p) {
+    // Tamil block U+0B80..U+0BFF is UTF-8 E0 AE 80 .. E0 AF BF.
+    if (p[0] == 0xE0 && (p[1] == 0xAE || p[1] == 0xAF)) return true;
+  }
+  return false;
+}
+
+}  // namespace ttl::ui

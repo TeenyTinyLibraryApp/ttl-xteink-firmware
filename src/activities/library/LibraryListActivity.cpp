@@ -25,6 +25,8 @@
 #include "components/icons/listIcons.h"
 #include "components/icons/search32.h"
 #include "fontIds.h"
+#include "apps/AppIcon.h"
+#include "ttl/TtlRedesignUi.h"
 #include "ttl/TtlSyncCore.h"
 #include "util/BookCacheUtils.h"
 
@@ -1268,6 +1270,66 @@ void LibraryListActivity::drawHoldHelp() const {
 void LibraryListActivity::render(RenderLock&& lock) {
   if (optionPopup.processRender(renderer, mappedInput)) return;
   UiTabListActivity::render(std::move(lock));
+  if (mappedInput.hasTouch()) return;
+  // TTL redesign: repaint the list in the shared row style (X4 only).
+  renderer.clearScreen();
+  ttl::ui::drawStatusStrip(renderer);
+  ttl::ui::drawHeader(renderer, headerTitle());
+  const int x = ttl::ui::kSide;
+  const int w = renderer.getScreenWidth() - 2 * x;
+  int y = ttl::ui::kHeaderBottom + 6;
+  if (!degraded) {
+    const int tabs = tabCount();
+    const int slot = w / std::max(1, tabs);
+    const int tabH = 44;
+    for (int i = 0; i < tabs; ++i) {
+      const char* label = tabLabel(i);
+      const bool active = i == activeTab();
+      const bool focused = active && tabsFocused();
+      if (focused) ttl::ui::ditherFill(renderer, x + i * slot, y, slot, tabH);
+      const int font = UI_12_FONT_ID;
+      const int tw = renderer.getTextWidth(font, label, active ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR);
+      renderer.drawText(font, x + i * slot + (slot - tw) / 2, y + (tabH - renderer.getLineHeight(font)) / 2, label, true,
+                        active ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR);
+      if (active) renderer.fillRect(x + i * slot + (slot - tw) / 2, y + tabH - 4, tw, 3, true);
+    }
+    renderer.drawLine(x, y + tabH, x + w, y + tabH, true);
+    y += tabH + 4;
+  }
+  const int count = listCount();
+  const int rowH = ttl::ui::kRowHeight;
+  const int bottom = ttl::ui::contentBottom(renderer) - 22;
+  const int fit = std::max(1, (bottom - y) / rowH);
+  int top = activeNav().top;
+  const int sel = selectedEntry();
+  if (sel < top) top = sel;
+  if (sel >= top + fit) top = sel - fit + 1;
+  if (top < 0) top = 0;
+  const uint8_t* bookIcon = apps::builtinIcon("Book");
+  for (int i = 0; i < fit && top + i < count; ++i) {
+    const int entry = top + i;
+    std::string title, author;
+    rowTextFor(entry, title, author);
+    ttl::ui::Row row;
+    row.title = title.c_str();
+    row.subtitle = author.empty() ? nullptr : author.c_str();
+    row.icon = bookIcon;
+    row.selected = !tabsFocused() && entry == sel;
+    row.divider = true;
+    ttl::ui::drawRow(renderer, x, y, w, rowH, row);
+    y += rowH;
+  }
+  if (count > 0) {
+    char buf[32];
+    std::snprintf(buf, sizeof(buf), "%d/%d books", sel + 1, count);
+    const int bw = renderer.getTextWidth(SMALL_FONT_ID, buf);
+    renderer.drawText(SMALL_FONT_ID, renderer.getScreenWidth() - x - bw,
+                      ttl::ui::contentBottom(renderer) - renderer.getLineHeight(SMALL_FONT_ID) - 2, buf, true);
+  }
+  const bool backGoesHome = tabsFocused() && !groupsCollapsed && query.empty();
+  ttl::ui::drawHintBar(renderer, {backGoesHome ? "Back" : tr(STR_BACK)}, {tabsFocused() ? tr(STR_SELECT) : "Open", "Hold: options"},
+                       {"Sort", "Hold: search"}, {"Sort"});
+  renderer.displayBuffer(HalDisplay::FAST_REFRESH);
 }
 
 void LibraryListActivity::drawFooter() {

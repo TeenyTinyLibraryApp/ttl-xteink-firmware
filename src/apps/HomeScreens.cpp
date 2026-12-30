@@ -28,6 +28,7 @@
 #include "apps/HomeLayout.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
+#include "ttl/TtlRedesignUi.h"
 #include "ttl/TtlSystemFiles.h"
 
 namespace apps {
@@ -301,11 +302,92 @@ void HomeScreens::ensureFonts(GfxRenderer& renderer) {
 }
 
 void HomeScreens::draw(const GfxRenderer& renderer, const Rect& content) const {
-  const auto& metrics = UITheme::getInstance().getMetrics();
   const int width = renderer.getScreenWidth();
+  const int hx = ttl::ui::kSide;
+  const int hcardW = width - 2 * ttl::ui::kSide;
+  (void)content;
+
+  if (!BoardConfig::hasTouch()) {
+    ttl::ui::drawHeader(renderer, "Teeny Tiny Library");
+    const RecentBook* book = (cardShown_ && books_ && !books_->empty()) ? &books_->front() : nullptr;
+    const bool cardFocused = cardShown_ && focus_ == 0;
+    int y = ttl::ui::kHeaderBottom + 8;
+    if (cardShown_) {
+      constexpr int cardH = 200;
+      if (cardFocused) ttl::ui::ditherFill(renderer, hx, y, hcardW, cardH);
+      renderer.drawRect(hx, y, hcardW, cardH, true);
+      if (!book) {
+        renderer.drawText(UI_12_FONT_ID, hx + 16, y + 70, tr(STR_NO_OPEN_BOOK), true, EpdFontFamily::BOLD);
+        renderer.drawText(UI_10_FONT_ID, hx + 16, y + 104, tr(STR_START_READING), true);
+      } else {
+        constexpr int coverH = kHomeCoverThumbH;
+        constexpr int coverW = 125;
+        const int coverX = hx + 8;
+        const int coverY = y + (cardH - coverH) / 2;
+        drawCover(renderer, book, coverX, coverY, coverW, coverH);
+        if (randomBook_) drawRandomTag(renderer, hx + hcardW, y);
+        const int textX = coverX + coverW + 16;
+        const int textW = hx + hcardW - 12 - textX;
+        int ty = y + 14;
+        renderer.drawText(SMALL_FONT_ID, textX, ty, randomBook_ ? "RANDOM BOOK" : "CONTINUE READING", true,
+                          EpdFontFamily::BOLD);
+        ty += renderer.getLineHeight(SMALL_FONT_ID) + 8;
+        const auto lines = renderer.wrappedText(NOTOSANS_18_FONT_ID, book->title.c_str(), textW, 3, EpdFontFamily::BOLD);
+        const bool tamil = ttl::ui::hasTamil(book->title.c_str());
+        (void)tamil;
+        const int titleFont = UI_12_FONT_ID;
+        const auto tlines = tamil ? renderer.wrappedText(titleFont, book->title.c_str(), textW, 3, EpdFontFamily::BOLD)
+                                  : lines;
+        for (const auto& line : tlines) {
+          renderer.drawText(titleFont, textX, ty, line.c_str(), true, EpdFontFamily::BOLD);
+          ty += renderer.getLineHeight(titleFont);
+        }
+        if (!book->author.empty()) {
+          ty += 4;
+          renderer.drawText(UI_12_FONT_ID, textX, ty,
+                            renderer.truncatedText(UI_12_FONT_ID, book->author.c_str(), textW).c_str(), true);
+          ty += renderer.getLineHeight(UI_12_FONT_ID);
+        }
+        if (progress_ >= 0) {
+          const int pct = std::clamp(progress_, 0, 100);
+          char pctText[8];
+          std::snprintf(pctText, sizeof(pctText), "%d%%", pct);
+          const int barY = y + cardH - 20;
+          const int pw = renderer.getTextWidth(UI_10_FONT_ID, pctText, EpdFontFamily::BOLD);
+          renderer.drawText(UI_10_FONT_ID, textX + textW - pw, barY - renderer.getLineHeight(UI_10_FONT_ID) - 2, pctText,
+                            true, EpdFontFamily::BOLD);
+          ttl::ui::drawProgress(renderer, textX, barY, textW, 10, pct);
+        }
+      }
+      y += cardH + 10;
+    }
+    y += ttl::ui::drawSectionLabel(renderer, hx, y, "APPS & MENU");
+    const int focusedEntry = homeEntryAt(focus_, cardShown_);
+    const uint8_t* icons[kHomeEntries] = {
+        appIcons_[0], appIcons_[1], appIcons_[2], builtinIcon("Library"), builtinIcon("Folder"), builtinIcon("Settings"),
+        kTtlIcon};
+    const int bottom = ttl::ui::contentBottom(renderer) - 4;
+    const int rowH = std::min<int>(ttl::ui::kShortRowHeight, (bottom - y) / kHomeEntries);
+    for (int e = 0; e < kHomeEntries; ++e) {
+      ttl::ui::Row row;
+      row.title = entryLabel(e, false);
+      row.icon = icons[e];
+      row.chevron = true;
+      row.selected = e == focusedEntry;
+      row.divider = e + 1 < kHomeEntries;
+      ttl::ui::drawRow(renderer, hx, y, hcardW, rowH, row);
+      if (e == static_cast<int>(HomeEntry::Ttl) && (ttl::ttlHasPendingUpdate('F') || ttl::ttlHasPendingUpdate('A'))) {
+        renderer.fillRect(hx + hcardW - 44, y + rowH / 2 - 5, 10, 10, true);
+      }
+      y += rowH;
+    }
+    return;
+  }
+
+  // Touch board (Pro stage restyles this): unchanged v0.20.6 layout.
+  const auto& metrics = UITheme::getInstance().getMetrics();
   const int x = metrics.contentSidePadding;
   const int cardW = width - 2 * metrics.contentSidePadding;
-  (void)content;
 
   // Continue Reading card
   const bool cardFocused = cardShown_ && focus_ == 0;
@@ -316,9 +398,8 @@ void HomeScreens::draw(const GfxRenderer& renderer, const Rect& content) const {
     renderer.drawText(UI_12_FONT_ID, card.x + 16, card.y + 70, tr(STR_NO_OPEN_BOOK), true, EpdFontFamily::BOLD);
     renderer.drawText(UI_10_FONT_ID, card.x + 16, card.y + 104, tr(STR_START_READING), true);
   } else {
-    // CrossPoint (Lyra) Continue Reading layout: cover on the left, title / author / progress centred beside it.
     constexpr int coverH = kHomeCoverThumbH;
-    constexpr int coverW = 125;  // 188 px tall thumb at the usual 2:3 cover aspect
+    constexpr int coverW = 125;
     const int coverX = card.x + 4;
     const int coverY = card.y + (card.h - coverH) / 2;
     drawCover(renderer, book, coverX, coverY, coverW, coverH);
@@ -363,28 +444,6 @@ void HomeScreens::draw(const GfxRenderer& renderer, const Rect& content) const {
   const uint8_t* icons[kHomeEntries] = {
       appIcons_[0], appIcons_[1], appIcons_[2], builtinIcon("Library"), builtinIcon("Folder"), builtinIcon("Settings"),
       kTtlIcon};
-
-  if (!BoardConfig::hasTouch()) {
-    // Button board: seven rows, icon then label, dotted dividers between unselected rows.
-    const int bottom = hintsTop(renderer) - 16;
-    for (int e = 0; e < kHomeEntries; ++e) {
-      const HomeRect r = homeRowRect(x, cardW, kRowsTop, bottom, e);
-      const bool focused = e == focusedEntry;
-      if (focused) {
-        GUI.drawHomeStyleSelection(const_cast<GfxRenderer&>(renderer), Rect{r.x, r.y + 3, r.w, r.h - 6});
-      } else if (e > 0 && e - 1 != focusedEntry) {
-        dottedLine(renderer, r.x + 12, r.y, r.w - 24);
-      }
-      const int cy = r.y + r.h / 2;
-      if (icons[e]) drawIconBits(renderer, r.x + 22, cy - kIconSize / 2, icons[e]);
-      renderer.drawText(UI_12_FONT_ID, r.x + 72, cy - renderer.getLineHeight(UI_12_FONT_ID) / 2, entryLabel(e, false),
-                        true, EpdFontFamily::BOLD);
-      if (e == static_cast<int>(HomeEntry::Ttl) && (ttl::ttlHasPendingUpdate('F') || ttl::ttlHasPendingUpdate('A'))) {
-        renderer.fillRoundedRect(r.x + r.w - 28, cy - 5, 10, 10, 5, Color::Black);
-      }
-    }
-    return;
-  }
 
   // Touch board: equal square buttons, 3 + 3 + 1, TTL centred on the last row.
   const HomeGrid grid = homeGrid(width, kGridTop, renderer.getScreenHeight() - 12);

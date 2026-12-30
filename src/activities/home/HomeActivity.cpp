@@ -28,6 +28,7 @@
 #include "apps/HomeScreens.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
+#include "ttl/TtlRedesignUi.h"
 #include "util/BookProgress.h"
 #include "util/ListWindow.h"
 
@@ -139,9 +140,7 @@ void HomeActivity::renderTtl(const Rect& content) {
   if (!mappedInput.hasTouch()) {
     // 0.20.6: Back no longer resumes; Select reads Resume only while the Continue Reading card is focused.
     const bool resumeHint = hasContinueReading && !recentBooks.empty() && screens_->bookFocused();
-    const auto labels =
-        mappedInput.mapLabels("", resumeHint ? tr(STR_RESUME) : tr(STR_SELECT), tr(STR_DIR_UP), tr(STR_DIR_DOWN));
-    GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
+    ttl::ui::drawHintBar(renderer, {}, {resumeHint ? tr(STR_RESUME) : "Open"}, {tr(STR_DIR_UP)}, {tr(STR_DIR_DOWN)});
   }
   renderer.displayBuffer(cleanInitialRefresh && !firstRenderDone ? HalDisplay::HALF_REFRESH : HalDisplay::FAST_REFRESH);
   firstRenderDone = true;

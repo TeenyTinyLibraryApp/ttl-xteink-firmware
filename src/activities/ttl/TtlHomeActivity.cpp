@@ -33,6 +33,7 @@
 #include "components/UITheme.h"
 #include "fontIds.h"
 #include "tta/TtaAppsSettingsActivity.h"
+#include "ttl/TtlRedesignUi.h"
 #include "ttl/TtlSyncCore.h"
 #include "ttl/TtlSyncStore.h"
 #include "ttl/TtlSystemFiles.h"
@@ -479,6 +480,78 @@ void TtlHomeActivity::render(RenderLock&&) {
   const bool touch = mappedInput.hasTouch();
   renderer.clearScreen();
   const char* title = group_ < 0 ? "Teeny Tiny Library" : groupTitle(group_);
+  if (!touch) {
+    ttl::ui::drawStatusStrip(renderer);
+    ttl::ui::drawHeader(renderer, title);
+    const int x = ttl::ui::kSide;
+    const int w = width - 2 * x;
+    int y = ttl::ui::kHeaderBottom + 8;
+    if (group_ < 0) {
+      // Device status block (not a card): icon box, pairing, model, last sync.
+      constexpr int blockH = 104;
+      if (focus_ == 0) ttl::ui::ditherFill(renderer, x, y, w, blockH);
+      const bool paired = TTL_STORE.hasToken();
+      std::string line1 = !paired ? "Not paired" : (TTL_STORE.userDisplay().empty() ? "Paired" : "Paired: " + TTL_STORE.userDisplay());
+      ttl::ui::drawIconBox(renderer, x + 10, y + (blockH - ttl::ui::kIconBox) / 2, apps::kTtlIcon);
+      const int tx = x + 10 + ttl::ui::kIconBox + 14;
+      int ty = y + 12;
+      renderer.drawText(UI_12_FONT_ID, tx, ty, line1.c_str(), true, EpdFontFamily::BOLD);
+      ty += renderer.getLineHeight(UI_12_FONT_ID) + 2;
+      const std::string line2 = std::string("Xteink X4 Â· Firmware v") + ttl::kVersionNumber;
+      renderer.drawText(UI_10_FONT_ID, tx, ty, line2.c_str(), true);
+      ty += renderer.getLineHeight(UI_10_FONT_ID) + 2;
+      const std::string line3 = lastSyncText();
+      renderer.drawText(UI_10_FONT_ID, tx, ty, line3.c_str(), true);
+      renderer.drawLine(x, y + blockH, x + w, y + blockH, true);
+      y += blockH + 4;
+      const uint8_t* icons[kGroupCount] = {apps::builtinIcon("Refresh"), apps::builtinIcon("Book"),
+                                           apps::builtinIcon("Library"), apps::kTtlIcon};
+      for (int group = 0; group < kGroupCount; ++group) {
+        char buf[64];
+        ttl::ui::Row row;
+        row.icon = icons[group];
+        row.title = groupTitle(group);
+        row.subtitle = groupSubtitle(group, buf, sizeof(buf));
+        row.chevron = true;
+        row.selected = focus_ == group + 1;
+        ttl::ui::drawRow(renderer, x, y, w, ttl::ui::kRowHeight, row);
+        y += ttl::ui::kRowHeight;
+      }
+    } else {
+      const uint8_t* syncIcons[] = {apps::builtinIcon("Refresh"), apps::builtinIcon("Wifi"), apps::builtinIcon("Folder")};
+      const uint8_t* fwIcons[] = {apps::builtinIcon("Book"), apps::builtinIcon("Refresh")};
+      const uint8_t* appIcons[] = {apps::builtinIcon("Folder"), apps::builtinIcon("Library"),
+                                   apps::builtinIcon("Settings")};
+      const uint8_t* acctIcons[] = {apps::kTtlIcon, apps::builtinIcon("Settings")};
+      for (int row = 0; row < subRowCount(); ++row) {
+        const uint8_t* icon = nullptr;
+        if (group_ == kGroupSync)
+          icon = syncIcons[row];
+        else if (group_ == kGroupFirmware)
+          icon = fwIcons[row];
+        else if (group_ == kGroupApps)
+          icon = appIcons[row];
+        else
+          icon = acctIcons[row];
+        char buf[24];
+        const char* label = subTitle(group_, row);
+        if (group_ == kGroupAccount && row == 0 && TTL_STORE.hasToken()) label = "Account";
+        ttl::ui::Row r;
+        r.icon = icon;
+        r.title = label;
+        r.value = subValue(row, buf, sizeof(buf));
+        r.chevron = r.value == nullptr;
+        r.selected = subFocus_ == row;
+        ttl::ui::drawRow(renderer, x, y, w, ttl::ui::kRowHeight, r);
+        y += ttl::ui::kRowHeight;
+      }
+    }
+    ttl::ui::drawHintBar(renderer, {tr(STR_BACK)}, {"Open"}, {tr(STR_DIR_UP)}, {tr(STR_DIR_DOWN)});
+    renderer.displayBuffer(HalDisplay::FAST_REFRESH);
+    return;
+  }
+  // Touch board: unchanged v0.20.6 layout until the Pro stage.
+  renderer.clearScreen();
   GUI.drawHeader(renderer, Rect{0, metrics.topPadding, width, metrics.headerHeight}, title, nullptr, true);
 
   if (group_ < 0) {

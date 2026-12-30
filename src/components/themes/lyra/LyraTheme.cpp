@@ -26,6 +26,7 @@
 #include "components/icons/transfer.h"
 #include "components/icons/wifi.h"
 #include "fontIds.h"
+#include "ttl/TtlRedesignUi.h"
 
 // Internal constants
 namespace {
@@ -111,6 +112,9 @@ void LyraTheme::drawButtonHints(GfxRenderer& renderer, const char* btn1, const c
   if (gpio.hasTouch()) {
     return;
   }
+  // TTL redesign hook: the shared four-cell hint bar.
+  ttl::ui::drawHintBar(renderer, {btn1}, {btn2}, {btn3}, {btn4});
+  return;
 
   const GfxRenderer::Orientation orig_orientation = renderer.getOrientation();
   renderer.setOrientation(GfxRenderer::Orientation::Portrait);
