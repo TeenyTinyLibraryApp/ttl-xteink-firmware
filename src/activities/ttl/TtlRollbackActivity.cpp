@@ -19,6 +19,7 @@
 #include "activities/network/WifiSelectionActivity.h"
 #include "activities/util/ConfirmationActivity.h"
 #include "apps/HomeLayout.h"
+#include "components/PageDots.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
 #include "network/HttpDownloader.h"
@@ -38,8 +39,22 @@ constexpr int kListTop = 172;
 constexpr int kRowHeight = 84;
 constexpr int kRowGap = 10;
 
-apps::HomeRect rowRect(int screenWidth, int side, int index) {
-  return apps::HomeRect{side, kListTop + index * (kRowHeight + kRowGap), screenWidth - 2 * side, kRowHeight};
+apps::HomeRect rowRect(int screenWidth, int side, int index, int first = 0) {
+  return apps::HomeRect{side, kListTop + (index - first) * (kRowHeight + kRowGap), screenWidth - 2 * side, kRowHeight};
+}
+
+// Rows that fit between the list top and the button hints (touch boards have no hints).
+int rollbackVisibleRows(const GfxRenderer& renderer, bool touch) {
+  const auto& metrics = UITheme::getInstance().getMetrics();
+  const int bottom = renderer.getScreenHeight() - (touch ? 8 : metrics.buttonHintsHeight) - 4;
+  return std::max(1, (bottom - kListTop + kRowGap) / (kRowHeight + kRowGap));
+}
+
+// First visible row: pages of `visible` rows, the page holding the focus.
+int rollbackFirst(int focus, int count, int visible) {
+  if (count <= visible) return 0;
+  const int page = std::clamp(focus, 0, count - 1) / visible;
+  return std::min(page * visible, count - 1);
 }
 
 bool wifiConnected() { return WiFi.status() == WL_CONNECTED && WiFi.localIP() != IPAddress(0, 0, 0, 0); }
@@ -233,8 +248,10 @@ void TtlRollbackActivity::loop() {
         finish();
         return;
       }
-      for (int i = 0; i < count; ++i) {
-        if (rowRect(renderer.getScreenWidth(), metrics.contentSidePadding, i).contains(tx, ty)) {
+      const int visible = rollbackVisibleRows(renderer, true);
+      const int first = rollbackFirst(focus_, count, visible);
+      for (int i = first; i < count && i < first + visible; ++i) {
+        if (rowRect(renderer.getScreenWidth(), metrics.contentSidePadding, i, first).contains(tx, ty)) {
           focus_ = i;
           haptic_feedback::touchAction();
           confirmInstall(i);
@@ -296,9 +313,17 @@ void TtlRollbackActivity::render(RenderLock&&) {
       break;
     }
     case State::List:
-      for (size_t i = 0; i < versions_.size(); ++i) {
-        const auto& v = versions_[i];
-        const apps::HomeRect r = rowRect(width, side, static_cast<int>(i));
+      const int total = static_cast<int>(versions_.size());
+      const int visible = rollbackVisibleRows(renderer, mappedInput.hasTouch());
+      const int first = rollbackFirst(focus_, total, visible);
+      if (total > visible) {
+        const int pages = pageCountFor(total, visible);
+        const int listBottom = renderer.getScreenHeight() - (mappedInput.hasTouch() ? 8 : metrics.buttonHintsHeight);
+        drawPageDots(renderer, 9, (kListTop + listBottom) / 2, listBottom - kListTop - 8, pages, first / visible);
+      }
+      for (int i = first; i < total && i < first + visible; ++i) {
+        const auto& v = versions_[static_cast<size_t>(i)];
+        const apps::HomeRect r = rowRect(width, side, i, first);
         if (static_cast<int>(i) == focus_ && !mappedInput.hasTouch()) {
           GUI.drawHomeStyleSelection(renderer, Rect{r.x, r.y, r.w, r.h});
         }

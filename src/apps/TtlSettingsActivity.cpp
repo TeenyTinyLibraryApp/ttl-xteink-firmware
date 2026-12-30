@@ -40,6 +40,7 @@ std::string serverHost(std::string url) {
 void TtlSettingsActivity::onEnter() {
   sleepPrefs_ = apps::sleepsync::loadPrefs();
   UiListActivity::onEnter();
+  if (widgetsOnly_) openWidgets();
 }
 
 int TtlSettingsActivity::listCount() const { return widgets_ ? static_cast<int>(apps_.size()) : kRows; }
@@ -100,7 +101,7 @@ void TtlSettingsActivity::openWidgets() {
 }
 
 void TtlSettingsActivity::onBackButton() {
-  if (!widgets_) {
+  if (!widgets_ || widgetsOnly_) {
     finish();
     return;
   }

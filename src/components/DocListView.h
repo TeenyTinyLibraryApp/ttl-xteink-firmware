@@ -74,7 +74,6 @@ class DocListView {
   int focusedArticleIndex() const;
   void ensureTocLayout(int textWidth, int sectionH);
   void drawToc(int x, int y, int width, int height);
-  void drawPageDots(int x, int y, int width, int height, int pageCount, int activePage);
   void drawBadge(int cx, int cy, int number, bool completed, bool invert);
 
   GfxRenderer& renderer;

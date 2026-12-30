@@ -21,6 +21,7 @@
 #include "apps/FeedSources.h"
 #include "apps/NavPath.h"
 #include "components/BigText.h"
+#include "components/PageDots.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
 #include "tta/TtaAppHook.h"
@@ -685,6 +686,14 @@ void TtaAppActivity::drawFeedHome(const ThemeMetrics& metrics, const int width) 
       renderer.drawText(kCountFont, px + (pillW - countW) / 2, cy - countH / 2, count.c_str(), focused && invert);
     }
     if (i + 1 < w.sources) dottedRule(renderer, x + 8, y + kFeedRowH - 1, right - x - 16);
+  }
+  // 0.20.3: more sources than fit -> vertical page dots in the left margin (shared helper).
+  if (w.sources > w.visible) {
+    const int pages = pageCountFor(w.sources, w.visible);
+    int current = pageForTop(w.first, w.visible, pages);
+    if (w.first + w.visible >= w.sources) current = pages - 1;
+    const int listH = w.visible * kFeedRowH;
+    drawPageDots(renderer, 9, w.listTop + listH / 2, listH - 8, pages, current);
   }
   // "Sync now" button at the bottom.
   const Rect b = feedSyncRect(metrics, width);

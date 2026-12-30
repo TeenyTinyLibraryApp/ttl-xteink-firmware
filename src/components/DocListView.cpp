@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cstdio>
 
+#include "components/PageDots.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
 #include "ttl/TtlScriptFont.h"
@@ -14,10 +15,9 @@
 namespace {
 
 constexpr int kBadgeSize = 22;
-constexpr int kRowPad = 16;  // above and below an article title (generous, uncrowded rows)
-constexpr int kPageDotsH = 18;
-constexpr int kPageDotRadius = 4;
-constexpr int kPageDotPitch = 16;
+constexpr int kRowPad = 16;         // above and below an article title (generous, uncrowded rows)
+constexpr int kPageDotsX = 9;       // centre line of the left-margin dots
+constexpr int kPageDotsInset = 16;  // rows start right of the dots
 
 int clampIndex(int index, int count) {
   if (count <= 0) return 0;
@@ -249,8 +249,7 @@ void DocListView::drawToc(const int x, const int y, const int width, const int h
   const int textH = renderer.getLineHeight(titleFont);
   const int headingH = renderer.getLineHeight(headingFont);
   const int sectionH = headingH + 16;
-  const int textX = x + 12 + kBadgeSize + 10;
-  const int textW = std::max(8, x + width - 8 - textX);
+  int textW = std::max(8, x + width - 8 - (x + 12 + kBadgeSize + 10));
   const int count = static_cast<int>(toc_.size());
   if (count <= 0) return;
 
@@ -260,21 +259,30 @@ void DocListView::drawToc(const int x, const int y, const int width, const int h
 
   // Discrete pages. When a source needs more than one, a dot row under the
   // tabs shows the page count and the active page, and costs the list some height.
+  // 0.20.3: several pages -> vertical page dots in the left margin (shared helper), rows shifted right past them.
   auto pages = ttl::ttlPaginateDocRows(toc_, rowHeights_, height);
-  int listY = y;
-  int listH = height;
-  if (pages.size() > 1) pages = ttl::ttlPaginateDocRows(toc_, rowHeights_, std::max(1, height - kPageDotsH));
+  const int listY = y;
+  const int listH = height;
+  const bool dotted = pages.size() > 1;
+  const int shift = dotted ? kPageDotsInset : 0;
+  if (dotted) {
+    ensureTocLayout(std::max(8, textW - shift), sectionH);  // wrap titles to the narrower rows
+    pages = ttl::ttlPaginateDocRows(toc_, rowHeights_, height);
+  }
   const int page = ttl::ttlDocPageForRow(pages, focusRow_);
   pages_ = pages;
   pagesSource_ = sourceIndex_;
-  if (pages.size() > 1) {
-    drawPageDots(x, y, width, kPageDotsH, static_cast<int>(pages.size()), page);
-    listY += kPageDotsH;
-    listH -= kPageDotsH;
+  textW = std::max(8, textW - shift);
+  if (dotted) {
+    drawPageDots(renderer, kPageDotsX, y + height / 2, height - 16, static_cast<int>(pages.size()), page);
+    left_ = static_cast<int16_t>(x + shift);
   }
   if (pages.empty()) return;
 
   const bool invert = GUI.homeStyleSelectionInvertsText();
+  const int rowX = x + shift;
+  const int textX = rowX + 12 + kBadgeSize + 10;
+  const int rowW = width - shift;
   int cy = listY;
   const int firstRow = pages[static_cast<size_t>(page)].first;
   const int lastRow = firstRow + pages[static_cast<size_t>(page)].count;
@@ -283,15 +291,15 @@ void DocListView::drawToc(const int x, const int y, const int width, const int h
     if (cy + rowH > listY + listH && i > firstRow) break;  // never half-clip a row
     const auto& row = toc_[static_cast<size_t>(i)];
     if (row.kind == ttl::TtlDocTocKind::Section) {
-      renderer.drawText(headingFont, x + 12, cy + (sectionH - headingH) / 2, row.label.c_str(), true,
+      renderer.drawText(headingFont, rowX + 12, cy + (sectionH - headingH) / 2, row.label.c_str(), true,
                         EpdFontFamily::BOLD);
       cy += rowH;
       continue;
     }
     const bool focused = i == focusRow_;
     rowBands_.push_back(Band{static_cast<int16_t>(cy), static_cast<int16_t>(cy + rowH), static_cast<int16_t>(i)});
-    if (focused) GUI.drawHomeStyleSelection(renderer, Rect{x, cy, width, rowH});
-    const int badgeCx = x + 12 + kBadgeSize / 2;
+    if (focused) GUI.drawHomeStyleSelection(renderer, Rect{rowX, cy, rowW, rowH});
+    const int badgeCx = rowX + 12 + kBadgeSize / 2;
     const int badgeCy = cy + rowH / 2;
     const bool completed = ttl::ttlDocIsRead(read_, row.filename);
     drawBadge(badgeCx, badgeCy, row.number, completed, focused && invert);
@@ -318,26 +326,9 @@ void DocListView::drawToc(const int x, const int y, const int width, const int h
       }
     }
     if (i + 1 < lastRow) {
-      for (int dx = x + 12; dx < x + width - 12; dx += 2) renderer.drawPixel(dx, cy + rowH - 1, true);
+      for (int dx = rowX + 12; dx < rowX + rowW - 12; dx += 2) renderer.drawPixel(dx, cy + rowH - 1, true);
     }
     cy += rowH;
-  }
-}
-
-void DocListView::drawPageDots(const int x, const int y, const int width, const int height, const int pageCount,
-                               const int activePage) {
-  if (pageCount <= 1) return;
-  const int pitch = std::max(2 * kPageDotRadius + 2, std::min(kPageDotPitch, (width - 24) / pageCount));
-  const int total = pitch * (pageCount - 1);
-  const int cy = y + height / 2;
-  int cx = x + (width - total) / 2;
-  for (int i = 0; i < pageCount; ++i) {
-    if (i == activePage) {
-      midCircle(renderer, cx, cy, kPageDotRadius, true, true);  // filled = this page
-    } else {
-      midCircle(renderer, cx, cy, kPageDotRadius, false, true);  // hollow = other pages
-    }
-    cx += pitch;
   }
 }
 

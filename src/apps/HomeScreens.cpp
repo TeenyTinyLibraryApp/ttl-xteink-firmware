@@ -36,10 +36,10 @@ namespace {
 bool openLibraryIndex(const GfxRenderer& renderer, library::LibraryIndexFile& index);
 
 constexpr int kCardTop = 42;
-constexpr int kCardHeight = 180;
+constexpr int kCardHeight = 196;  // 0.20.3: room for the 150 px cover thumbnail
 constexpr int kCardRadius = 12;
-constexpr int kRowsTop = 240;
-constexpr int kGridTop = 244;
+constexpr int kRowsTop = 252;
+constexpr int kGridTop = 252;
 
 int hintsTop(const GfxRenderer& renderer) {
   return renderer.getScreenHeight() - UITheme::getInstance().getMetrics().buttonHintsHeight;
@@ -93,24 +93,42 @@ void dottedLine(const GfxRenderer& renderer, const int x, const int y, const int
   for (int i = 0; i < length; i += 2) renderer.drawPixel(x + i, y, true);
 }
 
-// Draws the book's cover thumbnail fitted inside the box (keeps aspect), or a plain book outline.
+// Draws the book's cached cover thumbnail 1:1 (CrossPoint style: never rescale a dithered thumb), or a plain
+// book outline. The thumb is generated once at kHomeCoverThumbH and streamed from SD.
 void drawCover(const GfxRenderer& renderer, const RecentBook* book, const int x, const int y, const int w,
                const int h) {
   bool drawn = false;
   if (book && !book->coverBmpPath.empty()) {
-    const std::string path = UITheme::getCoverThumbPath(book->coverBmpPath, h);
+    const std::string path = UITheme::getCoverThumbPath(book->coverBmpPath, kHomeCoverThumbH);
     HalFile file;
     if (Storage.exists(path.c_str()) && Storage.openFileForRead("HOME", path, file)) {
       Bitmap bitmap(file);
       if (bitmap.parseHeaders() == BmpReaderError::Ok && bitmap.getWidth() > 0 && bitmap.getHeight() > 0) {
-        int dw = w;
-        int dh = bitmap.getHeight() * w / bitmap.getWidth();
-        if (dh > h) {
-          dh = h;
-          dw = bitmap.getWidth() * h / bitmap.getHeight();
+        const int bw = bitmap.getWidth();
+        const int bh = bitmap.getHeight();
+        if (bw <= w + 8 && bh <= h + 2) {
+          // Centre in the slot and crop anything wider than it (narrow slots keep the art 1:1).
+          const int dx = x + (w - bw) / 2;
+          const int dy = y + (h - bh) / 2;
+          const auto clip = renderer.getClipRect();
+          const int left = std::max({x, dx, clip[0]});
+          const int top = std::max({y, dy, clip[1]});
+          const int right = std::min({x + w, dx + bw, clip[0] + clip[2]});
+          const int bottom = std::min({y + h, dy + bh, clip[1] + clip[3]});
+          renderer.setClipRect(left, top, std::max(0, right - left), std::max(0, bottom - top));
+          renderer.drawBitmap(bitmap, dx, dy, bw, bh);
+          renderer.setClipRect(clip[0], clip[1], clip[2], clip[3]);
+          renderer.drawRect(std::max(x, dx), std::max(y, dy), std::min(w, bw), std::min(h, bh), true);
+        } else {
+          int dw = w;
+          int dh = bh * w / bw;
+          if (dh > h) {
+            dh = h;
+            dw = bw * h / bh;
+          }
+          renderer.drawBitmap(bitmap, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
+          renderer.drawRect(x + (w - dw) / 2, y + (h - dh) / 2, dw, dh, true);
         }
-        renderer.drawBitmap(bitmap, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
-        renderer.drawRect(x + (w - dw) / 2, y + (h - dh) / 2, dw, dh, true);
         drawn = true;
       }
       file.close();
@@ -296,43 +314,51 @@ void HomeScreens::draw(const GfxRenderer& renderer, const Rect& content) const {
   const HomeRect card{x, kCardTop, cardW, kCardHeight};
   if (cardFocused) GUI.drawHomeStyleSelection(const_cast<GfxRenderer&>(renderer), Rect{card.x, card.y, card.w, card.h});
   renderer.drawRoundedRect(card.x, card.y, card.w, card.h, 2, kCardRadius, true);
-  renderer.drawText(SMALL_FONT_ID, card.x + 16, card.y + 12, "CONTINUE READING", true);
   const RecentBook* book = (cardShown_ && books_ && !books_->empty()) ? &books_->front() : nullptr;
   if (!book) {
     renderer.drawText(UI_12_FONT_ID, card.x + 16, card.y + 70, tr(STR_NO_OPEN_BOOK), true, EpdFontFamily::BOLD);
     renderer.drawText(UI_10_FONT_ID, card.x + 16, card.y + 104, tr(STR_START_READING), true);
   } else {
-    const int coverX = card.x + 16;
-    const int coverY = card.y + 42;
-    const int coverW = 70;
-    const int coverH = card.h - 42 - 16;
+    // CrossPoint (Lyra) Continue Reading layout: cover on the left, title / author / progress centred beside it.
+    constexpr int coverH = kHomeCoverThumbH;
+    constexpr int coverW = 100;  // 150 px tall thumb at the usual 2:3 cover aspect
+    const int coverX = card.x + 14;
+    const int coverY = card.y + (card.h - coverH) / 2;
     drawCover(renderer, book, coverX, coverY, coverW, coverH);
     if (randomBook_) drawRandomTag(renderer, card.x + card.w, card.y);
     const int textX = coverX + coverW + 18;
     const int textRight = card.x + card.w - 16;
     const int textW = textRight - textX;
-    const auto lines = renderer.wrappedText(UI_12_FONT_ID, book->title.c_str(), textW, 2, EpdFontFamily::BOLD);
+    const auto lines = renderer.wrappedText(UI_12_FONT_ID, book->title.c_str(), textW, 3, EpdFontFamily::BOLD);
     const int titleH = renderer.getLineHeight(UI_12_FONT_ID);
     const int smallH = renderer.getLineHeight(UI_10_FONT_ID);
-    int y = card.y + 46;
+    const int titleBlock = titleH * static_cast<int>(lines.size());
+    const int authorH = book->author.empty() ? 0 : smallH * 3 / 2;
+    constexpr int progressGap = 12;
+    constexpr int barGap = 2;
+    constexpr int barH = 4;
+    const int progressH = progress_ >= 0 ? progressGap + smallH + barGap + barH : 0;
+    int y = coverY + coverH / 2 - (titleBlock + authorH + progressH) / 2;
     for (const auto& line : lines) {
       renderer.drawText(UI_12_FONT_ID, textX, y, line.c_str(), true, EpdFontFamily::BOLD);
       y += titleH;
     }
     if (!book->author.empty()) {
       const std::string author = renderer.truncatedText(UI_10_FONT_ID, book->author.c_str(), textW);
-      renderer.drawText(UI_10_FONT_ID, textX, y + 4, author.c_str(), true);
+      y += smallH / 2;
+      renderer.drawText(UI_10_FONT_ID, textX, y, author.c_str(), true);
+      y += smallH;
     }
     if (progress_ >= 0) {
-      char pct[8];
-      std::snprintf(pct, sizeof(pct), "%d%%", std::clamp(progress_, 0, 100));
-      const int pctW = renderer.getTextWidth(UI_10_FONT_ID, pct, EpdFontFamily::BOLD);
-      const int barY = card.y + card.h - 16 - 10;
-      const int barRight = textRight - pctW - 12;
-      renderer.drawRoundedRect(textX, barY, barRight - textX, 10, 1, 5, true);
-      const int fill = (barRight - textX - 4) * std::clamp(progress_, 0, 100) / 100;
-      if (fill > 0) renderer.fillRoundedRect(textX + 2, barY + 2, std::max(fill, 6), 6, 3, Color::Black);
-      renderer.drawText(UI_10_FONT_ID, textRight - pctW, barY + 5 - smallH / 2, pct, true, EpdFontFamily::BOLD);
+      const int pct = std::clamp(progress_, 0, 100);
+      char pctText[8];
+      std::snprintf(pctText, sizeof(pctText), "%d%%", pct);
+      const int progressY = y + progressGap;
+      renderer.drawText(UI_10_FONT_ID, textX, progressY, pctText, true, EpdFontFamily::BOLD);
+      const int barY = progressY + smallH + barGap;
+      renderer.drawRect(textX, barY, textW, barH, true);
+      renderer.fillRect(textX + 1, barY + 1, textW - 2, barH - 2, false);
+      renderer.fillRect(textX + 1, barY + 1, (textW - 2) * pct / 100, barH - 2, true);
     }
   }
 

@@ -7,6 +7,7 @@
 #include <algorithm>
 
 #include "MappedInputManager.h"
+#include "components/PageDots.h"
 #include "components/UITheme.h"
 #if FREEINK_CAP_TOUCH
 #include "components/UiAppHelpers.h"
@@ -211,6 +212,7 @@ void UiListActivity::navigateButtons() {
 
 void UiListActivity::syncListViewport(UiScreen& screen, fui::ListProps& props, const int selectionOffset) {
   props.toggleCheckbox = true;
+  props.scrollIndicator = false;  // 0.20.3: the left-margin page dots replace the scroll bar
   props.toggleWidth = 28;
   props.toggleHeight = 28;
   props.partialTrailingRow = true;
@@ -261,5 +263,21 @@ void UiListActivity::render(RenderLock&&) {
     renderUi();
   }
   drawFooter();
+  drawListPageDots();
   renderer.displayBuffer(HalDisplay::FAST_REFRESH);
+}
+
+// 0.20.3: vertical page dots in the left margin when the list runs past one screen.
+void UiListActivity::drawListPageDots() {
+  const auto& n = activeNav();
+  const int count = listCount();
+  const int perPage = n.drawnRows > 0 && n.drawnCount == count ? n.drawnRows : n.visibleRows;
+  if (count <= 0 || perPage <= 0 || count <= perPage) return;
+  const int pages = pageCountFor(count, perPage);
+  int current = pageForTop(n.top, perPage, pages);
+  if (n.top + perPage >= count) current = pages - 1;  // the last (possibly short) page
+  const auto& metrics = UITheme::getInstance().getMetrics();
+  const int top = metrics.topPadding + metrics.headerHeight;
+  const int bottom = renderer.getScreenHeight() - (mappedInput.hasTouch() ? 0 : metrics.buttonHintsHeight);
+  drawPageDots(renderer, 10, (top + bottom) / 2, bottom - top - 24, pages, current);
 }

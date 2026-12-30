@@ -145,8 +145,7 @@ void HomeActivity::renderTtl(const Rect& content) {
   firstRenderDone = true;
   if (!recentsLoaded && !recentsLoading) {
     recentsLoading = true;
-    const int themeThumbHeight = GUI.homeCoverThumbHeight(renderer);
-    loadRecentCovers(themeThumbHeight > 0 ? themeThumbHeight : metrics.homeCoverHeight);
+    loadRecentCovers(apps::kHomeCoverThumbH);  // TTL Home card draws the thumb 1:1 at this height
   }
 }
 
@@ -292,6 +291,7 @@ void HomeActivity::loadRecentCovers(int coverHeight) {
 
   int progress = 0;
   for (RecentBook& book : recentBooks) {
+    if (screens_ && &book != &recentBooks.front()) break;  // TTL Home shows one Continue Reading card
     // The cover grid shares one slot size; generating at any other height
     // would rescale the dithered thumb at draw time and alias badly.
     const int thumbHeight = coverGridUi ? coverGridUi->thumbHeightFor() : coverHeight;
@@ -300,6 +300,16 @@ void HomeActivity::loadRecentCovers(int coverHeight) {
       ++progress;
       if (showingLoading) GUI.fillPopupProgress(renderer, popupRect, progress * 100 / recentBooks.size());
       continue;
+    }
+    // 0.20.3: a book synced or listed without a stored cover path still gets its thumbnail (TTL Home card).
+    if (screens_ && book.coverBmpPath.empty() && &book == &recentBooks.front()) {
+      if (FsHelpers::hasReflowableBookExtension(book.path)) {
+        auto epub = makeUniqueNoThrow<Epub>(book.path, "/.crosspoint");
+        if (epub) book.coverBmpPath = epub->getThumbBmpPath();
+      } else if (FsHelpers::hasXtcExtension(book.path)) {
+        auto xtc = makeUniqueNoThrow<Xtc>(book.path, "/.crosspoint");
+        if (xtc) book.coverBmpPath = xtc->getThumbBmpPath();
+      }
     }
     if (!book.coverBmpPath.empty()) {
       std::string coverPath = UITheme::getCoverThumbPath(book.coverBmpPath, thumbHeight);

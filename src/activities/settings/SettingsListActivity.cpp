@@ -8,9 +8,6 @@
 
 #include "MappedInputManager.h"
 #include "SettingsActivity.h"
-#if TTA_ENABLED
-#include "apps/TtlSettingsActivity.h"
-#endif
 #include "components/UITheme.h"
 #include "components/UiAppHelpers.h"
 
@@ -51,16 +48,11 @@ void SettingsListActivity::loop() {
 // Rebuilds row labels; call when entering and after a section returns (the
 // UI language may have changed).
 void SettingsListActivity::rebuildRows() {
-#if TTA_ENABLED
-  rowItems_[0].label = "Teeny Tiny Library";
-  rowItems_[0].icon = fui::bitmapFromIcon(icon_library_32);
-  rowItems_[0].actionValue = 0;
-#endif
   for (size_t i = 0; i < SETTINGS_SECTION_COUNT; ++i) {
-    auto& item = rowItems_[i + kTtlRows];
+    auto& item = rowItems_[i];
     item.label = I18N.get(SETTINGS_SECTION_TITLES[i]);
     item.icon = fui::bitmapFromIcon(*SECTION_ICONS[i]);
-    item.actionValue = static_cast<int16_t>(i + kTtlRows);
+    item.actionValue = static_cast<int16_t>(i);
   }
 }
 
@@ -90,20 +82,11 @@ void SettingsListActivity::activateIndex(const int index) {
   // The section screen replaces this one; a lingering flash would gray an
   // unrelated element on return.
   app.clearTapFlash();
-#if TTA_ENABLED
-  if (index < kTtlRows) {
-    nav.selected = index;
-    if (auto ttl = makeUniqueNoThrow<TtlSettingsActivity>(renderer, mappedInput)) {
-      startActivityForResult(std::move(ttl), [this](const ActivityResult&) { requestUpdate(); });
-    }
-    return;
-  }
-#endif
-  openSection(static_cast<SettingsSection>(index - kTtlRows));
+  openSection(static_cast<SettingsSection>(index));
 }
 
 void SettingsListActivity::openSection(const SettingsSection section) {
-  nav.selected = static_cast<int>(section) + kTtlRows;
+  nav.selected = static_cast<int>(section);
   auto activity = makeUniqueNoThrow<SettingsActivity>(renderer, mappedInput, section);
   if (!activity) {
     LOG_ERR("SETTINGS", "OOM: SettingsActivity");

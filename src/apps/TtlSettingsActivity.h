@@ -18,8 +18,9 @@
 // Network rows start their job on the full-page TTL Sync runner.
 class TtlSettingsActivity final : public UiListActivity {
  public:
-  TtlSettingsActivity(GfxRenderer& renderer, MappedInputManager& input)
-      : UiListActivity("TtlSettings", renderer, input) {}
+  // widgetsOnly (0.20.3): opened from the TTL page's "Home screen" row; shows only the widget toggles.
+  TtlSettingsActivity(GfxRenderer& renderer, MappedInputManager& input, bool widgetsOnly = false)
+      : UiListActivity("TtlSettings", renderer, input), widgetsOnly_(widgetsOnly) {}
 
  private:
   enum Row : uint8_t { kOneSync, kUpdate, kApps, kHome, kSleepSync, kUpload, kAccount, kServer, kRows };
@@ -35,7 +36,8 @@ class TtlSettingsActivity final : public UiListActivity {
   void editServer();
   void confirmSignOut();
 
-  bool widgets_ = false;             // the Home screen > Widgets list
+  bool widgets_ = false;
+  const bool widgetsOnly_;           // the Home screen > Widgets list
   std::vector<tta::AppEntry> apps_;  // apps that can show a widget (net.fetch feed apps)
   apps::AppIconSet icons_;
   apps::AppPrefs prefs_;

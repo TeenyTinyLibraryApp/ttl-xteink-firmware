@@ -26,6 +26,9 @@ struct HomeAction {
   HomeMenuItem open = HomeMenuItem::NONE;  // an entry was activated
 };
 
+// Continue Reading cover thumbnail height (0.20.3): generated once at this size and drawn 1:1, like CrossPoint.
+inline constexpr int kHomeCoverThumbH = 150;
+
 class HomeScreens {
  public:
   HomeScreens() = default;
