@@ -47,7 +47,7 @@ void MappedInputManager::update(const bool deferHomeButtonAction) const {
                  SETTINGS.homeButtonDoubleTapAction != SETTINGS.homeButtonTapAction)) {
       homeKeyBack = true;  // a single tap (double tap keeps its own action)
       homeAction = HomeButtonAction::Ignore;
-  homeKeyLong = false;
+      homeKeyLong = false;
     }
     if (gpio.wasHomeKeyLongPressed() && homeAction != HomeButtonAction::Ignore) {
       HalHaptics::longPress(SETTINGS.vibration != CrossPointSettings::VIBRATION_OFF, SETTINGS.hapticIntensity);

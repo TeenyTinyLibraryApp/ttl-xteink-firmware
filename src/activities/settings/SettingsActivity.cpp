@@ -20,13 +20,13 @@
 #include "ClearCacheActivity.h"
 #include "ClockSettingsActivity.h"
 #include "CrossPointSettings.h"
-#include "ttl/TtlScriptFont.h"
 #include "FontDownloadActivity.h"
 #include "HomeButtonSettingsActivity.h"
 #include "KeyboardLayoutsActivity.h"
 #include "LanguageSelectActivity.h"
 #include "MappedInputManager.h"
 #include "SdCardFontSystem.h"
+#include "ttl/TtlScriptFont.h"
 #ifndef TTL_DISABLE_FIRMWARE_OTA
 #include "OtaUpdateActivity.h"
 #include "SdFirmwareUpdateActivity.h"
@@ -722,7 +722,6 @@ void SettingsActivity::render(RenderLock&& lock) {
     renderer.drawText(SMALL_FONT_ID, x + 12, y + 8, "PREVIEW", true, EpdFontFamily::BOLD);
     const int fid = SETTINGS.getReaderFontId();
     const int pf = fid != 0 ? fid : UI_12_FONT_ID;
-    const int pAdv = renderer.getLineHeight(pf);
     int py = y + 8 + renderer.getLineHeight(SMALL_FONT_ID) + 4;
     renderer.drawText(pf, x + 12, py, "It is a truth universally", true);
     py += renderer.getLineHeight(pf);

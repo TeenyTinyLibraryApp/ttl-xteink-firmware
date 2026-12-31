@@ -166,7 +166,9 @@ TEST(PartialLineLayout, LastEmittedLineStillJustifiesWhenMoreTextRemains) {
         renderer, 0, 80,
         [&](std::unique_ptr<TextBlock> line, auto) {
           ASSERT_EQ(line->wordCount(), 2);
-          EXPECT_EQ(line->wordXpos(1), 56);
+          // Redesign: extra justify space is capped at 6 px; this narrow line would need
+          // far more, so it stays left-aligned (second word at its natural position).
+          EXPECT_EQ(line->wordXpos(1), 28);
         },
         true, 0, 100, 1);
   }

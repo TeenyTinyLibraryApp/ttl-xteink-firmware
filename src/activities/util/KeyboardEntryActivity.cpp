@@ -524,7 +524,9 @@ fui::Rect KeyboardEntryActivity::keyboardRect() const {
   const bool hasTouch = mappedInput.hasTouch();
   const int height = keyboardKeysHeight(metrics, rows, hasTouch);
   const int hintGap = hasTouch ? metrics.verticalSpacing - metrics.keyboardVerticalOffset : BUTTON_KEYBOARD_HINT_GAP;
-  const int y = pageHeight - metrics.buttonHintsHeight - height - hintGap;
+  // Redesign hint bar is taller than the theme's button hints, so reserve its height on button boards.
+  const int hintH = hasTouch ? metrics.buttonHintsHeight : std::max(metrics.buttonHintsHeight, ttl::ui::kHintHeight);
+  const int y = pageHeight - hintH - height - hintGap;
   return fui::Rect{static_cast<int16_t>(content.x), static_cast<int16_t>(y), static_cast<int16_t>(content.width),
                    static_cast<int16_t>(hasTouch ? pageHeight - y : height)};
 }
@@ -1000,17 +1002,18 @@ void KeyboardEntryActivity::render(RenderLock&&) {
   props.altText.font = fui::GfxRendererTarget::FONT_SMALL;
   props.gap = props.rowGap = static_cast<int16_t>(keyboardGap(metrics));
   if (urlPanel) props.uniformKeyWidth = false;  // Shortcut rows stretch independently.
-  props.background = fui::Paint::none();  // redesign: no dotted keyboard background
-  const int bottomEdge =
-      mappedInput.hasTouch() ? renderer.getScreenHeight() : renderer.getScreenHeight() - metrics.buttonHintsHeight;
+  props.background = fui::Paint::none();        // redesign: no dotted keyboard background
+  const int bottomEdge = mappedInput.hasTouch()
+                             ? renderer.getScreenHeight()
+                             : renderer.getScreenHeight() - std::max(metrics.buttonHintsHeight, ttl::ui::kHintHeight);
   props.bottomHitOverflow = static_cast<int16_t>(std::max(0, bottomEdge - keysRect.bottom()));
   fui::keyboard(frame, keysRect, props);
   interactions.publish();
   interactionsReady = true;
 
   // Redesign hint bar (X4): names the keys; Pro types by tapping.
-  ttl::ui::drawHintBar(renderer, {tr(STR_BACK), nullptr}, {tr(STR_SELECT), "Hold: shift"},
-                       {"Left", nullptr}, {"Right", nullptr});
+  ttl::ui::drawHintBar(renderer, {tr(STR_BACK), nullptr}, {tr(STR_SELECT), "Hold: shift"}, {"Left", nullptr},
+                       {"Right", nullptr});
 
   renderer.displayBuffer();
 }

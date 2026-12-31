@@ -2732,10 +2732,20 @@ void EpubReaderActivity::renderOverlay() {
         for (int x = 0; x < w; ++x) {
           int px = x, py = y;
           switch (orient) {
-            case GfxRenderer::Portrait: px = y; py = ph - 1 - x; break;
-            case GfxRenderer::PortraitInverted: px = pw - 1 - y; py = x; break;
-            case GfxRenderer::LandscapeClockwise: px = pw - 1 - x; py = ph - 1 - y; break;
-            default: break;
+            case GfxRenderer::Portrait:
+              px = y;
+              py = ph - 1 - x;
+              break;
+            case GfxRenderer::PortraitInverted:
+              px = pw - 1 - y;
+              py = x;
+              break;
+            case GfxRenderer::LandscapeClockwise:
+              px = pw - 1 - x;
+              py = ph - 1 - y;
+              break;
+            default:
+              break;
           }
           if (px < 0 || py < 0 || px >= pw || py >= ph) continue;
           if (!(fb[py * (pw / 8) + px / 8] & (0x80 >> (px & 7)))) return true;

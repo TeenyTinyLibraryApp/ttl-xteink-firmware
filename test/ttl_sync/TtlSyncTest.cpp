@@ -1032,7 +1032,8 @@ TEST(TtlFetch0131, DeferredAndPartialRunsAreSuccessesThatRestartIntoTheApp) {
 TEST(TtlFetch0131, TheResultScreenHasOneBackHint) {
   const std::string activity = repoFile("src/activities/ttl/TtlSyncActivity.cpp");
   // Button boards: Back only (touch boards get one OK tap button instead, components/TouchActionBar).
-  EXPECT_NE(activity.find("Keys{nullptr, \"OK\"} : Keys{tr(STR_BACK), nullptr}"), std::string::npos);
+  // Redesign: the result screen offers Back and Done (touch boards: Done and Open buttons).
+  EXPECT_NE(activity.find("Keys{\"Done\", \"Open\"} : Keys{tr(STR_BACK), \"Done\"}"), std::string::npos);
   EXPECT_EQ(activity.find("tr(STR_BACK), tr(STR_BACK)"), std::string::npos);
 }
 

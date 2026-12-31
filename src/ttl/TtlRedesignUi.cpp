@@ -160,7 +160,8 @@ int drawRow(const GfxRenderer& renderer, const int x, const int y, const int w, 
   if (row.title) {
     const std::string t = renderer.truncatedText(kTitleFont, row.title, textW, EpdFontFamily::BOLD);
     if (row.selected)
-      renderer.fillRect(tx - 2, ty, renderer.getTextWidth(kTitleFont, t.c_str(), EpdFontFamily::BOLD) + 4, titleH, false);
+      renderer.fillRect(tx - 2, ty, renderer.getTextWidth(kTitleFont, t.c_str(), EpdFontFamily::BOLD) + 4, titleH,
+                        false);
     renderer.drawText(kTitleFont, tx, ty, t.c_str(), true, EpdFontFamily::BOLD);
   }
   if (sub) {
@@ -171,7 +172,10 @@ int drawRow(const GfxRenderer& renderer, const int x, const int y, const int w, 
       size_t cut = full.size();
       while (cut > 0 && renderer.getTextWidth(kBodyFont, full.substr(0, cut).c_str()) > textW) {
         const size_t sp = full.rfind(' ', cut - 1);
-        if (sp == std::string::npos || sp == 0) { cut = 0; break; }
+        if (sp == std::string::npos || sp == 0) {
+          cut = 0;
+          break;
+        }
         cut = sp;
       }
       if (cut == 0) cut = full.size();
@@ -188,7 +192,8 @@ int drawRow(const GfxRenderer& renderer, const int x, const int y, const int w, 
       ty = y + (h - (titleH + 2 * subH)) / 2;
       if (row.title) {
         const std::string t = renderer.truncatedText(kTitleFont, row.title, textW, EpdFontFamily::BOLD);
-        renderer.fillRect(tx - 2, ty, renderer.getTextWidth(kTitleFont, t.c_str(), EpdFontFamily::BOLD) + 4, titleH, false);
+        renderer.fillRect(tx - 2, ty, renderer.getTextWidth(kTitleFont, t.c_str(), EpdFontFamily::BOLD) + 4, titleH,
+                          false);
         renderer.drawText(kTitleFont, tx, ty, t.c_str(), true, EpdFontFamily::BOLD);
       }
       renderer.drawText(kBodyFont, tx, ty + titleH, l1.c_str(), true);
@@ -196,7 +201,8 @@ int drawRow(const GfxRenderer& renderer, const int x, const int y, const int w, 
       return h;
     }
     const std::string s = renderer.truncatedText(kBodyFont, full.c_str(), textW);
-    if (row.selected) renderer.fillRect(tx - 2, ty + titleH, renderer.getTextWidth(kBodyFont, s.c_str()) + 4, subH, false);
+    if (row.selected)
+      renderer.fillRect(tx - 2, ty + titleH, renderer.getTextWidth(kBodyFont, s.c_str()) + 4, subH, false);
     renderer.drawText(kBodyFont, tx, ty + titleH, s.c_str(), true);
   }
   return h;
