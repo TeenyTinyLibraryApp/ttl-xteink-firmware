@@ -530,6 +530,7 @@ void HalDisplay::refreshDisplay(RefreshMode /*mode*/, bool /*turnOffScreen*/) {
     std::snprintf(path, sizeof(path), "%s/frame-%03d.ppm", dir, frameNo++);
     const std::lock_guard<std::mutex> lock(pixelBufMutex);
     if (FILE* f = std::fopen(path, "wb")) {
+      std::fprintf(stderr, "[SIM] Dumped frame: frame-%03d\n", frameNo - 1);
       std::fprintf(f, "P6\n%d %d\n255\n", HalDisplay::DISPLAY_WIDTH, HalDisplay::DISPLAY_HEIGHT);
       for (size_t i = 0; i < static_cast<size_t>(HalDisplay::DISPLAY_WIDTH) * HalDisplay::DISPLAY_HEIGHT; ++i) {
         const uint8_t g = static_cast<uint8_t>(pixelBuf[i] & 0xFF);
