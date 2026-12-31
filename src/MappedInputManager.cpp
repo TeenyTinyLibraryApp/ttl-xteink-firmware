@@ -30,6 +30,7 @@ void MappedInputManager::update(const bool deferHomeButtonAction) const {
       SETTINGS.vibration == CrossPointSettings::VIBRATION_TOUCH_PAGE && gpio.wasCapacitivePagePressed();
   HalHaptics::feedback(SETTINGS.vibration != CrossPointSettings::VIBRATION_OFF, pagePressed, SETTINGS.hapticIntensity);
   homeAction = HomeButtonAction::Ignore;
+  homeKeyLong = false;
   if (gpio.hasHomeKey()) {
     homeAction = homeButtonInput.update(millis(), gpio.wasHomeKeyTapped(), gpio.wasHomeKeyLongPressed(),
                                         wasSwipe() != SwipeDir::None, gpio.wasHomeKeyPressed(),
@@ -38,13 +39,15 @@ void MappedInputManager::update(const bool deferHomeButtonAction) const {
                                         static_cast<HomeButtonAction>(SETTINGS.homeButtonLongPressAction));
     // 0.20.4 X4 Pro: a Home key tap acts as Back (previous screen), a long press goes to the Home page.
     homeKeyBack = false;
-    if (gpio.wasHomeKeyLongPressed()) {
+    homeKeyLong = gpio.wasHomeKeyLongPressed();
+    if (homeKeyLong) {
       homeAction = HomeButtonAction::Home;
     } else if (homeAction != HomeButtonAction::Ignore &&
                !(homeAction == static_cast<HomeButtonAction>(SETTINGS.homeButtonDoubleTapAction) &&
                  SETTINGS.homeButtonDoubleTapAction != SETTINGS.homeButtonTapAction)) {
       homeKeyBack = true;  // a single tap (double tap keeps its own action)
       homeAction = HomeButtonAction::Ignore;
+  homeKeyLong = false;
     }
     if (gpio.wasHomeKeyLongPressed() && homeAction != HomeButtonAction::Ignore) {
       HalHaptics::longPress(SETTINGS.vibration != CrossPointSettings::VIBRATION_OFF, SETTINGS.hapticIntensity);
@@ -448,6 +451,12 @@ bool MappedInputManager::wasHomeGesture() const {
   if (remoteInput.button == RemoteButton::Home) return true;
 #endif
   return gpio.hasHomeKey() ? homeAction == HomeButtonAction::Home : wasBottomEdgeUpSwipe();
+}
+
+bool MappedInputManager::routeHomeLongPressToReaderMenu() const {
+  if (!homeKeyLong || homeAction != HomeButtonAction::Home) return false;
+  homeAction = HomeButtonAction::ReaderMenu;
+  return true;
 }
 
 bool MappedInputManager::wasLightPanelGesture() const { return wasTopEdgeDownSwipe(); }

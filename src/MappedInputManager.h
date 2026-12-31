@@ -135,6 +135,8 @@ class MappedInputManager {
   // is intentionally unused. Other boards retain the bottom-edge Home gesture.
   // The reader menu remains on its existing top-edge gesture and middle tap.
   bool wasHomeGesture() const;
+  // Turns this frame's Home-key long press (go Home) into the reader-menu action.
+  bool routeHomeLongPressToReaderMenu() const;
   // Configured one-frame action, independent of the gesture that triggered it.
   HomeButtonAction homeButtonAction() const { return homeAction; }
   void resetHomeButtonInput() const {
@@ -201,6 +203,7 @@ class MappedInputManager {
   mutable bool deferredPowerSleepFrame = false;
   mutable HomeButtonAction homeAction = HomeButtonAction::Ignore;
   mutable bool homeKeyBack = false;  // 0.20.4: X4 Pro Home key tap = Back
+  mutable bool homeKeyLong = false;  // X4 Pro Home key long press this frame
   mutable HomeButtonAction deferredHomeAction = HomeButtonAction::Ignore;
   mutable bool touchHeldOverrideValid = false;
   mutable unsigned long touchHeldOverrideMs = 0;

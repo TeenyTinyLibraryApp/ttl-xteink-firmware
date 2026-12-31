@@ -58,6 +58,8 @@ class Activity {
   virtual bool handleForcedRefresh() { return false; }
   virtual bool isHomeActivity() const { return false; }
   virtual bool handleHomeGesture() { return false; }
+  // X4 Pro: inside a book, a Home-key long press opens the reader menu instead of going Home.
+  virtual bool homeLongPressOpensReaderMenu() const { return false; }
   virtual ScreenshotInfo getScreenshotInfo() const { return {}; }
 
   // Start a new activity without destroying the current one

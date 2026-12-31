@@ -148,11 +148,16 @@ void ActivityManager::loop() {
   // Radio shutdown can defer a screen change after the outgoing activity has released its resources.
   if (currentActivity && pendingAction == PendingAction::None) {
     if (!currentActivity->isHomeActivity() && mappedInput.wasHomeGesture()) {
-      if (currentActivity->handleHomeGesture()) {
+      // Before 0.20.4 a Home-key long press in a book opened the reader menu (TOC, text settings).
+      if (currentActivity->homeLongPressOpensReaderMenu() && mappedInput.routeHomeLongPressToReaderMenu()) {
+        // fall through: the book reader handles ReaderMenu in its own loop
+      } else {
+        if (currentActivity->handleHomeGesture()) {
+          return;
+        }
+        goHome();
         return;
       }
-      goHome();
-      return;
     }
 
     // Tap-first control-center entry: a tap on the status-bar band of the
