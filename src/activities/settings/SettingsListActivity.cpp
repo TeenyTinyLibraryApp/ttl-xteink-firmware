@@ -44,6 +44,21 @@ void SettingsListActivity::loop() {
     openSection(section);
     return;
   }
+  // Redesign rows are drawn from kHeaderBottom + 10 at kRowHeight each; the SDK list hit rects
+  // use the old geometry, so map Pro taps onto the drawn rows directly.
+  if (mappedInput.hasTouch()) {
+    int tx = 0;
+    int ty = 0;
+    if (mappedInput.wasScreenTapped(tx, ty)) {
+      const int top = ttl::ui::kHeaderBottom + 10;
+      const int row = (ty - top) / ttl::ui::kRowHeight;
+      if (ty >= top && row < listCount()) {
+        nav.selected = row;
+        activateIndex(row);
+      }
+      return;
+    }
+  }
   UiListActivity::loop();
 }
 

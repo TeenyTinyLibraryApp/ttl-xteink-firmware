@@ -908,7 +908,10 @@ void KeyboardEntryActivity::render(RenderLock&&) {
     }
   }
 
-  const fui::Rect kbRect = keyboardRect();
+  fui::Rect kbRect = keyboardRect();
+  // Redesign: keep the keys inside the side padding so nothing runs off the 480 px edge.
+  kbRect.x = static_cast<int16_t>(kbRect.x + ttl::ui::kSide / 2);
+  kbRect.width = static_cast<int16_t>(kbRect.width - ttl::ui::kSide);
   const int keysHeight = keyboardKeysHeight(metrics, currentLayout().rowCount, mappedInput.hasTouch());
   const fui::Rect keysRect{kbRect.x, static_cast<int16_t>(kbRect.y + (kbRect.height - keysHeight) / 2), kbRect.width,
                            static_cast<int16_t>(keysHeight)};
@@ -923,7 +926,9 @@ void KeyboardEntryActivity::render(RenderLock&&) {
   // Reserve cursor instructions even for an empty field; passwords need a second row.
   const int tipsTop = underlineBottom + (cursorMode ? (isPassword ? 2 : 1) * tipsLh : 0);
 
-  if (kbRect.y - tipsTop >= tipsHeight) {
+  if (mappedInput.hasTouch() && kbRect.y - tipsTop >= tipsLh) {
+    drawTip("Tap a key to type", tipsTop + (kbRect.y - tipsTop - tipsLh) / 2);
+  } else if (!mappedInput.hasTouch() && kbRect.y - tipsTop >= tipsHeight) {
     int y = tipsTop + (kbRect.y - tipsTop - tipsHeight) / 2;
     drawTip(tr(STR_KB_TIPS), y);
     y += tipsLh;
@@ -995,8 +1000,7 @@ void KeyboardEntryActivity::render(RenderLock&&) {
   props.altText.font = fui::GfxRendererTarget::FONT_SMALL;
   props.gap = props.rowGap = static_cast<int16_t>(keyboardGap(metrics));
   if (urlPanel) props.uniformKeyWidth = false;  // Shortcut rows stretch independently.
-  if (!mappedInput.hasTouch()) props.background = fui::Paint::none();
-  frame.target().fill(kbRect, props.background);
+  props.background = fui::Paint::none();  // redesign: no dotted keyboard background
   const int bottomEdge =
       mappedInput.hasTouch() ? renderer.getScreenHeight() : renderer.getScreenHeight() - metrics.buttonHintsHeight;
   props.bottomHitOverflow = static_cast<int16_t>(std::max(0, bottomEdge - keysRect.bottom()));
@@ -1004,10 +1008,9 @@ void KeyboardEntryActivity::render(RenderLock&&) {
   interactions.publish();
   interactionsReady = true;
 
-  const auto labels = mappedInput.mapLabels(tr(STR_BACK), tr(STR_SELECT), tr(STR_DIR_LEFT), tr(STR_DIR_RIGHT));
-  GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
-
-  GUI.drawSideButtonHints(renderer, ">", "<");
+  // Redesign hint bar (X4): names the keys; Pro types by tapping.
+  ttl::ui::drawHintBar(renderer, {tr(STR_BACK), nullptr}, {tr(STR_SELECT), "Hold: shift"},
+                       {"Left", nullptr}, {"Right", nullptr});
 
   renderer.displayBuffer();
 }

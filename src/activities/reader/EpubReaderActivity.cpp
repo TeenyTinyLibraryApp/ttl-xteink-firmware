@@ -2719,8 +2719,31 @@ void EpubReaderActivity::renderOverlay() {
     // Redesign (Pro): clear the sheet band first so its top edge does not slice a line of text.
     {
       const int band = 250;
-      const int top = std::max(0, renderer.getScreenHeight() - band);
-      renderer.fillRect(0, top, renderer.getScreenWidth(), renderer.getScreenHeight() - top, false);
+      int top = std::max(0, renderer.getScreenHeight() - band);
+      // If the band edge lands inside a line of text, move it up to the blank gap above that line.
+      const int w = renderer.getScreenWidth();
+      // Ink test straight from the 1-bit framebuffer (0 = black), honouring the reader orientation.
+      const uint8_t* fb = renderer.getFrameBuffer();
+      const int pw = renderer.getDisplayWidth();
+      const int ph = renderer.getDisplayHeight();
+      const auto orient = renderer.getOrientation();
+      auto inkRow = [&](int y) {
+        if (!fb) return false;
+        for (int x = 0; x < w; ++x) {
+          int px = x, py = y;
+          switch (orient) {
+            case GfxRenderer::Portrait: px = y; py = ph - 1 - x; break;
+            case GfxRenderer::PortraitInverted: px = pw - 1 - y; py = x; break;
+            case GfxRenderer::LandscapeClockwise: px = pw - 1 - x; py = ph - 1 - y; break;
+            default: break;
+          }
+          if (px < 0 || py < 0 || px >= pw || py >= ph) continue;
+          if (!(fb[py * (pw / 8) + px / 8] & (0x80 >> (px & 7)))) return true;
+        }
+        return false;
+      };
+      for (int guard = 0; top > 0 && guard < 80 && inkRow(top - 1); ++guard) --top;
+      renderer.fillRect(0, top, w, renderer.getScreenHeight() - top, false);
     }
 #endif
     toolbarUi->render();

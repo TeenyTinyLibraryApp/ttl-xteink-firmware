@@ -235,7 +235,7 @@ TtlSyncActivity::Keys TtlSyncActivity::keys() const {
       if (busyJob_ == BusyJob::Check || busyJob_ == BusyJob::Install) return Keys{tr(STR_BACK), "Done"};
       return mappedInput.hasTouch() ? Keys{"Done", "Open"} : Keys{tr(STR_BACK), "Done"};
     case Screen::Pair:
-      return {mappedInput.hasTouch() ? "Cancel" : tr(STR_BACK), nullptr};
+      return {"Cancel", nullptr};
     case Screen::PairExpired:
       return {tr(STR_BACK), "New code"};
     case Screen::Items:
@@ -970,7 +970,7 @@ void TtlSyncActivity::render(RenderLock&& lock) {
           ttl::ui::drawRow(renderer, x, y, w, rowH, row);
           y += rowH;
         }
-        ttl::ui::drawHintBar(renderer, {"Back"}, {"Open"}, {"Up"}, {"Down"});
+        ttl::ui::drawHintBar(renderer, {"Back"}, {"Done"}, {"Up"}, {"Down"});
         if (mappedInput.hasTouch()) ttl::ui::drawActionButtons(renderer, "Done", "Open");
         renderer.displayBuffer(HalDisplay::FAST_REFRESH);
       }
@@ -1008,7 +1008,7 @@ void TtlSyncActivity::render(RenderLock&& lock) {
   }
   drawChrome();
   if (busyJob_ == BusyJob::Sync && (screen_ == Screen::Busy || screen_ == Screen::Result)) {
-    const int step = screen_ == Screen::Result ? (resultOk_ ? 3 : 0) : (phase_ == TtlSyncPhase::Download ? 2 : 1);
+    const int step = screen_ == Screen::Result ? (resultOk_ ? 3 : 0) : (phase_ == TtlSyncPhase::Download ? 1 : 2);
     renderer.fillRect(0, 0, pageWidth, ttl::ui::kHeaderBottom, false);
     ttl::ui::drawStatusStrip(renderer);
     ttl::ui::drawHeader(renderer, screen_ == Screen::Result ? "Sync" : "Syncing", "One Sync");
@@ -1108,8 +1108,8 @@ void TtlSyncActivity::render(RenderLock&& lock) {
       row.subtitle = "Settings > Teeny Tiny Library > Account";
       row.icon = apps::builtinIcon("Settings");
       row.selected = true;
-      ttl::ui::drawRow(renderer, x, y, w, ttl::ui::kRowHeight, row);
-      y += ttl::ui::kRowHeight;
+      ttl::ui::drawRow(renderer, x, y, w, 84, row);  // tall row: the path subtitle wraps to two lines
+      y += 84;
       row.title = "Try again";
       row.subtitle = "Run One Sync again";
       row.icon = apps::builtinIcon("Refresh");

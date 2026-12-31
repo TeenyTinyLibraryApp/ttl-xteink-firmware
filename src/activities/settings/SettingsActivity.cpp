@@ -20,6 +20,7 @@
 #include "ClearCacheActivity.h"
 #include "ClockSettingsActivity.h"
 #include "CrossPointSettings.h"
+#include "ttl/TtlScriptFont.h"
 #include "FontDownloadActivity.h"
 #include "HomeButtonSettingsActivity.h"
 #include "KeyboardLayoutsActivity.h"
@@ -714,6 +715,22 @@ void SettingsActivity::render(RenderLock&& lock) {
   const int w = renderer.getScreenWidth() - 2 * x;
   int y = ttl::ui::kHeaderBottom + 10;
   const int rowH = ttl::ui::kRowHeight;
+  if (section == SettingsSection::Reader) {
+    // Redesign: text preview above the Reader rows (Tamil sample line included).
+    const int boxH = 118;
+    renderer.drawRect(x, y, w, boxH, true);
+    renderer.drawText(SMALL_FONT_ID, x + 12, y + 8, "PREVIEW", true, EpdFontFamily::BOLD);
+    const int fid = SETTINGS.getReaderFontId();
+    const int pf = fid != 0 ? fid : UI_12_FONT_ID;
+    int py = y + 8 + renderer.getLineHeight(SMALL_FONT_ID) + 4;
+    renderer.drawText(pf, x + 12, py, "It is a truth universally acknowledged,", true);
+    py += renderer.getLineHeight(pf);
+    renderer.drawText(pf, x + 12, py, "that a single man in possession of a", true);
+    py += renderer.getLineHeight(pf) + 2;
+    ttl::ttlRestoreTamilUiFont(renderer, false);
+    renderer.drawText(UI_12_FONT_ID, x + 12, py, "யாதும் ஊரே யாவரும் கேளிர்.", true);
+    y += boxH + 10;
+  }
   const int fit = std::max(1, (ttl::ui::contentBottom(renderer) - y) / rowH);
   const int sel = nav.selected;
   int top = nav.top;

@@ -100,6 +100,9 @@ void drawHintBar(const GfxRenderer& renderer, const Hint& b1, const Hint& b2, co
     if (!hints[i].label || !hints[i].label[0]) continue;
     const char* label = hints[i].label;
     if (std::strcmp(label, "« Back") == 0 || std::strncmp(label, "«", 2) == 0) label = "Back";
+    // Lists move with Up/Down; name them consistently instead of Prev/Next.
+    if (std::strcmp(label, "Prev") == 0) label = "Up";
+    if (std::strcmp(label, "Next") == 0) label = "Down";
     const bool hold = hints[i].hold && hints[i].hold[0];
     const int block = hold ? lh + sh : lh;
     const int y = top + 2 + (kHintHeight - 2 - block) / 2;
@@ -156,10 +159,39 @@ int drawRow(const GfxRenderer& renderer, const int x, const int y, const int w, 
   int ty = y + (h - (sub ? titleH + subH : titleH)) / 2;
   if (row.title) {
     const std::string t = renderer.truncatedText(kTitleFont, row.title, textW, EpdFontFamily::BOLD);
+    if (row.selected)
+      renderer.fillRect(tx - 2, ty, renderer.getTextWidth(kTitleFont, t.c_str(), EpdFontFamily::BOLD) + 4, titleH, false);
     renderer.drawText(kTitleFont, tx, ty, t.c_str(), true, EpdFontFamily::BOLD);
   }
   if (sub) {
-    const std::string s = renderer.truncatedText(kBodyFont, row.subtitle, textW);
+    const std::string full = row.subtitle;
+    const bool fits = renderer.getTextWidth(kBodyFont, full.c_str()) <= textW;
+    // Tall rows wrap a long subtitle onto two lines instead of truncating it.
+    if (!fits && h >= titleH + 2 * subH + 8) {
+      size_t cut = full.size();
+      while (cut > 0 && renderer.getTextWidth(kBodyFont, full.substr(0, cut).c_str()) > textW) {
+        const size_t sp = full.rfind(' ', cut - 1);
+        if (sp == std::string::npos || sp == 0) { cut = 0; break; }
+        cut = sp;
+      }
+      if (cut == 0) cut = full.size();
+      const std::string l1 = full.substr(0, cut);
+      size_t rest = cut;
+      while (rest < full.size() && full[rest] == ' ') ++rest;
+      const std::string l2 = renderer.truncatedText(kBodyFont, full.substr(rest).c_str(), textW);
+      renderer.fillRect(tx - 2, y + 2, right - tx + 2, h - 4, false);  // erase the single-line title drawn above
+      ty = y + (h - (titleH + 2 * subH)) / 2;
+      if (row.title) {
+        const std::string t = renderer.truncatedText(kTitleFont, row.title, textW, EpdFontFamily::BOLD);
+        renderer.fillRect(tx - 2, ty, renderer.getTextWidth(kTitleFont, t.c_str(), EpdFontFamily::BOLD) + 4, titleH, false);
+        renderer.drawText(kTitleFont, tx, ty, t.c_str(), true, EpdFontFamily::BOLD);
+      }
+      renderer.drawText(kBodyFont, tx, ty + titleH, l1.c_str(), true);
+      renderer.drawText(kBodyFont, tx, ty + titleH + subH, l2.c_str(), true);
+      return h;
+    }
+    const std::string s = renderer.truncatedText(kBodyFont, full.c_str(), textW);
+    if (row.selected) renderer.fillRect(tx - 2, ty + titleH, renderer.getTextWidth(kBodyFont, s.c_str()) + 4, subH, false);
     renderer.drawText(kBodyFont, tx, ty + titleH, s.c_str(), true);
   }
   return h;

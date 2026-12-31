@@ -1313,6 +1313,11 @@ void LibraryListActivity::render(RenderLock&& lock) {
   renderer.clearScreen();
   ttl::ui::drawStatusStrip(renderer);
   ttl::ui::drawHeader(renderer, headerTitle());
+  if (mappedInput.hasTouch() && !degraded) {
+    // Pro: header search icon (the SDK header that carried it is repainted over).
+    ttl::ui::drawIconBox(renderer, renderer.getScreenWidth() - ttl::ui::kSide - ttl::ui::kIconBox,
+                         ttl::ui::kStatusBottom + 8, icon_search_32_bits);
+  }
   const int x = ttl::ui::kSide;
   const int w = renderer.getScreenWidth() - 2 * x;
   int y = ttl::ui::kHeaderBottom + 6;

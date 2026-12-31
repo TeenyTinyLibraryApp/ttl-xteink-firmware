@@ -144,7 +144,10 @@ int computeJustifyExtra(const int spareSpace, const size_t gapCount) {
   // needs big gaps to reach the margin. Returning 0 there disables justification for
   // that line, leaving it right-aligned (RTL) / left-aligned (LTR) — the mismatched
   // alignment bug. Match the un-capped behavior of the old code.
-  return spareSpace / static_cast<int>(gapCount);
+  const int extra = spareSpace / static_cast<int>(gapCount);
+  // TTL redesign: cap the extra gap; a line that would need more stays left-aligned (LTR).
+  constexpr int MAX_JUSTIFY_EXTRA_PX = 6;
+  return extra > MAX_JUSTIFY_EXTRA_PX ? 0 : extra;
 }
 
 // Removes every soft hyphen in-place so rendered glyphs match measured widths.
