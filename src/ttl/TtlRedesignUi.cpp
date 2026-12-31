@@ -167,7 +167,7 @@ int drawRow(const GfxRenderer& renderer, const int x, const int y, const int w, 
     const std::string full = row.subtitle;
     const bool fits = renderer.getTextWidth(kBodyFont, full.c_str()) <= textW;
     // Tall rows wrap a long subtitle onto two lines instead of truncating it.
-    if (!fits && h >= titleH + 2 * subH + 8) {
+    if (!fits && h >= titleH + 2 * subH) {
       size_t cut = full.size();
       while (cut > 0 && renderer.getTextWidth(kBodyFont, full.substr(0, cut).c_str()) > textW) {
         const size_t sp = full.rfind(' ', cut - 1);
@@ -179,7 +179,12 @@ int drawRow(const GfxRenderer& renderer, const int x, const int y, const int w, 
       size_t rest = cut;
       while (rest < full.size() && full[rest] == ' ') ++rest;
       const std::string l2 = renderer.truncatedText(kBodyFont, full.substr(rest).c_str(), textW);
-      renderer.fillRect(tx - 2, y + 2, right - tx + 2, h - 4, false);  // erase the single-line title drawn above
+      // Erase the single-line title and subtitle drawn above, only as wide as they were.
+      const std::string t0 = renderer.truncatedText(kTitleFont, row.title ? row.title : "", textW, EpdFontFamily::BOLD);
+      const std::string s0 = renderer.truncatedText(kBodyFont, full.c_str(), textW);
+      const int ew = std::max(renderer.getTextWidth(kTitleFont, t0.c_str(), EpdFontFamily::BOLD),
+                              renderer.getTextWidth(kBodyFont, s0.c_str()));
+      renderer.fillRect(tx - 2, y + 2, ew + 4, h - 4, false);
       ty = y + (h - (titleH + 2 * subH)) / 2;
       if (row.title) {
         const std::string t = renderer.truncatedText(kTitleFont, row.title, textW, EpdFontFamily::BOLD);

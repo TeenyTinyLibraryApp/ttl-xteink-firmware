@@ -928,7 +928,7 @@ void KeyboardEntryActivity::render(RenderLock&&) {
 
   if (mappedInput.hasTouch() && kbRect.y - tipsTop >= tipsLh) {
     drawTip("Tap a key to type", tipsTop + (kbRect.y - tipsTop - tipsLh) / 2);
-  } else if (!mappedInput.hasTouch() && kbRect.y - tipsTop >= tipsHeight) {
+  } else if (false) {  // redesign: the X4 hint bar carries the key hints instead of the old tips
     int y = tipsTop + (kbRect.y - tipsTop - tipsHeight) / 2;
     drawTip(tr(STR_KB_TIPS), y);
     y += tipsLh;
