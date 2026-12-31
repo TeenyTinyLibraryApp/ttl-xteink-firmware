@@ -1324,12 +1324,11 @@ void LibraryListActivity::render(RenderLock&& lock) {
       const char* label = tabLabel(i);
       const bool active = i == activeTab();
       const bool focused = active && tabsFocused();
-      if (focused) ttl::ui::ditherFill(renderer, x + i * slot, y, slot, tabH);
+      if (active) ttl::ui::ditherFill(renderer, x + i * slot, y, slot, tabH);
       const int font = UI_12_FONT_ID;
       const int tw = renderer.getTextWidth(font, label, active ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR);
       renderer.drawText(font, x + i * slot + (slot - tw) / 2, y + (tabH - renderer.getLineHeight(font)) / 2, label,
                         true, active ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR);
-      if (active) renderer.fillRect(x + i * slot + (slot - tw) / 2, y + tabH - 4, tw, 3, true);
     }
     renderer.drawLine(x, y + tabH, x + w, y + tabH, true);
     y += tabH + 4;
@@ -1376,7 +1375,7 @@ void LibraryListActivity::render(RenderLock&& lock) {
   }
   const bool backGoesHome = tabsFocused() && !groupsCollapsed && query.empty();
   ttl::ui::drawHintBar(renderer, {backGoesHome ? "Back" : tr(STR_BACK)},
-                       {tabsFocused() ? tr(STR_SELECT) : "Open", "Hold: options"}, {"Sort", "Hold: search"}, {"Sort"});
+                       {tabsFocused() ? tr(STR_SELECT) : "Open", "Hold: options"}, {"Prev", "Hold: search"}, {"Next"});
   renderer.displayBuffer(HalDisplay::FAST_REFRESH);
 }
 

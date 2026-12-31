@@ -9,6 +9,7 @@
 #include "components/PageDots.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
+#include "ttl/TtlRedesignUi.h"
 #include "ttl/TtlScriptFont.h"
 #include "ttl/TtlSystemFiles.h"
 
@@ -164,9 +165,13 @@ void DocListView::ensureTocLayout(const int textWidth, const int sectionH) {
   for (size_t i = 0; i < count; ++i) {
     const auto& row = toc_[i];
     if (row.kind == ttl::TtlDocTocKind::Section) continue;
-    wrappedTitles_[i] = renderer.wrappedText(font, row.label.c_str(), clampedW, 2);
+    std::string titleOnly = row.label;
+    const auto sep = titleOnly.find(" \xC2\xB7 ");
+    if (sep != std::string::npos) titleOnly.resize(sep);
+    wrappedTitles_[i] = renderer.wrappedText(font, titleOnly.c_str(), clampedW, 2);
     const int lines = std::max(1, static_cast<int>(wrappedTitles_[i].size()));
-    rowHeights_[i] = lines * lineH + 2 * kRowPad;
+    const bool hasMeta = row.label.find(" \xC2\xB7 ") != std::string::npos;
+    rowHeights_[i] = lines * lineH + 2 * kRowPad + (hasMeta ? renderer.getLineHeight(SMALL_FONT_ID) + 2 : 0);
   }
   layoutSource_ = sourceIndex_;
   layoutWidth_ = textWidth;
@@ -319,11 +324,25 @@ void DocListView::drawToc(const int x, const int y, const int width, const int h
     };
     if (lines.empty()) {
       put(row.label.c_str());
+      ty += textH;
     } else {
       for (const auto& line : lines) {
         put(line.c_str());
         ty += textH;
       }
+    }
+    const auto sep = row.label.find(" \xC2\xB7 ");
+    if (sep != std::string::npos) {
+      std::string meta = row.label.substr(sep + 4);
+      const auto sep2 = meta.find(" \xC2\xB7 ");
+      if (sep2 != std::string::npos) {
+        const std::string rest = meta.substr(sep2 + 4);
+        meta.resize(sep2);
+        if (!rest.empty() && rest != meta) meta += "  " + rest;
+      }
+      const int metaFont = ttl::ui::hasTamil(meta.c_str()) ? UI_10_FONT_ID : SMALL_FONT_ID;
+      const std::string shown = renderer.truncatedText(metaFont, meta.c_str(), rowW - (textX - rowX) - 8);
+      renderer.drawText(metaFont, textX, ty, shown.c_str(), textBlack);
     }
     if (i + 1 < lastRow) {
       for (int dx = rowX + 12; dx < rowX + rowW - 12; dx += 2) renderer.drawPixel(dx, cy + rowH - 1, true);

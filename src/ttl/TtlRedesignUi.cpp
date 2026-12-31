@@ -98,10 +98,12 @@ void drawHintBar(const GfxRenderer& renderer, const Hint& b1, const Hint& b2, co
     const int w = i == 3 ? width - x : cellW;
     if (i > 0) renderer.drawLine(x, top + 2, x, top + kHintHeight, true);
     if (!hints[i].label || !hints[i].label[0]) continue;
+    const char* label = hints[i].label;
+    if (std::strcmp(label, "« Back") == 0 || std::strncmp(label, "«", 2) == 0) label = "Back";
     const bool hold = hints[i].hold && hints[i].hold[0];
     const int block = hold ? lh + sh : lh;
     const int y = top + 2 + (kHintHeight - 2 - block) / 2;
-    centredText(renderer, kBodyFont, x, w, y, hints[i].label, EpdFontFamily::BOLD);
+    centredText(renderer, kBodyFont, x, w, y, label, EpdFontFamily::BOLD);
     if (hold) centredText(renderer, kSmallFont, x, w, y + lh, hints[i].hold, EpdFontFamily::REGULAR);
   }
 }

@@ -1516,6 +1516,10 @@ void EpubReaderActivity::renderBook() {
   orientedMarginTop += SETTINGS.screenMargin;
   orientedMarginLeft += SETTINGS.screenMargin;
   orientedMarginRight += SETTINGS.screenMargin;
+#if TTA_ENABLED
+  // Redesign (Pro): keep the header back arrow above the first line of text.
+  if (mappedInput.hasTouch()) orientedMarginTop += 40;
+#endif
 
   const uint8_t statusBarHeight = UITheme::getReaderStatusBarHeight();
 
@@ -1531,6 +1535,10 @@ void EpubReaderActivity::renderBook() {
     orientedMarginBottom += SETTINGS.screenMargin + statusLane;
   }
 #if TTA_ENABLED
+  // Redesign: keep the last line above the status bar (descenders, Tamil).
+  orientedMarginBottom += 16;
+#endif
+#if TTA_ENABLED
   // Redesign (X4): the reader page carries the button hint bar.
   if (!mappedInput.hasTouch()) orientedMarginBottom += ttl::ui::kHintHeight;
 #endif
@@ -1540,7 +1548,12 @@ void EpubReaderActivity::renderBook() {
   buildViewportWidth = viewportWidth;
   buildViewportHeight = viewportHeight;
 
-  const ReaderRenderSpec renderSpec = SETTINGS.readerRenderSpec(viewportWidth, viewportHeight);
+  ReaderRenderSpec renderSpec = SETTINGS.readerRenderSpec(viewportWidth, viewportHeight);
+#if TTA_ENABLED
+  // App articles (News, Blogs, Magazine): left-aligned so justification gaps, worst in Tamil, go away.
+  // Book reader settings are unchanged.
+  if (opensFromList()) renderSpec.paragraphAlignment = CrossPointSettings::LEFT_ALIGN;
+#endif
 
   if (!section) {
     idlePrewarmOffset = 0;
@@ -2427,10 +2440,16 @@ void EpubReaderActivity::renderStatusBar() const {
   // Touch boards: a small back arrow returns to the article list (articles) or the Library / Home (books).
   if (mappedInput.hasTouch() && overlay == Overlay::None) {
     constexpr int kBackX = 8;
-    constexpr int kBackY = 8;
-    renderer.drawLine(kBackX + 14, kBackY + 2, kBackX + 4, kBackY + 12, 2, true);
-    renderer.drawLine(kBackX + 4, kBackY + 12, kBackX + 14, kBackY + 22, 2, true);
-    HeaderBackTapTarget::set(kBackX, kBackY, 28, 28);
+    constexpr int kBackY = 4;
+    constexpr int box = 40;
+    renderer.fillRect(kBackX, kBackY, box, box, false);
+    renderer.drawRect(kBackX, kBackY, box, box, true);
+    const int cx = kBackX + box / 2;
+    const int cy = kBackY + box / 2;
+    renderer.drawLine(cx - 9, cy, cx + 9, cy, 2, true);
+    renderer.drawLine(cx - 9, cy, cx - 2, cy - 7, 2, true);
+    renderer.drawLine(cx - 9, cy, cx - 2, cy + 7, 2, true);
+    HeaderBackTapTarget::set(kBackX, kBackY, box, box);
   }
 #endif
 }
@@ -2696,6 +2715,14 @@ void EpubReaderActivity::renderOverlay() {
     model.pageInfo = pageInfo.c_str();
     model.progressPermille = static_cast<int>(bookProgress * 1000.0f + 0.5f);
     toolbarUi->setModel(model);
+#if TTA_ENABLED
+    // Redesign (Pro): clear the sheet band first so its top edge does not slice a line of text.
+    {
+      const int band = 250;
+      const int top = std::max(0, renderer.getScreenHeight() - band);
+      renderer.fillRect(0, top, renderer.getScreenWidth(), renderer.getScreenHeight() - top, false);
+    }
+#endif
     toolbarUi->render();
     return;
   }

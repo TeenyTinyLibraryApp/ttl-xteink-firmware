@@ -229,7 +229,11 @@ TtlSyncActivity::Keys TtlSyncActivity::keys() const {
       return {tr(STR_BACK), "Install"};
     case Screen::Result:
       // Back and Confirm both close it; touch boards get one clear OK button (the header keeps Back).
-      return mappedInput.hasTouch() ? Keys{"Done", "Open"} : Keys{tr(STR_BACK), nullptr};
+      if (resultMessage_ == "Pair with code") return Keys{tr(STR_BACK), "Pair"};
+      if ((busyJob_ == BusyJob::Check || busyJob_ == BusyJob::Install) && !resultOk_)
+        return Keys{tr(STR_BACK), "Check again"};
+      if (busyJob_ == BusyJob::Check || busyJob_ == BusyJob::Install) return Keys{tr(STR_BACK), "Done"};
+      return mappedInput.hasTouch() ? Keys{"Done", "Open"} : Keys{tr(STR_BACK), "Done"};
     case Screen::Pair:
       return {mappedInput.hasTouch() ? "Cancel" : tr(STR_BACK), nullptr};
     case Screen::PairExpired:
@@ -298,6 +302,14 @@ bool TtlSyncActivity::handleCustomInput() {
       if (back) leaveSync();
       return true;
     case Screen::Result:
+      if (confirm && resultMessage_ == "Pair with code") {
+        startPair();
+        return true;
+      }
+      if (confirm && (busyJob_ == BusyJob::Check || busyJob_ == BusyJob::Install) && !resultOk_) {
+        checkForUpdate();
+        return true;
+      }
       if (back || confirm) leaveSync();
       return true;
   }
@@ -1027,6 +1039,7 @@ void TtlSyncActivity::render(RenderLock&& lock) {
     const size_t done = bytes_.load();
     int percent = total > 0 ? static_cast<int>((done * 100) / total) : 0;
     if (percent > 100) percent = 100;
+    if (percent >= 100 && screen_ == Screen::Busy) percent = 99;  // still in progress
     ttl::ui::drawProgress(renderer, x, y, w, 14, percent);
     y += 26;
     char left[48] = "";

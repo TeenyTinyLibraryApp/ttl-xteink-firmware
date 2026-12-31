@@ -913,7 +913,7 @@ void WifiSelectionActivity::render(RenderLock&&) {
     renderer.drawCenteredText(UI_12_FONT_ID, 360, "Connecting to Wi-Fi...", true, EpdFontFamily::BOLD);
     const std::string ssid = selectedSSID.empty() ? std::string("saved network") : selectedSSID;
     renderer.drawCenteredText(UI_10_FONT_ID, 392, ssid.c_str());
-    ttl::ui::drawHintBar(renderer, {"Cancel"}, {"Show"}, {}, {});
+    ttl::ui::drawHintBar(renderer, {"Cancel"}, {"Select"}, {}, {});
     if (BoardConfig::hasTouch()) ttl::ui::drawActionButtons(renderer, "Cancel", nullptr);
   }
   renderer.displayBuffer();

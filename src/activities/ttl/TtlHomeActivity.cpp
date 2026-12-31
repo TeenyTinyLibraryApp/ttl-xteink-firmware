@@ -385,7 +385,7 @@ void TtlHomeActivity::drawStatusCard(const int x, const int y, const int w, cons
                     EpdFontFamily::BOLD);
   ty += titleH + 6;
   const std::string line2 =
-      std::string(BoardConfig::isX4Pro() ? "X4 Pro" : "X4") + "  \xC2\xB7  Firmware v" + ttl::kVersionNumber;
+      std::string(BoardConfig::isX4Pro() ? "X4 Pro" : "X4") + "  -  Firmware v" + ttl::kVersionNumber;
   renderer.drawText(UI_10_FONT_ID, textX, ty, line2.c_str(), true);
   ty += lineH + 4;
   const std::string line3 = lastSyncText();
@@ -505,7 +505,7 @@ void TtlHomeActivity::render(RenderLock&&) {
       int ty = y + 12;
       renderer.drawText(UI_12_FONT_ID, tx, ty, line1.c_str(), true, EpdFontFamily::BOLD);
       ty += renderer.getLineHeight(UI_12_FONT_ID) + 2;
-      const std::string line2 = std::string(touch ? "Xteink X4 Pro" : "Xteink X4") + "  \xC2\xB7  Firmware v" + ttl::kVersionNumber;
+      const std::string line2 = std::string(touch ? "Xteink X4 Pro" : "Xteink X4") + "  -  Firmware v" + ttl::kVersionNumber;
       renderer.drawText(UI_10_FONT_ID, tx, ty, line2.c_str(), true);
       ty += renderer.getLineHeight(UI_10_FONT_ID) + 2;
       const std::string line3 = lastSyncText();
